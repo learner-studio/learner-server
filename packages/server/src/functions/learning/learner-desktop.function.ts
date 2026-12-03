@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { Empty } from './learning-worker-runtime.function.js'
 import {
   ArchiveConversationDocumentsInput, GetPairingEndpointsInput, GetPairingEndpointsOutput, PAIRING_CONTRACT, PairingReport, ArchiveConversationDocumentsOutput, RecordAppHeartbeatInput, RecordAppHeartbeatOutput, RecordCallTranscriptsInput, RecordCallTranscriptsOutput,
   RecordCallsInput, RecordCallsOutput,
@@ -152,7 +153,7 @@ export const LearnerDesktopStatus = z.object({
 
 export const getLearnerDesktopStatus = defineFunction({
   title: 'learner-desktop devices: last heartbeat, uploads received, and whether each is silent', expose: true, readonly: true, scopes: ['admin'],
-  input: z.object({}), output: LearnerDesktopStatus,
+  input: Empty, output: LearnerDesktopStatus,
   func: async () => {
     const rows = await metaDbQuery<Record<string, any>>(
       `SELECT client_id, app_version, capture_state, outbox_depth, habit_events_received, calls_received, documents_received,
@@ -199,7 +200,7 @@ export const getSpeakingCoachDesign = defineFunction({
   title: 'The deployed Speaking Coach design (variations, metrics, variables) from GrowthBook, read-only',
   description: 'Reads with a read-only GrowthBook key (LEARNER_GROWTHBOOK_READ_KEY); 5 s timeout per call, cached 5 min (a failure 60 s), 503 with the reason when GrowthBook is unconfigured or down.',
   expose: true, readonly: true, scopes: ['app'], confined: ['test-device'],
-  input: z.object({}), output: SpeakingCoachDesign,
+  input: Empty, output: SpeakingCoachDesign,
   func: async ({ config }) => {
     const file = config.growthbookReadEnvFile
     if (design?.file === file && Date.now() - design.at < (design.error ? FAILURE_TTL_MS : DESIGN_TTL_MS)) {

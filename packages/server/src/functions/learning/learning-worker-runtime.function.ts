@@ -4,7 +4,9 @@ import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
 import { z } from 'zod'
 import { readFile } from 'node:fs/promises'
 import { runtimeRole, workerRuntimeDirectory } from '@learner/core/lib/learning/learning-worker-runtime.js'
-export const Empty = z.object({})
+// No fields. Loose, so its type is an open record of unknown rather than Record<string, never>, which
+// the schema generator cannot follow (PKU492) when it reads a shared function's input from its type.
+export const Empty = z.looseObject({})
 export const learningWorkerIdentityStep = pikkuSessionlessFunc({
   input: Empty, output: WorkerIdentity,
   func: async (): Promise<z.infer<typeof WorkerIdentity>> => {

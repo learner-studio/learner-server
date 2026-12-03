@@ -18,7 +18,9 @@ export function assertHistoricalIdentity(manifest:TagManifest,selected:unknown,m
  const h=manifest.historical
  if(!h||(h.budget.concurrency??1)!==concurrency||tagHash(h.selectionCaseIds??null)!==tagHash(caseIds??null)||tagHash(manifest.modelSelection)!==tagHash(selected)||h.budget.maxPaidCalls!==maxPaidCalls||(h.budget.questionBatchSize!==undefined?h.budget.questionBatchSize!==(questionBatchSize??100):questionBatchSize!==undefined))throw new Error('Historical frozen identity conflict')
 }
-export async function prepareHistorical(runId:string,userId:string,selection:unknown,maxPaidCalls:number,questionBatchSize?:number,concurrency=1,caseIds?:string[]){
+// One inline return shape for both paths (a resumed run reports only the case count). Inline, not a named
+// type: core sits outside the schema generator's source directories, so a named type here has no schema.
+export async function prepareHistorical(runId:string,userId:string,selection:unknown,maxPaidCalls:number,questionBatchSize?:number,concurrency=1,caseIds?:string[]):Promise<{runId:string,prepared:true,cases:number,concepts?:number,maxPaidCalls?:number,questionBatchSize?:number,plannedPaidCalls?:number,auditSelectedIds?:string[]}>{
  const selected=resolveModelCapability(selection,'noul').selection
  const existing=(await q('SELECT user_id,manifest FROM learning_concept_tag_experiments WHERE run_id=$1',[runId])).rows[0]
  if(existing){if(existing.user_id!==userId)throw new Error('Historical frozen identity conflict');assertHistoricalIdentity(existing.manifest,selected,maxPaidCalls,questionBatchSize,concurrency,caseIds);return {runId,prepared:true,cases:existing.manifest.cases.length}}

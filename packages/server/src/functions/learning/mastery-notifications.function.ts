@@ -9,6 +9,7 @@ import { masteryProgress } from '@learner/core/lib/learning/mastery-progress.js'
 import { assessmentScores } from '@learner/core/lib/learning/learning-teaching-default.js'
 import { sql } from 'kysely'
 import { z } from 'zod'
+import { Empty } from './learning-worker-runtime.function.js'
 import { deviceClientId } from '../../auth.js'
 import type { Services } from '../../runtime/define.js'
 import { TEST_DEVICE_GAIN_RULE } from './test-devices.function.js'
@@ -59,7 +60,7 @@ export const getBaselineStatus = defineFunction({
   title: 'How far the learning and Speaking Coach baselines are, and the pace toward them',
   description: 'Learning: concepts tracking (one high or two medium readings) out of those the learner was exposed to. Coach: current-version speech turns per arm against the sample size the experiment needs.',
   expose: true, readonly: true, confined: ['test-device'],
-  input: z.object({}), output: BaselineStatus,
+  input: Empty, output: BaselineStatus,
   func: async (services, _data, { session }) => {
     const userId = await masteryLearnerFor(services, session)
     const learning = await learningBaseline(metaDbQuery, userId)

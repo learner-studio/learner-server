@@ -433,9 +433,9 @@ After adding a workflow or step: `bun scripts/gen-registry.ts`, then
 on the dev box `bun scripts/runtime.ts prepare` (it takes `/run/learner/prepare.lock`
 itself; wrapping it in `flock` on that lock deadlocks).
 
-The Pikku Console is not available: `pikku.config.json` leaves the `console`,
-`rpc` and `workflow` scaffolds off (and `@pikku/addon-console` is pinned in the
-root overrides but not installed), so read run state from the tables. The
+The Pikku Console is not available: Pikku replaced it with Studio, which learner
+does not scaffold, and `pikku.config.json` leaves the `rpc` and `workflow`
+scaffolds off, so read run state from the tables. The
 health RPC and the stall-check workflow do not depend on the Console or the
 graph; they work in a release build that ships neither.
 

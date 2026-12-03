@@ -26,7 +26,6 @@ Durable follow-ups for Learner. Check an item off in the same commit that finish
 ## Engineering
 
 - [ ] [2026-12-03] ALL-34 dependency upgrade: what is pinned below latest, and why (audit before 1 critical / 15 high / 19 moderate, after 0; logs in `/var/lib/incident-2026-12-03/upgrade/`). The web app moved vite 7.1.12 -> 8.4.1 (7.1.12 had the dev-server WebSocket arbitrary-file-read and `server.fs.deny` bypass advisories), @vitejs/plugin-react 6, react 19.3.1, react-router-dom 7.18.7, @xyflow/react 13 (`colorMode` -> `forceColorMode`), tailwind 4.3.5, zod 4.6.7, better-auth 1.7.29, ai 7.0.188. Held back, matching biztools:
-  - Pikku stays at CLI 0.12.213 / core 0.12.162 (all `@pikku/*` overrides unchanged): CLI 0.12.218+ drops the Console for "Studio" and core 0.12.163+ removes subpaths CLI 0.12.213 and `@pikku/addon-console` import. Detail in biztools `TODO.md` (ALL-34).
   - typescript 5.9.3: TS 6 rejects `pikkuFunc` handlers that destructure optional fields under core 0.12.162 (seen in biztools: 69 sites); TS 7 also drops the compiler API.
   - playwright 1.64.1 (was 1.62.1; latest 1.65.2), to match biztools, where 1.65 breaks the Camoufox tier.
   - sigma 3.0.3 (latest 4.0.6): v4 replaces the renderer options with a `styles`/`primitives` DSL (`defaultNodeColor`, `labelColor`, `zIndex` gone, settings nested, `animatedZoom` -> `zoomIn`). `SigmaGraphPane.tsx` needs a rewrite checked in a browser; no advisory against 3.0.3.
