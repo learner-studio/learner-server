@@ -1,3 +1,5 @@
+import { CompleteAgyLearningTurnInput, CompleteAgyLearningTurnOutput } from '@learner/contract'
+import { saveAgyCompletion } from '@learner/core/lib/learning/learning-agy-completion.js'
 import { defineFunction } from '../../runtime/define.js'
 import { assertLearningLocalMvpEnabled } from '@learner/core/lib/runtime-flags.js'
 import {
@@ -38,5 +40,16 @@ export const submitLearningTurnFeedback=defineFunction({
     const userId=await hookLearnerFor(services,session)
     assertLearningLocalMvpEnabled()
     return submitLiveTurnFeedback(services,userId,SubmitLearningTurnFeedbackInput.parse(input),loadLearningPolicy)
+  },
+})
+
+/** One authenticated, replay-safe witness for the last native assistant step. */
+export const completeAgyLearningTurn = defineFunction({
+  title: 'Record a completed interactive AGY turn', expose: true,
+  input: CompleteAgyLearningTurnInput, output: CompleteAgyLearningTurnOutput,
+  func: async (services, input, { session }) => {
+    await hookLearnerFor(services, session)
+    assertLearningLocalMvpEnabled()
+    return { recorded: await saveAgyCompletion(services.kysely, input) }
   },
 })

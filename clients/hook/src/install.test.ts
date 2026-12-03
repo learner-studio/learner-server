@@ -140,6 +140,25 @@ describe('install.ts', () => {
     expect(JSON.parse(none.stdout).server).toBe('no credential')
   }))
 
+  test('AGY wires native global hooks without changing the user settings or other groups', () => withHome(async (dir) => {
+    const path = join(dir, '.gemini/config/hooks.json')
+    const foreign = { audit: { Stop: [{ command: 'audit' }] } }
+    await mkdir(join(dir, '.gemini/config'), { recursive: true })
+    await writeFile(path, JSON.stringify(foreign))
+    const result = await run(dir, ['--provider', 'agy'], { HOME: dir })
+    expect(result.exit).toBe(0)
+    const report = JSON.parse(result.stdout)
+    expect(report).toMatchObject({ installed: true, settings: path, changed: true })
+    expect(await json(path)).toEqual({ ...foreign, 'learner-live': Object.fromEntries(
+      ['SessionStart', 'PreInvocation', 'Stop'].map(event => [event, [{ type: 'command', command: report.command, timeout: 4 }]]),
+    ) })
+    expect(JSON.parse((await run(dir, ['--provider', 'agy'], { HOME: dir })).stdout).changed).toBe(false)
+    expect(JSON.parse((await run(dir, ['--provider', 'agy', '--check'], { HOME: dir })).stdout).events)
+      .toEqual({ SessionStart: true, PreInvocation: true, Stop: true })
+    expect((await run(dir, ['--provider', 'agy', '--uninstall'], { HOME: dir })).exit).toBe(0)
+    expect(await json(path)).toEqual(foreign)
+  }))
+
   test('--uninstall removes only the Learner hooks', () => withHome(async (dir) => {
     const user = join(dir, '.claude/settings.json')
     await writeFile(user, JSON.stringify({ hooks: { PreToolUse: [FOREIGN] } }))

@@ -16,6 +16,7 @@ import {
 } from "./learning-lossless-archive-service.js";
 import { LearningExposureService } from "./learning-exposure-service.js";
 import { LearningExposureIngestService } from "./learning-exposure-ingest-service.js";
+import { replayLocalAgyCompletions, saveAgyCompletion } from "../lib/learning/learning-agy-completion.js";
 
 const digest = (bytes: Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");
@@ -68,6 +69,7 @@ describePostgres("LearningExposureIngestService projection bookkeeping", () => {
     provider: "codex" | "antigravity",
     fileKind: "jsonl" | "sqlite",
     byteLength: number,
+    sessionId = randomUUID(),
   ) => {
     const identity = BigInt(
       `0x${randomUUID().replaceAll("-", "").slice(0, 12)}`,
@@ -76,7 +78,7 @@ describePostgres("LearningExposureIngestService projection bookkeeping", () => {
       host: "learning-exposure-ingest-test",
       provider,
       rootPath: "/tmp/learning-exposure-ingest-test",
-      relativePath: `${randomUUID()}.${fileKind === "sqlite" ? "db" : "jsonl"}`,
+      relativePath: `${sessionId}.${fileKind === "sqlite" ? "db" : "jsonl"}`,
       fileKind,
       deviceId: identity,
       inodeId: `${identity}1`,
@@ -333,6 +335,94 @@ describePostgres("LearningExposureIngestService projection bookkeeping", () => {
       await rm(directory, { recursive: true, force: true });
     }
   };
+
+  test("retry-safe AGY receipt pairs the exact prompt with the Stop-witnessed final after the archive already projected", async () => {
+    const sessionId = randomUUID();
+    const turnId = randomUUID();
+    const prompt = "How do socket keepalives differ from application heartbeats?";
+    const final = "A socket keepalive tests the transport. A heartbeat can test the application.";
+    const field = (tag: number, value: string | Buffer) => {
+      const bytes = Buffer.from(value);
+      const key = tag * 8 + 2;
+      return Buffer.concat([Buffer.from(key < 128 ? [key] : [(key & 127) | 128, key >> 7]), Buffer.from([bytes.length]), bytes]);
+    };
+    const sqlite = await sqliteSnapshot(database => {
+      database.exec("CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer, has_subtrajectory integer, metadata blob, step_payload blob)");
+      const insert = database.query("INSERT INTO steps VALUES (?, ?, 0, ?, ?)");
+      const metadata = field(12, turnId);
+      insert.run(0, 14, metadata, field(19, field(2, prompt)));
+      insert.run(1, 15, metadata, field(20, field(1, "I will call the tool.")));
+      insert.run(2, 15, metadata, field(20, field(1, final)));
+    });
+    const source = await registerSource("antigravity", "sqlite", sqlite.length, sessionId);
+    await commitVersion(source, sqlite);
+    const spoolRoot = await emptySpool();
+    const ingest = new LearningExposureIngestService(kysely, archive, exposure, { enabled: true, spoolRoot });
+    const receipt = {
+      sessionId, turnId, promptStep: 0, finalStep: 2,
+      promptSha256: digest(Buffer.from(prompt)), finalSha256: digest(Buffer.from(final)),
+    };
+    const userKey = `antigravity:${sessionId}:user:${turnId}`;
+    try {
+      await ingest.ingestSpool(true);
+      expect((await exposure.query({ logicalMessageKey: userKey })).items).toHaveLength(0);
+      // The client had no API for the Stop notification and the session never reopened.
+      const pending = join(spoolRoot, `${sessionId}.${turnId}.agy.pending`);
+      await writeFile(pending, JSON.stringify(receipt), { mode: 0o600 });
+      await replayLocalAgyCompletions(kysely, spoolRoot);
+      expect(await Bun.file(pending).exists()).toBe(false);
+      expect(await saveAgyCompletion(kysely, receipt)).toBe(true);
+      expect(await saveAgyCompletion(kysely, { ...receipt, finalStep: 1 })).toBe(false);
+      for (const signal of ["SIGKILL", "SIGTERM"] as const) {
+        const child = Bun.spawn(["bun", "-e", `
+          import { CamelCasePlugin, Kysely, PostgresDialect } from "kysely";
+          import { Pool } from "pg";
+          import { LearningExposureIngestService } from "./packages/core/src/services/learning-exposure-ingest-service.ts";
+          import { LearningExposureService } from "./packages/core/src/services/learning-exposure-service.ts";
+          import { LearningLosslessArchiveService } from "./packages/core/src/services/learning-lossless-archive-service.ts";
+          const db = new Kysely({
+            dialect: new PostgresDialect({ pool: new Pool({ connectionString: process.env.LEARNING_EXPOSURE_TEST_DATABASE_URL }) }),
+            plugins: [new CamelCasePlugin()],
+          });
+          const original = LearningExposureService.prototype.ingestObservation;
+          LearningExposureService.prototype.ingestObservation = async function (observation, version) {
+            const result = await original.call(this, observation, version);
+            if (observation.correlation?.agyInteractiveHookVerified && observation.authorship === "human") {
+              await Bun.write(Bun.stdout, "inside-pair\\n");
+              await new Promise(() => {});
+            }
+            return result;
+          };
+          const ingest = new LearningExposureIngestService(db, new LearningLosslessArchiveService(db), new LearningExposureService(db),
+            { enabled: true, spoolRoot: process.env.AGY_CRASH_SPOOL });
+          await ingest.ingestSpool(true);
+        `], { env: { ...process.env, AGY_CRASH_SPOOL: spoolRoot }, stdout: "pipe", stderr: "pipe" });
+        try {
+          const reader = child.stdout.getReader();
+          const progress = await reader.read();
+          reader.releaseLock();
+          expect(new TextDecoder().decode(progress.value)).toContain("inside-pair");
+        } finally {
+          child.kill(signal);
+          await child.exited;
+          await child.stderr.cancel();
+        }
+        // Neither the first message nor the receipt marker can escape the transaction.
+        expect((await exposure.query({ logicalMessageKey: userKey })).items).toHaveLength(0);
+      }
+      await Promise.all([ingest.ingestSpool(true), ingest.ingestSpool(true)]);
+      const exchange = await exposure.queryExchanges({ logicalMessageKey: userKey });
+      expect(exchange.items).toHaveLength(1);
+      expect(exchange.items[0]).toMatchObject({ linkage: "explicit", user: { text: prompt, meta: { authorship: "human", turnId } },
+        agent: [{ text: final, meta: { authorship: "agent", turnId } }] });
+      const versions = await sql<{ count: string }>`SELECT count(*) FROM learning_exposure_observations
+        WHERE payload->'correlation'->>'turnId'=${turnId}`.execute(kysely);
+      expect(Number(versions.rows[0]?.count)).toBe(2);
+    } finally {
+      await sql`DELETE FROM learning_agy_hook_turns WHERE session_id=${sessionId}::uuid`.execute(kysely);
+      await rm(spoolRoot, { recursive: true, force: true });
+    }
+  });
 
   test("records a SQLite snapshot without a steps table as a gap instead of failing the drain", async () => {
     const unstarted = await sqliteSnapshot(() => {});

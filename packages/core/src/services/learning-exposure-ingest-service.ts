@@ -9,10 +9,11 @@ import { captureOpaqueFile } from '../lib/learning/lossless-archive-files.js'
 import { LearningExposureObservation } from '../lib/learning/learning-exposure-schemas.js'
 import { LearningLosslessArchiveService } from './learning-lossless-archive-service.js'
 import { LearningExposureService } from './learning-exposure-service.js'
-import { isCliProjectionRevisionUpgrade, projectCliExposureRecord } from '../lib/learning/learning-exposure-cli.js'
+import { isCliProjectionRevisionUpgrade, projectCliExposureRecord, verifiedAgyExchange } from '../lib/learning/learning-exposure-cli.js'
 import { LearningExposureWorkService } from './learning-exposure-work-service.js'
 import { drainOpenClawTranscriptHistory } from '../openclaw/learning-archive/history.js'
 import { LearningArchiveSpool } from '../openclaw/learning-archive/spool.js'
+import { replayLocalAgyCompletions } from '../lib/learning/learning-agy-completion.js'
 
 /** Spool captures are leased outside any workflow run, so the terminal-run
  * reclaim path (which matches lease_owner against workflow_run_id) can never
@@ -169,7 +170,9 @@ export class LearningExposureIngestService {
       finally { await work.release(claim) }
     }
     const cli = projectCli ? await this.projectCliVersions() : { processed: 0, pending: 0, gaps: 0 }
-    return { processed: history.processed + spool.processed + cli.processed,
+    if (projectCli) await replayLocalAgyCompletions(this.kysely)
+    const agy = projectCli ? await this.projectCompletedAgyTurns() : 0
+    return { processed: history.processed + spool.processed + cli.processed + agy,
       pending: history.pending + spool.pending + cli.pending, gaps: history.gaps + spool.gaps + cli.gaps }
   }
 
@@ -252,6 +255,51 @@ export class LearningExposureIngestService {
       processed += 1; gaps += observation.gaps.length
     }
     return { processed, pending, gaps }
+  }
+
+  /** A receipt and its native snapshot can arrive in either order. The existing
+   * archive drain reconciles them and keeps the original unverified observations. */
+  private async projectCompletedAgyTurns() {
+    return this.kysely.transaction().execute(async trx => {
+      const pairs = await sql<{
+        sessionId: string; turnId: string; prompt: unknown; final: unknown; promptVersion: string; finalVersion: string;
+      }>`SELECT t.session_id AS "sessionId", t.turn_id AS "turnId",
+        p.payload AS prompt, p.raw_version_id AS "promptVersion", f.payload AS final, f.raw_version_id AS "finalVersion"
+      FROM learning_agy_hook_turns t
+      JOIN LATERAL (
+        SELECT p.payload, p.raw_version_id FROM learning_exposure_observations p
+        WHERE p.logical_message_key='antigravity:'||t.session_id||':user:'||t.turn_id
+          AND p.payload->>'hook'='cli.antigravity.step_14'
+          AND p.payload->'correlation'->>'sourceOrder'=t.prompt_step::text
+          AND encode(sha256(convert_to(p.payload #>> '{parts,0,text}', 'UTF8')), 'hex')=t.prompt_sha256
+          AND p.payload->>'authorship'='unknown'
+        ORDER BY p.inserted_at, p.observation_id LIMIT 1
+      ) p ON true
+      JOIN LATERAL (
+        SELECT f.payload, f.raw_version_id FROM learning_exposure_observations f
+        WHERE f.logical_message_key='antigravity:'||t.session_id||':assistant:'||t.turn_id
+          AND f.payload->>'hook'='cli.antigravity.step_15'
+          AND f.payload->'correlation'->>'sourceOrder'=t.final_step::text
+          AND f.payload->'correlation'->>'sourceId'=p.payload->'correlation'->>'sourceId'
+          AND encode(sha256(convert_to(f.payload #>> '{parts,0,text}', 'UTF8')), 'hex')=t.final_sha256
+          AND f.payload->'correlation'->>'agyInteractiveHookVerified' IS NULL
+        ORDER BY f.inserted_at, f.observation_id LIMIT 1
+      ) f ON true
+      WHERE t.projected_at IS NULL
+      ORDER BY t.completed_at LIMIT 24 FOR UPDATE OF t SKIP LOCKED`.execute(trx)
+      const exposure = new LearningExposureService(trx)
+      for (const pair of pairs.rows) {
+        const { user, final } = verifiedAgyExchange(LearningExposureObservation.parse(pair.prompt), LearningExposureObservation.parse(pair.final), pair.turnId)
+        await exposure.ingestObservation(user, pair.promptVersion)
+        await exposure.ingestObservation(final, pair.finalVersion)
+        // The pair and receipt commit together. Both drain slots skip a row the
+        // other owns, and a crash rolls the entire projection back.
+        await sql`UPDATE learning_agy_hook_turns SET projected_at=NOW()
+          WHERE session_id=${pair.sessionId}::uuid
+            AND turn_id=${pair.turnId}::uuid AND projected_at IS NULL`.execute(trx)
+      }
+      return pairs.rows.length
+    })
   }
 
   async projectActiveSource(sourceId: string) {

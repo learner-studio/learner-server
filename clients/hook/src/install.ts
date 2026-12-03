@@ -1,5 +1,6 @@
 import { chmod, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { homedir } from 'node:os'
 import { liveCatalogContexts, RpcError } from '@learner/contract'
 import { Config, learner, paths } from './config.js'
 
@@ -9,6 +10,7 @@ import { Config, learner, paths } from './config.js'
  *   install.ts                         add the hook to ~/.claude/settings.json (user level)
  *   install.ts --check                 report what is wired and whether the server answers; exit 1 if not
  *   install.ts --uninstall             remove it
+ *   install.ts --provider agy          use ~/.gemini/config/hooks.json for Antigravity CLI
  *
  *   --remove-from <settings file>      also take the hook out of that file (an older, project-level install)
  *   --server-url <url>                 the Learner server, when it is not on this machine
@@ -125,12 +127,49 @@ async function serverStatus(): Promise<{ server: string; catalogPartsNeeded?: nu
   }
 }
 
+const AGY_GROUP = 'learner-live'
+const AGY_EVENTS = ['SessionStart', 'PreInvocation', 'Stop'] as const
+
+async function installAgy(command: string) {
+  const settingsPath = join(homedir(), '.gemini', 'config', 'hooks.json')
+  const before = await readJson(settingsPath)
+  const settings = { ...before }
+  const hook = { type: 'command', command: `${command} --provider agy`, timeout: TIMEOUT_SECONDS }
+  const owned = settings[AGY_GROUP] as Record<string, unknown> | undefined
+  if (process.argv.includes('--check')) {
+    const events = Object.fromEntries(AGY_EVENTS.map(event => [event, owned?.enabled !== false
+      && Array.isArray(owned?.[event]) && owned[event].some(value => value?.command === hook.command)]))
+    const status = await serverStatus()
+    const config = await readJson(paths.config).catch(() => undefined)
+    const parsed = Config.safeParse(config)
+    const validConfig = parsed.success
+    const ok = validConfig && Object.values(events).every(Boolean) && status.server === 'ok'
+    process.stdout.write(JSON.stringify({ ok, settings: settingsPath, events, config: validConfig ? 'ok' : config ? 'invalid' : 'missing', ...status }) + '\n')
+    process.exitCode = ok ? 0 : 1
+    return
+  }
+  if (process.argv.includes('--uninstall')) {
+    delete settings[AGY_GROUP]
+    const changed = before ? await writeJson(settingsPath, settings, before) : false
+    process.stdout.write(JSON.stringify({ uninstalled: true, changed, settings: settingsPath }) + '\n')
+    return
+  }
+
+  const previous = await readJson(paths.config)
+  const config = Config.parse({ foundationFirst: true, timeoutMs: 2500, liveFeedback: true, ...previous })
+  const wroteConfig = await writeJson(paths.config, config, previous)
+  settings[AGY_GROUP] = Object.fromEntries(AGY_EVENTS.map(event => [event, [hook]]))
+  const wroteSettings = await writeJson(settingsPath, settings, before)
+  process.stdout.write(JSON.stringify({ installed: true, settings: settingsPath, changed: wroteSettings || wroteConfig, command: hook.command }) + '\n')
+}
+
 export async function main() {
+  // The bun on PATH's own name, not the file it links to: /usr/bin/bun stays right across bun upgrades.
+  const command = hookCommand(flag('--bun') ?? Bun.which('bun') ?? process.execPath)
+  if (flag('--provider') === 'agy') return installAgy(command)
   const claudeDir = dirname(paths.config)
   const settingsPath = join(claudeDir, 'settings.json')
   const settings = (await readJson(settingsPath)) as Settings | undefined
-  // The bun on PATH's own name, not the file it links to: /usr/bin/bun stays right across bun upgrades.
-  const command = hookCommand(flag('--bun') ?? Bun.which('bun') ?? process.execPath)
 
   if (process.argv.includes('--check')) {
     const config = await readJson(paths.config).catch(() => undefined)

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /**
- * Health of the native Learning hooks in every Claude/Codex CLI session.
+ * Health of the native Learning hooks in Claude, Codex and AGY CLI sessions.
  *
  * Two independent signals, because a hook that never RUNS cannot report its
  * own failure. The hook reports what it saw go wrong (recordLearningHookHealth);
@@ -10,7 +10,7 @@ import { z } from 'zod'
  * is a silent hook — the shape that hid a three-week outage behind a stale
  * single-session gate (2026-09-29..10-21).
  */
-export const LearningHookProvider = z.enum(['claude', 'codex'])
+export const LearningHookProvider = z.enum(['claude', 'codex', 'agy'])
 export const LearningHookHealthLevel = z.enum(['info', 'warning', 'error'])
 export const LearningHookHealthKind = z.enum(['session_disabled', 'session_enabled', 'service_delayed', 'hook_failed'])
 
@@ -38,7 +38,7 @@ const UUID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})'
 const TRANSCRIPT = { claude: new RegExp(`^[^/]+/${UUID}\\.jsonl$`), codex: new RegExp(`rollout-[^/]*-${UUID}\\.jsonl$`) }
 
 /** Session id of a top-level CLI transcript; subagent and tool files are not sessions. */
-export function sessionFromTranscript(provider: z.infer<typeof LearningHookProvider>, relativePath: string) {
+export function sessionFromTranscript(provider: keyof typeof TRANSCRIPT, relativePath: string) {
   return relativePath.match(TRANSCRIPT[provider])?.[1] ?? null
 }
 
@@ -53,6 +53,8 @@ export type LearningHookHealthInput = {
   toggles: (Stamp & { mode: 'off' | 'on' })[]
   /** Codex prompts are not indexed; transcript activity stands in for them. */
   codexActivity: Stamp[]
+  /** Successful AGY hook receipts. The disk archive cannot distinguish typed from headless prompts. */
+  agyActivity?: Stamp[]
   failures: Failure[]
 }
 
@@ -81,7 +83,7 @@ export function deriveLearningHookHealth(input: LearningHookHealthInput): z.infe
   const recent = (rows: Stamp[]) => rows.filter(row => row.at.getTime() >= since)
   const turns = latestBy(input.turns)
   const toggles = latestBy(input.toggles)
-  const sessions = ([['claude', recent(input.prompts)], ['codex', recent(input.codexActivity)]] as const).flatMap(([provider, rows]) =>
+  const sessions: Array<z.infer<typeof LearningHookSession>> = ([['claude', recent(input.prompts)], ['codex', recent(input.codexActivity)]] as const).flatMap(([provider, rows]) =>
     [...latestBy(rows).values()].map(({ sessionId, at }) => {
       const turnAt = turns.get(sessionId)?.at ?? null
       const off = toggles.get(sessionId)?.mode === 'off'
@@ -89,6 +91,10 @@ export function deriveLearningHookHealth(input: LearningHookHealthInput): z.infe
       const heard = turnAt !== null && (provider === 'codex' || turnAt.getTime() >= at.getTime() - TURN_SLACK_MS)
       return { provider, sessionId, state: off ? 'off' as const : heard ? 'live' as const : 'silent' as const, lastPromptAt: at.toISOString(), lastTurnAt: turnAt?.toISOString() ?? null }
     }))
+  for (const { sessionId, at } of latestBy(recent(input.agyActivity ?? [])).values()) {
+    const off = toggles.get(sessionId)?.mode === 'off'
+    sessions.push({ provider: 'agy', sessionId, state: off ? 'off' : 'live', lastPromptAt: at.toISOString(), lastTurnAt: turns.get(sessionId)?.at.toISOString() ?? null })
+  }
   const failures = input.failures.filter(f => f.at.getTime() >= since).sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 20)
   const silentClaude = sessions.filter(s => s.state === 'silent' && s.provider === 'claude')
   const silentCodex = sessions.filter(s => s.state === 'silent' && s.provider === 'codex')

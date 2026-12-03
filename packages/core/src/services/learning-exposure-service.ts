@@ -18,7 +18,8 @@ export const exposureIsVisible = (value: ExposureObservation): boolean => {
 export const canonicalIndexManifestQuery = sql`WITH ranked AS (
     SELECT observation_id AS id,payload,raw_version_id,observed_at,inserted_at,row_number() OVER (
       PARTITION BY COALESCE(logical_message_key,observation_id::text),direction
-      ORDER BY COALESCE(payload->'correlation'->>'historyProjectionRevision'='3',false) DESC,
+      ORDER BY COALESCE(payload->'correlation'->>'agyInteractiveHookVerified'='true',false) DESC,
+        COALESCE(payload->'correlation'->>'historyProjectionRevision'='3',false) DESC,
         COALESCE(payload->'correlation'->>'cliProjectionRevision'='2',false) DESC,
         visible DESC,observed_at DESC,inserted_at DESC,observation_id DESC) AS rank
     FROM learning_exposure_observations WHERE COALESCE(payload->'correlation'->>'proofFixture','false')<>'true'
@@ -69,7 +70,7 @@ export class LearningExposureService {
     const observation = LearningExposureObservation.parse(input)
     const serialized = JSON.stringify(observation)
     const payloadHash = createHash('sha256').update(serialized).digest('hex')
-    return this.kysely.transaction().execute(async (trx) => {
+    const insert = async (trx: Kysely<DB>) => {
       const inserted = await sql<{ observationId: string }>`INSERT INTO learning_exposure_observations
         (observation_id,dedupe_key,logical_message_key,direction,visible,observed_at,raw_version_id,payload,payload_sha256)
         VALUES (${observation.observationId}::uuid,${observation.dedupeKey ?? null},${observation.logicalMessageKey},
@@ -87,7 +88,8 @@ export class LearningExposureService {
         throw new Error('Exposure observation identity was reused with different content')
       }
       return { observationId: existing.rows[0]!.observationId, inserted: false }
-    })
+    }
+    return this.kysely.isTransaction ? insert(this.kysely) : this.kysely.transaction().execute(insert)
   }
 
   /** Internal identity-only manifest for indexing: same default canonical ranking
@@ -103,7 +105,8 @@ export class LearningExposureService {
         SELECT observation_id AS id,payload,raw_version_id,
           count(*) OVER (PARTITION BY COALESCE(logical_message_key,observation_id::text),direction) AS observation_count,
           row_number() OVER (PARTITION BY COALESCE(logical_message_key,observation_id::text),direction
-            ORDER BY COALESCE(payload->'correlation'->>'historyProjectionRevision'='3',false) DESC,
+            ORDER BY COALESCE(payload->'correlation'->>'agyInteractiveHookVerified'='true',false) DESC,
+              COALESCE(payload->'correlation'->>'historyProjectionRevision'='3',false) DESC,
               COALESCE(payload->'correlation'->>'cliProjectionRevision'='2',false) DESC,
               visible DESC,observed_at DESC,inserted_at DESC,observation_id DESC) AS rank
         FROM learning_exposure_observations

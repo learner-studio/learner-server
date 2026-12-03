@@ -304,6 +304,64 @@
         "additionalProperties": false
       }
     },
+    "completeAgyLearningTurn": {
+      "client": "hook",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "turnId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "promptStep": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "finalStep": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "promptSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "finalSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "sessionId",
+          "turnId",
+          "promptStep",
+          "finalStep",
+          "promptSha256",
+          "finalSha256"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "recorded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recorded"
+        ],
+        "additionalProperties": false
+      }
+    },
     "submitLearningTurnFeedback": {
       "client": "hook",
       "input": {
@@ -576,7 +634,8 @@
             "type": "string",
             "enum": [
               "claude",
-              "codex"
+              "codex",
+              "agy"
             ]
           },
           "sessionId": {
@@ -733,7 +792,8 @@
                   "type": "string",
                   "enum": [
                     "claude",
-                    "codex"
+                    "codex",
+                    "agy"
                   ]
                 },
                 "sessionId": {
@@ -776,7 +836,8 @@
                   "type": "string",
                   "enum": [
                     "claude",
-                    "codex"
+                    "codex",
+                    "agy"
                   ]
                 },
                 "sessionId": {

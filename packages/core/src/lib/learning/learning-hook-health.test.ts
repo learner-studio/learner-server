@@ -69,6 +69,14 @@ describe('deriveLearningHookHealth', () => {
     expect(health.messages.join(' ')).toContain('/hooks')
   })
 
+  test('a completed AGY receipt is live, or off after a session opt-out', () => {
+    const input = { ...base, agyActivity: [{ sessionId: B, at: at(5) }] }
+    expect(deriveLearningHookHealth(input).sessions).toEqual([
+      expect.objectContaining({ provider: 'agy', sessionId: B, state: 'live' }),
+    ])
+    expect(deriveLearningHookHealth({ ...input, toggles: [{ sessionId: B, mode: 'off', at: at(3) }] }).sessions[0]?.state).toBe('off')
+  })
+
   test('hook-reported failures raise status by level, newest first', () => {
     const failures = [
       { provider: 'claude' as const, sessionId: B, level: 'warning' as const, kind: 'service_delayed' as const, stage: 'packet_request', detail: 'TimeoutError', at: at(9) },

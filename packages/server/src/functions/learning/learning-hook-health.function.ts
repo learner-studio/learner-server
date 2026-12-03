@@ -31,7 +31,7 @@ export const getLearningHookHealth = pikkuFunc({
   input: GetLearningHookHealthInput, output: LearningHookHealth,
   func: async ({ logger }, { windowMinutes }, { session }) => {
     const window = `${windowMinutes} minutes`
-    const [prompts, turns, toggles, codex, failures] = await Promise.all([
+    const [prompts, turns, toggles, codex, agy, failures] = await Promise.all([
       metaDbQuery<{ session_id: string; at: Date }>(
         `SELECT split_part(logical_message_key,':',2) AS session_id, max(observed_at) AS at FROM learning_semantic_index_messages
           WHERE payload->>'hook'='cli.claude.user' AND observed_at > now()-$1::interval GROUP BY 1`, [window]),
@@ -46,7 +46,10 @@ export const getLearningHookHealth = pikkuFunc({
         // The archiver re-reads every rollout each pass, so last_success_at is scan time; the file's mtime is activity.
         `SELECT relative_path, to_timestamp(source_mtime_ns/1e9) AS at FROM learning_archive_sources
           WHERE provider='codex' AND root_path='/root/.codex/sessions' AND to_timestamp(source_mtime_ns/1e9) > now()-$1::interval`, [window]),
-      metaDbQuery<{ provider: 'claude' | 'codex'; session_id: string; level: 'warning' | 'error'; kind: 'service_delayed' | 'hook_failed'; stage: string | null; detail: string | null; at: Date }>(
+      metaDbQuery<{ session_id: string; at: Date }>(
+        `SELECT session_id, max(completed_at) AS at FROM learning_agy_hook_turns
+          WHERE completed_at > now()-$1::interval GROUP BY session_id`, [window]),
+      metaDbQuery<{ provider: 'claude' | 'codex' | 'agy'; session_id: string; level: 'warning' | 'error'; kind: 'service_delayed' | 'hook_failed'; stage: string | null; detail: string | null; at: Date }>(
         `SELECT provider, session_id, level, kind, stage, detail, occurred_at AS at FROM learning_hook_health_events
           WHERE user_id=$1 AND level IN ('warning','error') AND occurred_at > now()-$2::interval`, [session.userId, window]),
     ])
@@ -56,6 +59,7 @@ export const getLearningHookHealth = pikkuFunc({
       turns: turns.rows.map(r => ({ sessionId: r.session_id, at: new Date(r.at) })),
       toggles: toggles.rows.map(r => ({ sessionId: r.session_id, mode: r.kind === 'session_disabled' ? 'off' as const : 'on' as const, at: new Date(r.at) })),
       codexActivity: codex.rows.flatMap(r => { const sessionId = sessionFromTranscript('codex', r.relative_path); return sessionId ? [{ sessionId, at: new Date(r.at) }] : [] }),
+      agyActivity: agy.rows.map(r => ({ sessionId: r.session_id, at: new Date(r.at) })),
       failures: failures.rows.map(r => ({ provider: r.provider, sessionId: r.session_id, level: r.level, kind: r.kind, stage: r.stage, detail: r.detail, at: new Date(r.at) })),
     })
     if (health.status === 'error') logger.error(`[learning-hook] health error: ${health.messages.join(' | ')}`)

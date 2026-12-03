@@ -1,32 +1,44 @@
-import { readFile, appendFile, mkdir, writeFile, unlink, readdir } from 'node:fs/promises'
+import { readFile, appendFile, mkdir, writeFile, unlink, readdir, rename } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import {
   LearningHookContextInput, LearningHookContextOutput, claudeLearningContext, liveFeedbackInlineControl, liveCatalogContexts,
-  LearningFeedbackBeginPacket, learningNativeHookOutput, parseLearnerToggle, RecordLearningHookHealthInput, RpcError, type RpcName,
+  CompleteAgyLearningTurnInput, CompleteAgyLearningTurnOutput, LearningFeedbackBeginPacket, learningNativeHookOutput, parseLearnerToggle, RecordLearningHookHealthInput, RpcError, type RpcName,
 } from '@learner/contract'
 import { cachedCatalog, storeCatalog } from './catalog.js'
+import { hookCommand } from './install.js'
 import { learner, loadConfig, paths } from './config.js'
 import { deferLearningTurn, resumeLearningTurn, isTransientLearningFailure, retryTransient } from './recovery.js'
 
 /**
- * The Claude/Codex native hook: a thin transport onto the Learner server.
+ * The Claude, Codex and AGY native hook: a thin transport onto the Learner server.
  * Validation, storage and policy live in the server; this file only moves
  * hook events to RPCs and RPC answers back into hook output.
  *
- *   index.ts [--provider codex]            hook event on stdin -> hook output on stdout
+ *   index.ts [--provider codex|agy]            hook event on stdin -> hook output on stdout
  *   index.ts --catalog-part <n>             one inline catalog part (companion hook)
  *   index.ts --submit                       feedback JSON on stdin -> guidance JSON
  *   index.ts --catalog                      print the live concept catalog
  *
- * Every top-level Claude/Codex session is enabled; `/learner-off` and
- * `/learner-on` toggle one session.
+ * Top-level Claude/Codex and local interactive AGY sessions support
+ * the per-session learner-on and learner-off toggles.
  */
 const Event = z.object({ hook_event_name: z.enum(['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop']), session_id: z.string().uuid(), prompt: z.string().optional(), prompt_id: z.string().uuid().optional(), agent_id: z.string().optional(), tool_use_id: z.string().optional() })
 const traceDir = paths.traceDir
-const provider: 'claude' | 'codex' = process.argv.includes('--provider') && process.argv[process.argv.indexOf('--provider') + 1] === 'codex' ? 'codex' : 'claude'
-// Codex has no user slash commands; its toggles are the `$learner-…` skills.
-const resumeCommand = provider === 'codex' ? '$learner-on' : '/learner-on'
+const providerFlag = process.argv.indexOf('--provider')
+const selectedProvider = providerFlag < 0 ? undefined : process.argv[providerFlag + 1]
+const provider = selectedProvider === 'codex' || selectedProvider === 'agy' ? selectedProvider : 'claude'
+// Claude uses its slash commands; the other CLIs accept the literal toggle text.
+const resumeCommand = provider === 'claude' ? '/learner-on' : '$learner-on'
+const submitCommand = (command?: string) => provider === 'agy'
+  ? `${hookCommand()} --provider agy --submit`
+  : command
+function agyContext(...parts: string[]) {
+  const injectSteps = parts.filter(Boolean).map(systemMessage => ({ systemMessage: { systemMessage } }))
+  return injectSteps.length ? { injectSteps } : {}
+}
+
+const nativeContext = (context: string) => provider === 'agy' ? agyContext(context) : learningNativeHookOutput(provider, context)
 const offPath = (sessionId: string) => `${traceDir}/${sessionId}.off`
 const isOff = (sessionId: string) => readFile(offPath(sessionId), 'utf8').then(() => true, () => false)
 
@@ -81,8 +93,13 @@ async function flushPendingTraces(sessionId: string, { healthOnly = false } = {}
     .slice(0, 2)
   for (const name of files) {
     try {
-      await postLearning(name.endsWith('.archive.pending') ? 'notifyLearningTranscriptChanged' : name.endsWith('.health.pending') ? 'recordLearningHookHealth' : 'recordLearningFeedbackTrace', JSON.parse(await readFile(`${traceDir}/${name}`, 'utf8')), 300)
-      if (!name.endsWith('.archive.pending') && !name.endsWith('.health.pending')) await writeFile(`${traceDir}/${name.replace(/\.pending$/, '.recorded')}`, 'recorded', { mode: 0o600 })
+      const payload = JSON.parse(await readFile(`${traceDir}/${name}`, 'utf8'))
+      if (name.endsWith('.agy.pending')) {
+        await replayAgyCompletion(sessionId, payload)
+      } else {
+        await postLearning(name.endsWith('.archive.pending') ? 'notifyLearningTranscriptChanged' : name.endsWith('.health.pending') ? 'recordLearningHookHealth' : 'recordLearningFeedbackTrace', payload, 300)
+      }
+      if (!name.endsWith('.archive.pending') && !name.endsWith('.health.pending') && !name.endsWith('.agy.pending')) await writeFile(`${traceDir}/${name.replace(/\.pending$/, '.recorded')}`, 'recorded', { mode: 0o600 })
       await unlink(`${traceDir}/${name}`)
     } catch { /* Keep exact bytes for the next lifecycle signal. */ }
   }
@@ -119,7 +136,7 @@ export async function submitLearningFeedback(raw: unknown) {
 }
 
 /** Native hook transport only; all Learning policy stays inside the authenticated server. */
-export async function runLearningHook(raw: unknown, catalogPart?: number) {
+export async function runLearningHook(raw: unknown, catalogPart?: number, nativeTurnId?: string) {
   const event = Event.safeParse(raw)
   if (!event.success) return {}
   const config = await loadConfig()
@@ -135,7 +152,7 @@ export async function runLearningHook(raw: unknown, catalogPart?: number) {
     else { await unlink(offPath(sessionId)).catch(() => undefined); await unlink(catalogAckPath(sessionId)).catch(() => undefined) }
     await reportHealth({ sessionId, level: 'info', kind: toggle === 'off' ? 'session_disabled' : 'session_enabled' })
     const state = toggle === 'off' ? `OFF — no Learning context or feedback until ${resumeCommand}` : 'ON — full Learning context and feedback resume from the next message'
-    return { systemMessage: `Learner ${state} (this session only).`, ...learningNativeHookOutput(provider, `LEARNER ${toggle.toUpperCase()}: the user switched Learning ${state} for this session only. Confirm in one short line and do nothing else for this message.`) }
+    return { systemMessage: `Learner ${state} (this session only).`, ...nativeContext(`LEARNER ${toggle.toUpperCase()}: the user switched Learning ${state} for this session only. Confirm in one short line and do nothing else for this message.`) }
   }
   if (await isOff(sessionId)) {
     // The off toggle may have been reported during an outage; keep retrying it, or the app calls this session silent.
@@ -158,7 +175,7 @@ export async function runLearningHook(raw: unknown, catalogPart?: number) {
         await appendFile(`${traceDir}/${sessionId}.jsonl`, JSON.stringify({ at: new Date().toISOString(), event: 'CatalogPartEmitted', deliveryRevision: 'inline-parts-v1', catalogVersion: catalog.catalogVersion, part: catalogPart, characters: context.length, sha256: createHash('sha256').update(context).digest('hex') }) + '\n', { mode: 0o600 })
       } catch { /* Emission telemetry is not a delivery acknowledgement. */ }
     }
-    return learningNativeHookOutput(provider, context ?? '')
+    return nativeContext(context ?? '')
   }
   if (event.data.hook_event_name === 'SessionStart') {
     // Claude emits SessionStart after compaction/resume too. Reload on the next
@@ -167,7 +184,7 @@ export async function runLearningHook(raw: unknown, catalogPart?: number) {
     return {}
   }
   const started = Date.now()
-  const invocationId = crypto.randomUUID()
+  const invocationId = nativeTurnId ?? crypto.randomUUID()
   const requestId = invocationId
   const promptId = event.data.prompt_id ?? null
   const messageFingerprint = createHash('sha256').update(JSON.stringify([event.data.session_id, event.data.hook_event_name, event.data.prompt ?? null, event.data.tool_use_id ?? null])).digest('hex')
@@ -183,9 +200,9 @@ export async function runLearningHook(raw: unknown, catalogPart?: number) {
     let deferred = false
     const beginInput = { message: event.data.prompt, sessionId, turnId: invocationId, foundationFirst: config.foundationFirst, catalogVersion: acknowledged }
     const [, lookup] = await Promise.all([
-      // The archive locates Claude transcripts by session id; Codex rollouts are found by the archive scan.
-      (provider === 'claude' ? notifyArchive(sessionId, invocationId, config.timeoutMs) : Promise.reject(new Error('Codex archive is scan-driven')))
-        .then((value) => { archiveRunId = z.object({ runId: z.string().uuid().nullable() }).parse(value).runId; archiveAccepted = true }).catch(() => undefined),
+      // The archive locates Claude transcripts by session id. Codex and AGY are scanned.
+      (provider === 'claude' ? notifyArchive(sessionId, invocationId, config.timeoutMs) : Promise.resolve(null))
+        .then((value) => { if (value !== null) { archiveRunId = z.object({ runId: z.string().uuid().nullable() }).parse(value).runId; archiveAccepted = true } }).catch(() => undefined),
       event.data.hook_event_name === 'UserPromptSubmit'
         ? Promise.resolve().then(() => config.liveFeedback
           ? post('beginLearningFeedbackTurn', beginInput)
@@ -214,13 +231,15 @@ export async function runLearningHook(raw: unknown, catalogPart?: number) {
       // The companions emit the cached catalog; keep it on the version the server just named.
       if (packet.catalog) await storeCatalog({ catalogVersion: packet.catalogVersion, catalog: packet.catalog }).catch(() => undefined)
       else if ((await cachedCatalog())?.catalogVersion !== packet.catalogVersion) await ensureCatalogVersion(packet.catalogVersion, config.timeoutMs)
-      const envelope = liveFeedbackInlineControl(packet, sessionId, config.submitCommand)
+      const envelope = liveFeedbackInlineControl(packet, sessionId, submitCommand(config.submitCommand))
       if (deferred && 'hookSpecificOutput' in envelope && envelope.hookSpecificOutput) {
         envelope.hookSpecificOutput.additionalContext += '\n\nLEARNING SERVICE DELAYED: this turn is saved locally for initialization, not yet confirmed in the database. Recent service history was not fetched. The --submit transport will initialize this exact turn before submitting and return fresh guidance. Do not interpret missing history as no prior understanding. If the service remains unavailable, disclose that feedback was not saved and continue the task.'
       }
       // Archive the entire planned model-facing bundle, not just the control string.
       const controlText = 'hookSpecificOutput' in envelope ? envelope.hookSpecificOutput!.additionalContext : ''
-      const injectedPrompt = [controlText, ...(packet.catalog ? liveCatalogContexts(packet.catalog, packet.catalogVersion) : [])].join('\n\n')
+      const catalogParts = packet.catalog ? liveCatalogContexts(packet.catalog, packet.catalogVersion) : []
+      const injectedPrompt = [controlText, ...catalogParts].join('\n\n')
+      const output = provider === 'agy' ? agyContext(controlText, ...catalogParts) : envelope
       const snapshot = TraceSnapshot.parse({ sessionId, turnId: invocationId, promptRevision: 'task-teaching-v2', outcomeVersion: 'v1.4', catalogVersion: packet.catalogVersion,
         promptHash: createHash('sha256').update(injectedPrompt).digest('hex'), injectedPrompt, message: event.data.prompt })
       try {
@@ -229,16 +248,18 @@ export async function runLearningHook(raw: unknown, catalogPart?: number) {
         await recordObservedTrace(snapshot, 'injection', {}, true)
       } catch { /* Never suppress the model's teaching context for a local telemetry failure. */ }
       // Operator alarms (reactive grading stalled or unmonitored) are shown to the person, never added to model context.
-      if (!deferred) { const alert = await alertToShow(packet); return alert ? warn(alert, envelope) : envelope }
+      if (!deferred) { const alert = await alertToShow(packet); return alert ? warn(alert, output) : output }
       await reportHealth({ sessionId, level: 'warning', kind: 'service_delayed', stage: failure?.stage, detail: failure?.kind, status: failure?.status })
-      return warn('service unreachable — this turn is saved locally and will sync; feedback history was not loaded.', envelope)
+      return warn('service unreachable — this turn is saved locally and will sync; feedback history was not loaded.', output)
     }
     const packet = LearningHookContextOutput.parse(lookup)
     if (packet.requestId !== requestId || packet.foundationFirst !== config.foundationFirst) throw new Error('Mismatched Learning response')
     response = packet
     outcome = packet.decision
     // Operator alarms reach a default install (liveFeedback off) too, shown to the person only (round-4 S5).
-    const output = claudeLearningContext(packet)
+    const output = provider === 'agy'
+      ? agyContext(packet.decision === 'influence' ? packet.context : '')
+      : claudeLearningContext(packet)
     const alert = await alertToShow(packet)
     return alert ? warn(alert, output) : output
   } catch (error) {
@@ -295,6 +316,65 @@ async function ensureCatalogVersion(version: string, timeoutMs: number) {
   } catch { /* Companions stay silent; the control text already tells the model to use --catalog. */ }
 }
 
+async function replayAgyCompletion(sessionId: string, payload: unknown) {
+  const identity = CompleteAgyLearningTurnInput.parse(payload)
+  if (identity.sessionId !== sessionId) throw new Error('AGY completion session mismatch')
+  const completion = CompleteAgyLearningTurnOutput.parse(await postLearning('completeAgyLearningTurn', identity, 500))
+  if (!completion.recorded) throw new Error('AGY completion conflicts with a recorded native turn')
+}
+
+const agyPromptWitness = (sessionId: string, turnId: string) => `${traceDir}/${sessionId}.${turnId}.agy-prompt.json`
+
+async function writeAgyWitness(path: string, value: unknown) {
+  const temporary = `${path}.${crypto.randomUUID()}.tmp`
+  await writeFile(temporary, JSON.stringify(value), { mode: 0o600, flag: 'wx' })
+  await rename(temporary, path)
+}
+
+/** AGY invokes PreInvocation before every model call, including tool continuations. */
+export async function runAgyLearningHook(raw: unknown) {
+  const { AgyHookEvent, interactiveAgyAncestor, readAgyCompletion, readAgyPrompt } = await import('./agy.js')
+  const event = AgyHookEvent.safeParse(raw)
+  if (!event.success || event.data.conversationId !== event.data.rootConversationId) return {}
+  const agyProcess = await interactiveAgyAncestor()
+  if (!agyProcess) return {}
+  const { conversationId, hookEventName, invocationNum, initialNumSteps, lastUserInput } = event.data
+  if (hookEventName === 'PreInvocation') {
+    if (invocationNum !== 0 || !initialNumSteps || !lastUserInput?.trim()) return {}
+    const prompt = readAgyPrompt(conversationId, initialNumSteps, lastUserInput)
+    if (!prompt) return {}
+    if (!parseLearnerToggle(lastUserInput) && !await isOff(conversationId)) {
+      try {
+        await mkdir(traceDir, { recursive: true, mode: 0o700 })
+        await writeAgyWitness(agyPromptWitness(conversationId, prompt.turnId),
+          { agyProcess, promptStep: prompt.index, promptSha256: createHash('sha256').update(prompt.text).digest('hex') })
+      } catch { /* Live guidance can still work independently of local capture. */ }
+    }
+    await flushPendingTraces(conversationId, { healthOnly: await isOff(conversationId) })
+    return runLearningHook({ session_id: conversationId, hook_event_name: 'UserPromptSubmit', prompt: lastUserInput }, undefined, prompt.turnId)
+  }
+  if (hookEventName === 'Stop' && lastUserInput && event.data.fullyIdle && event.data.terminationReason === 'NO_TOOL_CALL' && !await isOff(conversationId)) {
+    const completion = readAgyCompletion(conversationId, lastUserInput)
+    if (completion) {
+      const witnessPath = agyPromptWitness(conversationId, completion.turnId)
+      const witness = await readFile(witnessPath, 'utf8').then(text => JSON.parse(text)).catch(() => null)
+      if (witness?.agyProcess === agyProcess && witness.promptStep === completion.promptStep && witness?.promptSha256 === completion.promptSha256) {
+        const pending = `${traceDir}/${conversationId}.${completion.turnId}.agy.pending`
+        const payload = { sessionId: conversationId, ...completion }
+        try {
+          await writeAgyWitness(pending, payload)
+          await unlink(witnessPath).catch(() => undefined)
+          await replayAgyCompletion(conversationId, payload)
+          await unlink(pending)
+        } catch { /* The same-user archive worker replays the final marker, even if the session never reopens. */ }
+      }
+    }
+  }
+  if (hookEventName === 'SessionStart') await flushPendingTraces(conversationId, { healthOnly: await isOff(conversationId) })
+  await runLearningHook({ session_id: conversationId, hook_event_name: hookEventName })
+  return hookEventName === 'Stop' ? { decision: 'stop' } : {}
+}
+
 if (import.meta.main) {
   try {
     if (process.argv.includes('--catalog')) {
@@ -306,7 +386,11 @@ if (import.meta.main) {
     }
     const raw = JSON.parse(await Bun.stdin.text())
     const partIndex = process.argv.indexOf('--catalog-part')
-    process.stdout.write(JSON.stringify(process.argv.includes('--submit') ? await submitLearningFeedback(raw) : await runLearningHook(raw, partIndex < 0 ? undefined : Number(process.argv[partIndex + 1]))))
+    let result: unknown
+    if (process.argv.includes('--submit')) result = await submitLearningFeedback(raw)
+    else if (provider === 'agy') result = await runAgyLearningHook(raw)
+    else result = await runLearningHook(raw, partIndex < 0 ? undefined : Number(process.argv[partIndex + 1]))
+    process.stdout.write(JSON.stringify(result))
   } catch (error) {
     if (process.argv.includes('--submit') || process.argv.includes('--catalog')) { process.stderr.write(error instanceof Error ? error.message : 'Learning submission failed'); process.exitCode = 1 }
     // Config, stdin or import failure: nothing reached the model, so say so instead of failing open silently.

@@ -1,3 +1,4 @@
+import { agyNativeTimestamp, decodeAgyNativeStep } from '@learner/contract/learning/agy-native-step.js';
 import { createHash } from "node:crypto";
 import { isAbsolute, normalize, sep } from "node:path";
 
@@ -595,96 +596,12 @@ const claudeObservation = (
   return null;
 };
 
-type ProtoField = {
-  number: number;
-  wireType: number;
-  value: number | Uint8Array;
-};
-
-const protoFields = (value: Uint8Array | null): ProtoField[] => {
-  if (!value) return [];
-  const bytes = Buffer.from(value);
-  const fields: ProtoField[] = [];
-  let offset = 0;
-  const varint = (): number => {
-    let result = 0;
-    let shift = 0;
-    for (let count = 0; count < 10 && offset < bytes.length; count += 1) {
-      const byte = bytes[offset++]!;
-      result += (byte & 0x7f) * 2 ** shift;
-      if ((byte & 0x80) === 0) return result;
-      shift += 7;
-    }
-    throw new Error("Invalid protobuf varint");
-  };
-  while (offset < bytes.length) {
-    const key = varint();
-    const number = Math.floor(key / 8);
-    const wireType = key % 8;
-    if (number < 1) throw new Error("Invalid protobuf field number");
-    if (wireType === 0) fields.push({ number, wireType, value: varint() });
-    else if (wireType === 1 || wireType === 5) {
-      const width = wireType === 1 ? 8 : 4;
-      if (offset + width > bytes.length)
-        throw new Error("Truncated protobuf field");
-      fields.push({
-        number,
-        wireType,
-        value: bytes.subarray(offset, offset + width),
-      });
-      offset += width;
-    } else if (wireType === 2) {
-      const length = varint();
-      if (offset + length > bytes.length)
-        throw new Error("Truncated protobuf bytes");
-      fields.push({
-        number,
-        wireType,
-        value: bytes.subarray(offset, offset + length),
-      });
-      offset += length;
-    } else throw new Error(`Unsupported protobuf wire type ${wireType}`);
-  }
-  return fields;
-};
-
-const protoBytes = (
-  fields: ProtoField[],
-  number: number,
-): Uint8Array | null => {
-  const field = fields.find(
-    (item) => item.number === number && item.wireType === 2,
-  );
-  return field && typeof field.value !== "number" ? field.value : null;
-};
-
-const protoText = (fields: ProtoField[], number: number): string => {
-  const bytes = protoBytes(fields, number);
-  return bytes ? Buffer.from(bytes).toString("utf8") : "";
-};
-
-const protoNumber = (fields: ProtoField[], number: number): number | null => {
-  const field = fields.find(
-    (item) => item.number === number && item.wireType === 0,
-  );
-  return field && typeof field.value === "number" ? field.value : null;
-};
-
 const antigravityTimestamp = (
   metadata: Uint8Array | null,
 ): { observedAt: string; gaps: ExposureObservation["gaps"] } => {
   try {
-    const fields = protoFields(protoBytes(protoFields(metadata), 1));
-    const seconds = protoNumber(fields, 1);
-    const nanos = protoNumber(fields, 2) ?? 0;
-    return seconds === null
-      ? timestamp(null)
-      : {
-          observedAt: new Date(
-            seconds * 1_000 + nanos / 1_000_000,
-          ).toISOString(),
-          gaps: [],
-        };
+    const observedAt = agyNativeTimestamp(metadata);
+    return observedAt === null ? timestamp(null) : { observedAt, gaps: [] };
   } catch {
     return timestamp(null);
   }
@@ -704,12 +621,7 @@ const antigravityObservation = (
   let nativeId: string | null = null;
   let text = "";
   try {
-    nativeId = protoText(protoFields(metadata), 12) || null;
-    const outer = protoFields(payload);
-    if (stepType === 14)
-      text = protoText(protoFields(protoBytes(outer, 19)), 2);
-    if (stepType === 15)
-      text = protoText(protoFields(protoBytes(outer, 20)), 1);
+    ({ turnId: nativeId, text } = decodeAgyNativeStep(stepType, payload, metadata));
   } catch {
     // Preserve an unclassified observation without inventing decoded content.
   }
@@ -766,6 +678,22 @@ const antigravityObservation = (
     ],
   });
 };
+
+/** Enrich only the two archived steps validated against an interactive hook receipt. */
+export function verifiedAgyExchange(user: ExposureObservation, final: ExposureObservation, turnId: string) {
+  function verify(observation: ExposureObservation, role: 'user' | 'assistant'): ExposureObservation {
+    const identity = `agy-verified-v1:${observation.observationId}`
+    return {
+      ...observation, observationId: deterministicUuid(identity), dedupeKey: identity,
+      stage: role === 'user' ? 'received' : 'user_facing', authorship: role === 'user' ? 'human' : 'agent',
+      correlation: {
+        ...observation.correlation, turnId, agyInteractiveHookVerified: true,
+        ...(role === 'assistant' ? { parentLogicalMessageKey: user.logicalMessageKey } : {}),
+      },
+    }
+  }
+  return { user: verify(user, 'user'), final: verify(final, 'assistant') }
+}
 
 export const projectCliExposureRecord = (
   provider: Provider,

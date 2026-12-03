@@ -110,3 +110,29 @@ for f in /root/.claude/settings.local.json /root/.codex/hooks.json; do
   sed -i 's|/root/biztools-dev/scripts/learning-claude-hook\.ts|/root/learner/clients/hook/src/index.ts|g' $f
 done
 ```
+
+### Antigravity CLI native Learning hooks
+
+On newdev, run this once as the user who starts interactive AGY, after
+deploying the merged Learner revision:
+
+```bash
+cd /root/learner
+/usr/bin/bun clients/hook/src/install.ts --provider agy
+/usr/bin/bun clients/hook/src/install.ts --provider agy --check
+```
+
+The installer manages one entry in `~/.gemini/config/hooks.json`. Open a fresh
+terminal AGY session and use `/hooks` to see the loaded hooks. The model's
+optional feedback submission uses the CLI's current command permission
+policy. The archive path records eligible turns even if live feedback is
+disabled or that command is declined.
+
+For live verification, have a person type an ordinary prompt in a local
+interactive session. Match the native conversation and turn IDs to the
+completed hook receipt, the archived user and final assistant steps, and the
+published mastery evidence for a concept that actually used the turn. Use
+an isolated home and Learner database for scripted or PTY-driven probes.
+`$learner-off` and `$learner-on` apply to the current session. Headless,
+remote and child-agent invocations remain available to the raw archive and
+outside AGY's interactive grading path.

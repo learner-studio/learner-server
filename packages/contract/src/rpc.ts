@@ -34,6 +34,11 @@ const OutcomeVersion = z.enum(['v1', 'v1.2', 'v1.3', 'v1.4'])
 export const BeginLearningFeedbackTurnWire = z.object({
   sessionId: z.string(), turnId: z.string().uuid(), message: z.string(), foundationFirst: z.boolean().optional(), catalogVersion: z.string().optional(),
 })
+export const CompleteAgyLearningTurnInput = z.object({
+  sessionId: z.string().uuid(), turnId: z.string().uuid(), promptStep: z.number().int().nonnegative(), finalStep: z.number().int().nonnegative(),
+  promptSha256: z.string().regex(/^[0-9a-f]{64}$/), finalSha256: z.string().regex(/^[0-9a-f]{64}$/),
+}).refine(value => value.finalStep > value.promptStep)
+export const CompleteAgyLearningTurnOutput = z.object({ recorded: z.boolean() })
 export const SubmitLearningTurnFeedbackWire = z.object({
   sessionId: z.string(), turnId: z.string().uuid(), catalogVersion: z.string(), matches: z.array(ConceptMatch), taughtConceptIds: z.array(z.string()).optional(),
 })
@@ -51,6 +56,7 @@ export const RPC = {
   getLearningFeedbackCatalog: rpc(z.object({}), LearningFeedbackCatalog, 'both'),
   getLearningHookContext: rpc(LearningHookContextInput, LearningHookContextOutput, 'hook'),
   beginLearningFeedbackTurn: rpc(BeginLearningFeedbackTurnWire, LearningFeedbackBeginPacket, 'hook'),
+  completeAgyLearningTurn: rpc(CompleteAgyLearningTurnInput, CompleteAgyLearningTurnOutput, 'hook'),
   submitLearningTurnFeedback: rpc(SubmitLearningTurnFeedbackWire, SubmitLearningTurnFeedbackResult, 'hook'),
   recordLearningFeedbackTrace: rpc(LearningFeedbackTraceWire, z.object({ traceId: z.string().uuid(), state: z.string() }), 'hook'),
   recordLearningHookHealth: rpc(RecordLearningHookHealthInput, RecordLearningHookHealthOutput, 'hook'),
