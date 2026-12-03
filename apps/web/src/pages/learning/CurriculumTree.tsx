@@ -579,7 +579,7 @@ export function CurriculumTree({ graph, rollup, selectedModuleId, onSelectModule
       <div ref={treeFrameRef} className="skill-viewport" aria-label={viewLevel === 'modules' ? 'Curriculum module skill tree' : `${selectedArea?.title ?? 'Selected module'} skill tree`}>
         <ReactFlow<SkillTreeNode, ReactFlowEdge>
           key={`${viewLevel}:${viewLevel === 'modules' ? 'overview' : selectedArea?.id ?? 'none'}:${nodes.map((node) => node.data.rollupText).join('|')}`}
-          colorMode={scheme}
+          forceColorMode={scheme}
           defaultNodes={nodes}
           defaultEdges={edges}
           nodeTypes={skillTreeNodeTypes}

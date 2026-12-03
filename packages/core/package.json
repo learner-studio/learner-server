@@ -9,13 +9,13 @@
   },
   "dependencies": {
     "kysely": "0.29.9",
-    "pg": "8.23.0",
-    "zod": "4.5.4",
+    "pg": "8.23.1",
+    "zod": "4.6.7",
     "@learner/llm": "workspace:*",
     "@learner/contract": "workspace:*"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.5.5",
-    "@electric-sql/pglite-age": "0.0.6"
+    "@electric-sql/pglite": "0.5.12",
+    "@electric-sql/pglite-age": "0.0.13"
   }
 }

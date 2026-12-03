@@ -10,11 +10,11 @@
     "#pikku/*": "@learner/runtime-pikku/pikku/*"
   },
   "dependencies": {
-    "@better-auth/api-key": "1.7.18",
-    "better-auth": "1.7.18",
+    "@better-auth/api-key": "1.7.29",
+    "better-auth": "1.7.29",
     "kysely": "0.29.9",
-    "pg": "8.23.0",
-    "zod": "4.5.4",
+    "pg": "8.23.1",
+    "zod": "4.6.7",
     "@learner/core": "workspace:*",
     "@learner/llm": "workspace:*",
     "@learner/contract": "workspace:*"
