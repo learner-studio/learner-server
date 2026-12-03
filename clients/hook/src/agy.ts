@@ -3,6 +3,7 @@ import { basename, join } from 'node:path'
 import { homedir } from 'node:os'
 import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
+import { parseLearnerToggle } from '@learner/contract'
 import { decodeAgyNativeStep } from '@learner/contract/learning/agy-native-step.js'
 import { z } from 'zod'
 
@@ -59,16 +60,20 @@ function readSteps(sessionId: string, index?: number) {
   finally { db?.close() }
 }
 
+/** Plan mode adds one literal prefix to both the native input and its transcript.
+ * Ignore it only for control recognition; never rewrite a message sent to Learner. */
+const agyToggle = (nativeText: string) => parseLearnerToggle(nativeText.replace(/^\/plan /, ''))
+
 export function readAgyPrompt(sessionId: string, initialNumSteps: number, prompt: string) {
   const [step] = readSteps(sessionId, initialNumSteps - 1)
-  return step?.text === prompt ? step : null
+  return step?.text === prompt ? { ...step, toggle: agyToggle(step.text) } : null
 }
 
 export function readAgyCompletion(sessionId: string, lastUserInput: string) {
   const steps = readSteps(sessionId)
   const prompt = steps.find(step => step.type === 14)
   const final = steps.find(step => step.type === 15)
-  if (!prompt || prompt.text !== lastUserInput || !final || final.turnId !== prompt.turnId || final.index <= prompt.index) return null
+  if (!prompt || prompt.text !== lastUserInput || agyToggle(prompt.text) || !final || final.turnId !== prompt.turnId || final.index <= prompt.index) return null
   return { turnId: prompt.turnId, promptStep: prompt.index, promptSha256: createHash('sha256').update(prompt.text).digest('hex'),
     finalStep: final.index, finalSha256: createHash('sha256').update(final.text).digest('hex') }
 }

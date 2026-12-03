@@ -136,14 +136,14 @@ export async function submitLearningFeedback(raw: unknown) {
 }
 
 /** Native hook transport only; all Learning policy stays inside the authenticated server. */
-export async function runLearningHook(raw: unknown, catalogPart?: number, nativeTurnId?: string) {
+export async function runLearningHook(raw: unknown, catalogPart?: number, agy?: { turnId: string; toggle: 'on' | 'off' | null }) {
   const event = Event.safeParse(raw)
   if (!event.success) return {}
   const config = await loadConfig()
   // Subagents are excluded: their "prompts" are the parent's delegation, not the learner's words.
   if (event.data.agent_id) return {}
   const sessionId = event.data.session_id
-  const toggle = event.data.hook_event_name === 'UserPromptSubmit' ? parseLearnerToggle(event.data.prompt) : null
+  const toggle = event.data.hook_event_name === 'UserPromptSubmit' ? (agy ? agy.toggle : parseLearnerToggle(event.data.prompt)) : null
   if (toggle) {
     // Catalog companions run concurrently with the control hook; only the control hook toggles.
     if (catalogPart !== undefined) return {}
@@ -184,7 +184,7 @@ export async function runLearningHook(raw: unknown, catalogPart?: number, native
     return {}
   }
   const started = Date.now()
-  const invocationId = nativeTurnId ?? crypto.randomUUID()
+  const invocationId = agy?.turnId ?? crypto.randomUUID()
   const requestId = invocationId
   const promptId = event.data.prompt_id ?? null
   const messageFingerprint = createHash('sha256').update(JSON.stringify([event.data.session_id, event.data.hook_event_name, event.data.prompt ?? null, event.data.tool_use_id ?? null])).digest('hex')
@@ -343,15 +343,20 @@ export async function runAgyLearningHook(raw: unknown) {
     if (invocationNum !== 0 || !initialNumSteps || !lastUserInput?.trim()) return {}
     const prompt = readAgyPrompt(conversationId, initialNumSteps, lastUserInput)
     if (!prompt) return {}
-    if (!parseLearnerToggle(lastUserInput) && !await isOff(conversationId)) {
+    const witnessPath = agyPromptWitness(conversationId, prompt.turnId)
+    if (prompt.toggle) {
+      // A retry or upgraded hook may encounter an earlier witness for this
+      // exact turn. A control command must never authorize a final receipt.
+      await unlink(witnessPath).catch(() => undefined)
+    } else if (!await isOff(conversationId)) {
       try {
         await mkdir(traceDir, { recursive: true, mode: 0o700 })
-        await writeAgyWitness(agyPromptWitness(conversationId, prompt.turnId),
+        await writeAgyWitness(witnessPath,
           { agyProcess, promptStep: prompt.index, promptSha256: createHash('sha256').update(prompt.text).digest('hex') })
       } catch { /* Live guidance can still work independently of local capture. */ }
     }
     await flushPendingTraces(conversationId, { healthOnly: await isOff(conversationId) })
-    return runLearningHook({ session_id: conversationId, hook_event_name: 'UserPromptSubmit', prompt: lastUserInput }, undefined, prompt.turnId)
+    return runLearningHook({ session_id: conversationId, hook_event_name: 'UserPromptSubmit', prompt: lastUserInput }, undefined, { turnId: prompt.turnId, toggle: prompt.toggle })
   }
   if (hookEventName === 'Stop' && lastUserInput && event.data.fullyIdle && event.data.terminationReason === 'NO_TOOL_CALL' && !await isOff(conversationId)) {
     const completion = readAgyCompletion(conversationId, lastUserInput)
