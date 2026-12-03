@@ -24,15 +24,19 @@ async function withDir(run: (dir: string) => Promise<void>, { catalog = true } =
   } finally { await rm(dir, { recursive: true, force: true }) }
 }
 type HookOutput = { systemMessage?: string; hookSpecificOutput?: { additionalContext: string } }
-async function hook(dir: string, event: Record<string, unknown>, { args = [] as string[], env = {} as Record<string, string> } = {}) {
-  const child = Bun.spawn(['bun', '--preload', PRELOAD, ENTRY, ...args], {
+async function launchHook(dir: string, command: string[], input: string, env: Record<string, string>) {
+  const child = Bun.spawn(['bun', '--preload', PRELOAD, ...command], {
     env: { ...process.env, LEARNER_HOOK_CONFIG: join(dir, 'hook.json'), LEARNER_HOOK_TRACE_DIR: dir, LEARNER_API_KEY: 'isolated-test-key', LEARNER_URL: 'http://127.0.0.1:9', ...env },
-    stdin: new Blob([JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: SESSION, ...event })]), stdout: 'pipe', stderr: 'pipe',
+    stdin: new Blob([input]), stdout: 'pipe', stderr: 'pipe',
   })
   const [stdout, stderr, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
-  expect(stderr).toBe('')
   expect(exit).toBe(0)
-  return JSON.parse(stdout) as HookOutput
+  return { output: JSON.parse(stdout), stderr }
+}
+async function hook(dir: string, event: Record<string, unknown>, { args = [] as string[], env = {} as Record<string, string> } = {}) {
+  const { output, stderr } = await launchHook(dir, [ENTRY, ...args], JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: SESSION, ...event }), env)
+  expect(stderr).toBe('')
+  return output as HookOutput
 }
 async function healthReports(dir: string) {
   const names = (await readdir(dir)).filter((name) => name.endsWith('.health.pending'))
@@ -134,6 +138,54 @@ describe('native Learning hook failures are loud', () => {
   test('a missing config crashes LOUDLY', () => withDir(async (dir) => {
     const out = await hook(dir, { prompt: 'Explain the index.' }, { env: { LEARNER_HOOK_CONFIG: join(dir, 'missing.json') } })
     expect(out.systemMessage).toContain('hook crashed')
+  }))
+})
+
+describe('AGY native output', () => {
+  test('toggles and alerts preserve injectSteps-only stdout, and errors use stderr', () => withDir(async (dir) => {
+    // Drive the shared transport after native verification. The live TTY check
+    // exercises the native AGY adapter and exact transcript bytes separately.
+    const normalizedHook = ['-e', `
+      process.argv.push('--provider', 'agy')
+      const { runLearningHook } = await import(${JSON.stringify(ENTRY)})
+      const { prompt, toggle } = JSON.parse(await Bun.stdin.text())
+      const output = await runLearningHook({ hook_event_name: 'UserPromptSubmit', session_id: '${SESSION}', prompt },
+        undefined, { turnId: crypto.randomUUID(), toggle })
+      process.stdout.write(JSON.stringify(output))
+    `]
+    const submit = (prompt: string, toggle: 'on' | 'off' | null, env: Record<string, string> = {}) =>
+      launchHook(dir, normalizedHook, JSON.stringify({ prompt, toggle }), env)
+    const assertNative = (output: unknown, contained: string) => {
+      expect(output).toEqual({ injectSteps: expect.arrayContaining([{
+        systemMessage: { systemMessage: expect.stringContaining(contained) },
+      }]) })
+    }
+    const off = await submit('/plan $learner-off', 'off')
+    assertNative(off.output, 'LEARNER OFF')
+    expect(off.stderr).toContain('Learner OFF')
+    const on = await submit('/plan $learner-on', 'on')
+    assertNative(on.output, 'LEARNER ON')
+    expect(on.stderr).toContain('Learner ON')
+
+    const deferred = await submit('Describe a tree index.', null)
+    assertNative(deferred.output, 'LEARNING SERVICE DELAYED')
+    expect(deferred.stderr).toContain('service unreachable')
+
+    const alarm = 'Reactive grading alarm: Grading stuck.'
+    const warned = await submit('How does a tree index work?', null, {
+      LEARNER_HOOK_TEST_BEGIN_RESPONSE: JSON.stringify({ catalogVersion: CATALOG.catalogVersion, catalog: null, instructions: 'Teach.', recentFeedback: [], alerts: [alarm] }),
+    })
+    assertNative(warned.output, 'LEARNING LIVE FEEDBACK')
+    expect(warned.stderr).toContain(alarm)
+    expect(JSON.stringify(warned.output)).not.toContain(alarm)
+
+    const failed = await submit('How does a cache work?', null, { LEARNER_HOOK_TEST_HTTP_STATUS: '400' })
+    expect(failed.output).toEqual({})
+    expect(failed.stderr).toContain('NO Learning context')
+
+    const badInput = await launchHook(dir, [ENTRY, '--provider', 'agy'], '{', {})
+    expect(badInput.output).toEqual({})
+    expect(badInput.stderr).toContain('hook crashed')
   }))
 })
 

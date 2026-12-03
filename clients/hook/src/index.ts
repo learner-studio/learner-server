@@ -54,8 +54,17 @@ async function reportHealth(event: HealthEvent) {
   try { await postLearning('recordLearningHookHealth', payload, 700) }
   catch { try { await mkdir(traceDir, { recursive: true, mode: 0o700 }); await writeFile(`${traceDir}/${event.sessionId}.${crypto.randomUUID()}.health.pending`, JSON.stringify(payload), { mode: 0o600 }) } catch { /* best effort */ } }
 }
-/** Shown to the human in both CLIs; the model never sees it. */
-const warn = (text: string, output: Record<string, unknown> = {}) => ({ ...output, systemMessage: `⚠ Learner: ${text}` })
+/** AGY strictly decodes stdout as its event-specific payload. Operator notices
+ * go to its stderr; Claude and Codex render their native systemMessage. */
+function operatorMessage(text: string, output: Record<string, unknown> = {}) {
+  if (provider === 'agy') {
+    process.stderr.write(text + '\n')
+    return output
+  }
+  return { ...output, systemMessage: text }
+}
+
+const warn = (text: string, output?: Record<string, unknown>) => operatorMessage(`⚠ Learner: ${text}`, output)
 const catalogAckPath = (sessionId: string) => `${traceDir}/${sessionId}.catalog.json`
 const traceSnapshotPath = (sessionId: string, turnId: string) => `${traceDir}/${sessionId}.${turnId}.prompt.json`
 const deferredTurnPath = (sessionId: string, turnId: string) => `${traceDir}/${sessionId}.${turnId}.begin.json`
@@ -152,7 +161,8 @@ export async function runLearningHook(raw: unknown, catalogPart?: number, agy?: 
     else { await unlink(offPath(sessionId)).catch(() => undefined); await unlink(catalogAckPath(sessionId)).catch(() => undefined) }
     await reportHealth({ sessionId, level: 'info', kind: toggle === 'off' ? 'session_disabled' : 'session_enabled' })
     const state = toggle === 'off' ? `OFF — no Learning context or feedback until ${resumeCommand}` : 'ON — full Learning context and feedback resume from the next message'
-    return { systemMessage: `Learner ${state} (this session only).`, ...nativeContext(`LEARNER ${toggle.toUpperCase()}: the user switched Learning ${state} for this session only. Confirm in one short line and do nothing else for this message.`) }
+    const confirmation = nativeContext(`LEARNER ${toggle.toUpperCase()}: the user switched Learning ${state} for this session only. Confirm in one short line and do nothing else for this message.`)
+    return operatorMessage(`Learner ${state} (this session only).`, confirmation)
   }
   if (await isOff(sessionId)) {
     // The off toggle may have been reported during an outage; keep retrying it, or the app calls this session silent.
