@@ -45,7 +45,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
 5. **Own entry points** (`scripts/runtime.ts`, `bin/api.ts`, `bin/worker.ts`, `bun --watch`, codegen run at start)
    instead of `pikku dev` / `pikku serve`.
    · Gate: warn when a project has a server entry that is not a Pikku one.
-   · Status: fixed in STEP6 (`scripts/runtime.ts`, `bin/api.ts`, `bin/worker.ts`, `bin/sim-worker.ts` and the codegen
+   · Status: fixed in 354b352 (`scripts/runtime.ts`, `bin/api.ts`, `bin/worker.ts`, `bin/sim-worker.ts` and the codegen
      freshness stamp deleted; `pikku dev` / `pikku serve` / the standalone build run learner, the worker's boot is
      `src/lifecycle.ts`, the sim worker is the worker with `LEARNER_SIM=true`). Left off-template: #24 to #27.
 
@@ -152,11 +152,11 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     candidates `appLifecycleFactory` picks none, so the worker started with no queues and no fence, and no message.
     · Hurt: every restart test timed out; nothing pointed at the lifecycle.
     · Gate: in Pikku: error (or at least warn) when more than one app lifecycle is found.
-    · Status: worked around in STEP6: `pikku.config.json` `ignoreFiles` adds `**/*.fixture.ts` (the defaults kept).
+    · Status: worked around in 354b352: `pikku.config.json` `ignoreFiles` adds `**/*.fixture.ts` (the defaults kept).
 24. **`pikku dev` / `pikku serve` bind 127.0.0.1 only**, with no option, while the standalone build reads `HOST`.
     · Hurt: a dev server in a container cannot be reached from another one.
     · Gate: none needed once upstream: a `--host` option, or `HOST` as the standalone reads it.
-    · Status: worked around in STEP6: `patches/@pikku%2Fcli@0.12.221.patch` (both commands read `HOST`, default
+    · Status: worked around in 354b352: `patches/@pikku%2Fcli@0.12.221.patch` (both commands read `HOST`, default
       127.0.0.1), upstream draft `learner/docs/upstream/pikku-dev-serve-host.md`.
 25. **The default inspector cannot load learner's Zod schemas under Bun** ("Could not convert Zod schema … without
     Node"; 179 schemas fail, so `pikku serve`'s boot inspection fails), and `inspector` is refused as a
@@ -184,7 +184,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     before Pikku's recovery starts.
     · Hurt: a fix-up Pikku does not know about, in learner's boot.
     · Gate: in Pikku: replay takes back a failed step with attempts left (or the two writes become one).
-    · Status: open (moved from `bin/worker.ts` to `src/lifecycle.ts` in STEP6; restart-recovery "a worker killed
+    · Status: open (moved from `bin/worker.ts` to `src/lifecycle.ts` in 354b352; restart-recovery "a worker killed
       between a step's error and its retry write" guards it).
 29. **The standalone build starts `schedulerService` on every role**, before the lifecycle (`deploy-standalone`
     adapter: `await singletonServices.schedulerService?.start()`), and `pikku serve`/`dev` do not; then it stops
@@ -195,7 +195,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
       under its fence) and stops the scheduler inside `backgroundJobs.stop()`, before pg-boss.
     · Gate: in Pikku: one start/stop contract for singleton services across serve, dev and standalone, with an
       opt-out per service; stop in reverse creation order.
-    · Status: worked around in STEP6 (found by the standalone smoke run).
+    · Status: worked around in 354b352 (found by the standalone smoke run).
 30. **App code read the root `package.json` from disk at module load** (`src/version.ts`), which a compiled
     standalone binary does not have (`ENOENT: open '/package.json'` on `learner db migrate`).
-    · Status: fixed in STEP6 (a bundled JSON import).
+    · Status: fixed in 354b352 (a bundled JSON import).
