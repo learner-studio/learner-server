@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { RpcInvoker } from '@learner/core/runtime/index.js'
+import type { PikkuRPC } from '@pikku/core/rpc'
 import { PgKyselyWorkflowService } from '@pikku/kysely-postgres'
 
 // Two orchestrations of one run must not interleave in one process: the
@@ -23,7 +23,7 @@ class Probe extends PgKyselyWorkflowService {
     } finally { this.active-- }
   }
 }
-const rpc = (tag: string) => ({ tag, rpcWithWire: () => {}, startWorkflow: () => {} }) as unknown as RpcInvoker
+const rpc = (tag: string) => ({ tag, rpcWithWire: () => {}, startWorkflow: () => {} }) as unknown as PikkuRPC
 const probe = () => new Probe({} as never, { wireQueues: false } as never)
 
 describe('workflow orchestration', () => {

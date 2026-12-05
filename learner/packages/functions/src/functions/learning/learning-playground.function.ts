@@ -28,7 +28,7 @@ export const startLearningPlaygroundTurn = pikkuFunc({
     // their existing run; pagination avoids a time-dependent last-N window.
     for (let offset = 0; ; offset += 100) {
       const runs = await workflowRunService.listRuns({ workflowName: 'learningPlaygroundWorkflow', limit: 100, offset })
-      const prior = runs.find((run) => run.wire.userId === session.userId && run.input?.requestId === input.requestId)
+      const prior = runs.find((run) => run.wire.pikkuUserId === session.userId && run.input?.requestId === input.requestId)
       if (prior) {
         assertPlaygroundReplayMatches(input, prior.input)
         return { runId: prior.id }
@@ -53,7 +53,7 @@ export const getLearningPlaygroundTurn = pikkuFunc({
   func: async ({ workflowRunService }, { runId }, { session }) => {
     assertLearningLocalMvpEnabled()
     const run = await workflowRunService.getRun(runId)
-    if (!run || run.workflow !== 'learningPlaygroundWorkflow' || run.wire.userId !== session.userId) throw new NotFoundError('Playground turn not found')
+    if (!run || run.workflow !== 'learningPlaygroundWorkflow' || run.wire.pikkuUserId !== session.userId) throw new NotFoundError('Playground turn not found')
     const input = LearningPlaygroundInput.parse(run.input)
     const steps = await workflowRunService.getRunSteps(runId)
     const lookupStep = steps.find((step) => step.stepName === 'Learning lookup')

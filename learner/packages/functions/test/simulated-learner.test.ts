@@ -324,7 +324,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
       const learnerRuns = (await services.db.query(`SELECT input::jsonb->>'learnerId' AS id, count(*)::int n, bool_and(status='completed') done FROM learner_workflow_runs
         WHERE workflow='learningSimLearnerWorkflow' AND input::jsonb->>'runId'=$1 GROUP BY 1 ORDER BY 1`, [rid])).rows
       // One run per learner: a sibling settling replays the wave, and a waiting child step must not start a second
-      // child (the claim rule in transport.ts; without it 6 of 12 learners ran 2-4 times).
+      // child (the claim rule in patches/@pikku%2Fkysely; without it 6 of 12 learners ran 2-4 times).
       expect(learnerRuns).toEqual(configs.map((c) => c.learnerId).sort().map((id) => ({ id, n: 1, done: true })))
       // Each learner's 4 turns and 2 blind probes (session 2 and the end), once each; nothing pending; the record pinned on every learner.
       const calls = (await services.db.query(`SELECT learner_id, count(*) FILTER (WHERE role='learner')::int turns, count(*) FILTER (WHERE NOT output ? 'text' AND NOT output ? 'failed')::int pending

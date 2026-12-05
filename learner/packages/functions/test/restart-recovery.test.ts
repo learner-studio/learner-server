@@ -14,7 +14,6 @@ import { attemptFilesKey } from '@learner/core/lib/learning/llm-attempt-lease.js
 import { ASSESSMENT_MODEL, buildConceptAssessmentInput } from '@learner/core/lib/learning/learning-concept-assessment.js'
 import { conceptFromGraphs } from '@learner/core/services/learning-concept-assessment.js'
 import { attemptDirectory } from '@learner/llm/lib/cli/durable-cli-call.js'
-import { learnerCallScope } from '../src/middleware/learner.middleware.js'
 import { type Crashable, fakeCli, spawnCrashable, until } from '@learner/llm/lib/cli/testing/crash-harness.js'
 import { addWeeks, selectDriftPanel } from '@learner/core/lib/learning/grader-drift-panel.js'
 import { purgeDriftFixtures, seedDriftReading } from './fixtures/drift-seed.js'
@@ -154,15 +153,14 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
 
   // Worker only (a scoped restart: the CLI child lives on and its result is adopted, one call), and the control group
   // (the child dies too: the step's retry or the next worker runs the free call again). Review round 3, R3-B1.
-  test('a run started from inside a workflow step names that step\'s run as its parent', async () => {
+  test('a run started from inside a workflow step names that step\'s run as its parent, even with an explicit wire', async () => {
     const services = await booted
     const parent = randomUUID()
-    // Through the production path: the learnerCallScope middleware installs the step's scope. The probe workflow is
-    // model-free and harmless to any later worker.
-    let child = ''
-    await learnerCallScope(services as never, { functionId: 'parentStep', workflowStep: { runId: parent, invocationId: 'i', stepId: 's' } } as never,
-      async () => { child = await startRun('learningWorkerProbeWorkflow', { delay: '5s' }) })
-    expect((await services.workflowRunService.getRun(child))?.wire).toMatchObject({ parentRunId: parent })
+    // A step's own `rpc`, starting a child the way the step bodies do (with a wire naming its owner). Stock Pikku
+    // drops the parent when a wire is passed; patches/@pikku%2Fcore keeps it. The probe workflow is model-free.
+    const rpc = rpcService.getContextRPCService(services, { workflowStep: { runId: parent, stepId: 's' } } as never, false)
+    const { runId: child } = await rpc.startWorkflow('learningWorkerProbeWorkflow', { delay: '5s' }, { wire: { type: 'internal', pikkuUserId: 'u-parent-test' } })
+    expect((await services.workflowRunService.getRun(child))?.wire).toMatchObject({ parentRunId: parent, pikkuUserId: 'u-parent-test' })
   })
 
   // Pikku's workflow recovery (worker.ts startRecovery), on the model-free probe workflow: step, 5 s sleep, step.
@@ -221,7 +219,7 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
     const [{ workflow_step_id: stepId }] = (await q<{ workflow_step_id: string }>(`UPDATE learner_workflow_steps SET lease_expires_at=NULL, child_run_id=$2,
       updated_at=now() - interval '2 minutes' WHERE workflow_run_id=$1 AND status='running' RETURNING workflow_step_id`, [wf, child])).rows
     // A step's child is started inside the step's attempt, so it is created after that attempt began (the grafted
-    // run predates it; transport.ts reads an older child as an earlier attempt's).
+    // run predates it; the patched claim reads an older child as an earlier attempt's).
     await q(`UPDATE learner_workflow_runs SET wire=(wire::jsonb || jsonb_build_object('parentRunId', $2::text, 'parentStepId', $3::text))::text,
       created_at=now() WHERE workflow_run_id=$1`, [child, wf, stepId])
     await q(`UPDATE learner_workflow_runs SET updated_at=now() - interval '2 minutes' WHERE workflow_run_id=$1`, [wf])

@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import type { WorkflowRun, WorkflowRunService, WorkflowService } from '../../runtime/types.js'
+import type { WorkflowRun, WorkflowRunService, WorkflowService } from '@pikku/core/workflow'
 import { cancelRunForUser, isRunActive, isTerminalStatus, STOPPED_WORKFLOW_STATUSES } from './workflow-runs.js'
 
 // @pikku/core 0.12.156 ends a failed run that unwound its steps `compensated` (or `compensation_failed`): terminal.
 describe('the unwind statuses are terminal', () => {
-  const run = (status: string): WorkflowRun => ({ id: 'r1', workflow: 'w', status, input: {}, wire: { userId: 'u1' }, createdAt: new Date(), updatedAt: new Date() })
+  const run = (status: string): WorkflowRun => ({ id: 'r1', workflow: 'w', status: status as WorkflowRun['status'], input: {}, wire: { type: 'http', pikkuUserId: 'u1' }, createdAt: new Date(), updatedAt: new Date() })
 
   test('a run stopped without completing is any terminal status but completed', () => {
     expect(STOPPED_WORKFLOW_STATUSES.every(isTerminalStatus)).toBe(true)

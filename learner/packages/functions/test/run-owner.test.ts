@@ -31,7 +31,7 @@ describe.skipIf(!url)('the run a native function starts keeps its owner and wire
     await rpcService.getContextRPCService(services, {}, false).invoke('dispatchLearningReactiveConceptsStep', {})
     const row = (await services.db.query(`SELECT workflow_run_id FROM learner_workflow_runs WHERE workflow='learningReactiveConceptWorkflow' AND input::jsonb->>'userId'=$1`, [userId])).rows[0] as { workflow_run_id: string }
     const run = await services.workflowRunService.getRun(row.workflow_run_id)
-    expect(run.wire).toMatchObject({ type: 'scheduled', userId })
+    expect(run.wire).toMatchObject({ type: 'scheduled', pikkuUserId: userId })
     expect(getRunUserId(run)).toBe(userId)
   }, 60_000)
 

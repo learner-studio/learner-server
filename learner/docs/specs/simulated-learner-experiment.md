@@ -96,7 +96,7 @@ after that. The levels are Pikku workflows that start each other as child runs:
 2. `learningSimWaveWorkflow`: the wave's learners in parallel
    (`Promise.all` of child runs), so at most `concurrency` learners are in flight.
    Each sibling that settles replays the wave; the runtime's step claim
-   (`LearnerWorkflowService.claimStepForExecution`) refuses a step whose child run
+   (`claimStepForExecution`, patches/@pikku%2Fkysely) refuses a step whose child run
    is still live, so a replay never starts a second learner (core 0.12.156 would).
 3. `learningSimLearnerWorkflow`: prepare (write the learner row, refuse a
    different config under the same ids, return the session plan), then one

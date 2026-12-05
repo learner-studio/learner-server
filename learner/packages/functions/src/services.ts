@@ -4,15 +4,15 @@ import { PgBoss } from 'pg-boss'
 import { addError } from '@pikku/core/errors'
 import { APIError } from 'better-auth/api'
 import { JsonConsoleLogger, LocalSecretService, LocalVariablesService } from '@pikku/core/services'
-import { PgBossServiceFactory } from '@pikku/queue-pg-boss'
-import { PgKyselyLeaseService } from '@pikku/kysely-postgres'
+import { PgBossQueueService, PgBossServiceFactory } from '@pikku/queue-pg-boss'
+import { PgKyselyLeaseService, PgKyselyWorkflowRunService, PgKyselyWorkflowService } from '@pikku/kysely-postgres'
 import type { KyselyPikkuDB } from '@pikku/kysely'
 import { CFWorkerSchemaService } from '@pikku/schema-cfworker'
 import { pikkuServices, pikkuWireServices } from '#pikku/setup'
 import type { DB } from '@learner/core/db/db.types.js'
 import { bindDatabase, createDatabase, databaseOf, type DatabaseHandle } from '@learner/core/db/handle.js'
 import * as errors from '@learner/core/runtime/errors.js'
-import type { QueueCancellationService, QueueService, WorkflowRunService, WorkflowService } from '@learner/core/runtime/index.js'
+import type { QueueCancellationService } from '@learner/core/runtime/index.js'
 import { setRuntimeRole } from '@learner/core/lib/learning/learning-worker-runtime.js'
 import { LEARNING_CURRICULA } from '@learner/core/functions/learning/computer-science-seed.js'
 import { defaultLosslessArchiveInventory } from '@learner/core/lib/learning/lossless-archive-files.js'
@@ -40,7 +40,8 @@ import { DEFAULT_DECISION_SELECTION } from '@learner/llm/lib/llm/model-catalog.j
 import { LangfuseTelemetryDestination, registerTelemetryOutbox } from '@learner/llm/lib/llm/learning-experiment-langfuse-transport.js'
 import { AdvisoryLockService } from './runtime/locks.js'
 import { FirecrawlMarkdownReader, type MarkdownReader } from './runtime/markdown-reader.js'
-import { LearnerQueueService, LearnerWorkflowRunService, LearnerWorkflowService, PgBossCancellation, WorkflowTablesPlugin } from './runtime/transport.js'
+import { PgBossCancellation } from './runtime/queue-cancellation.js'
+import { WorkflowTablesPlugin } from './runtime/workflow-tables.js'
 import { sessionForUser } from './auth.js'
 import type { SingletonServices } from './application-types.js'
 
@@ -55,11 +56,11 @@ import type { SingletonServices } from './application-types.js'
 export interface LearnerServices {
   db: DatabaseHandle
   kysely: Kysely<DB>
-  queueService: QueueService
+  queueService: PgBossQueueService
   queueCancellationService: QueueCancellationService
   locks: AdvisoryLockService
-  workflowService: WorkflowService
-  workflowRunService: WorkflowRunService
+  workflowService: PgKyselyWorkflowService
+  workflowRunService: PgKyselyWorkflowRunService
   markdownReader: MarkdownReader
   llmService: LLMService
   typesafeDecision: TypeSafeDecisionService
@@ -115,13 +116,13 @@ export const createSingletonServices = pikkuServices(async (config, existing) =>
   boss.on('error', (error) => logger.error(`[pg-boss] ${(error as Error).message}`))
   const factory = new PgBossServiceFactory(boss)
   await factory.init()
-  const queueService = new LearnerQueueService(boss)
+  const queueService = new PgBossQueueService(boss)
   const workflowDb = (existing.kysely as unknown as Kysely<KyselyPikkuDB>).withPlugin(new WorkflowTablesPlugin())
   const leaseService = new PgKyselyLeaseService(workflowDb)
   await leaseService.init()
-  const workflowService = new LearnerWorkflowService(workflowDb, { leaseService, queueConcurrency: Number(env.LEARNER_WORKFLOW_CONCURRENCY ?? 8) })
+  const workflowService = new PgKyselyWorkflowService(workflowDb, { leaseService, queueConcurrency: Number(env.LEARNER_WORKFLOW_CONCURRENCY ?? 8) })
   await workflowService.init()
-  const workflowRunService = new LearnerWorkflowRunService(workflowDb)
+  const workflowRunService = new PgKyselyWorkflowRunService(workflowDb)
   const schedulerService = factory.getSchedulerService()
   const locks = new AdvisoryLockService({ connectionString: config.postgresUrl })
 

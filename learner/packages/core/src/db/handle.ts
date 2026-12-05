@@ -44,11 +44,14 @@ export function createDatabase(url: string, options: { max?: number; application
   return databaseOf(url, new Kysely<DB>({ dialect: new PostgresDialect({ pool }), plugins: [new CamelCasePlugin()] }))
 }
 
-/** Both views over the connection of `base` (whatever plugins it carries), e.g. the one the Pikku runtime opened. */
+/**
+ * Both views over the connection of `base`, e.g. the one the Pikku runtime opened. `base` runs through
+ * CamelCasePlugin (Pikku's does) and IS the handle's `kysely`, so services hand back the runtime's own instance.
+ */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function databaseOf(url: string, base: Kysely<any>): DatabaseHandle {
   const snake = base.withoutPlugins() as Kysely<DB>
-  const kysely = snake.withPlugin(new CamelCasePlugin())
+  const kysely = base as Kysely<DB>
   const query: QueryFn = async (text, params = []) =>
     toResult(await snake.executeQuery(CompiledQuery.raw(text, params as unknown[])))
   return {

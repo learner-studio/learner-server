@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test'
 import { randomUUID } from 'node:crypto'
 import { ownTestDatabaseUrl } from '@learner/core/db/own-test-database.js'
 import { simBlockOpenStep, takeSimLookStep } from '@learner/functions/functions/learning/learning-sim-experiment.function.js'
-import { LearnerWorkflowService } from '../src/runtime/transport.js'
+import type { PgKyselyWorkflowService } from '@pikku/kysely-postgres'
 import { bootRuntime } from './runtime-harness.js'
 
 /**
@@ -128,7 +128,7 @@ describe.skipIf(!url)('the step claim never starts a second child (learner_claim
     }
     const state2 = async (parent: string) => (await (await runtime.booted).db.query<{ run: string; step: string }>(
       `SELECT r.status AS run, s.status AS step FROM learner_workflow_runs r JOIN learner_workflow_steps s ON s.workflow_run_id = r.workflow_run_id AND s.step_name = $2 WHERE r.workflow_run_id = $1`, [parent, WAVE])).rows[0]!
-    const svc = async () => (await runtime.booted).workflowService as LearnerWorkflowService
+    const svc = async () => (await runtime.booted).workflowService as PgKyselyWorkflowService
 
     // A failed or cancelled wave fails its block: "Run one wave" has no retries.
     for (const [stepStatus, child, wireless] of [['running', 'completed'], ['scheduled', 'completed'], ['pending', 'completed'], ['running', 'completed', true],
@@ -171,7 +171,7 @@ describe.skipIf(!url)('the step claim never starts a second child (learner_claim
     // completed child to `failed` with that error (its output is dropped) and nobody tells the parent. The periodic
     // pass tells it, so the block fails with the error on record instead of waiting for good (upstream draft, item 3).
     test('one failed write of the parent step, no restart: Pikku\'s periodic recovery pass settles the run', async () => {
-      const svc = (await runtime.booted).workflowService as LearnerWorkflowService & { setStepResult: (...a: unknown[]) => Promise<void> }
+      const svc = (await runtime.booted).workflowService as PgKyselyWorkflowService & { setStepResult: (...a: unknown[]) => Promise<void> }
       const write = svc.setStepResult.bind(svc)
       let thrown = 0
       svc.setStepResult = async (...a: unknown[]) => {
@@ -197,7 +197,7 @@ describe.skipIf(!url)('the step claim never starts a second child (learner_claim
     }, 150_000)
 
     test('killed between starting the child and recording it: the step adopts that child, no second one', async () => {
-      const svc = (await runtime.booted).workflowService as LearnerWorkflowService
+      const svc = (await runtime.booted).workflowService as PgKyselyWorkflowService
       const { parent, step } = await interrupted('running', 'completed', true)
       await svc.recoverWorkflows({ startup: true })
       expect((await runtime.awaitRun(parent, 60_000))?.status).toBe('completed')

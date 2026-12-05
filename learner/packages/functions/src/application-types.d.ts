@@ -4,7 +4,6 @@ import type { LearnerServices } from './services.js'
 import type { SimTestWiring } from '@learner/core/lib/learning/learning-sim-experiment.js'
 import type { SimTransport } from '@learner/core/lib/learning/learning-sim-model.js'
 import type { auth } from './auth.js'
-import type { LearnerQueueService, LearnerWorkflowRunService, LearnerWorkflowService } from './runtime/transport.js'
 
 /** The Learner process configuration is the framework config. */
 export interface Config extends CoreConfig, LearnerConfig {}
@@ -19,9 +18,10 @@ export interface UserSession extends CoreUserSession {
 export interface SingletonServices
   extends CoreSingletonServices<Config>,
     Omit<LearnerServices, 'workflowService' | 'workflowRunService' | 'queueService'> {
-  workflowService: LearnerWorkflowService
-  workflowRunService: LearnerWorkflowRunService
-  queueService: LearnerQueueService
+  // Required here: the core declares them optional, and an interface cannot narrow both parents at once.
+  workflowService: LearnerServices['workflowService']
+  workflowRunService: LearnerServices['workflowRunService']
+  queueService: LearnerServices['queueService']
   /** Simulated-learner test wiring: the sim tests' worker installs these (test/sim-worker.fixture.ts); never set otherwise. */
   simTransport?: SimTransport
   simTest?: SimTestWiring

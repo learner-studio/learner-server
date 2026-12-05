@@ -1,6 +1,5 @@
 import { z } from 'zod'
-import type { WorkflowRun, WorkflowRunService } from '../../runtime/types.js'
-import type { WorkflowService } from '../../runtime/types.js'
+import type { WorkflowRun, WorkflowRunService, WorkflowService } from '@pikku/core/workflow'
 
 /** @pikku/core's WORKFLOW_TERMINAL_STATES: a failed run with steps to undo ends `compensated`, or
  * `compensation_failed` when an undo itself failed. */
@@ -107,8 +106,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function getRunUserId(run: WorkflowRun): string | null {
-  if (typeof run.wire?.userId === 'string' && run.wire.userId.length > 0) {
-    return run.wire.userId
+  if (typeof run.wire?.pikkuUserId === 'string' && run.wire.pikkuUserId.length > 0) {
+    return run.wire.pikkuUserId
   }
   if (isRecord(run.input) && typeof run.input.userId === 'string' && run.input.userId.length > 0) {
     return run.input.userId

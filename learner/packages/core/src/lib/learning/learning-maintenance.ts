@@ -1,4 +1,4 @@
-import type { QueueService } from '../../runtime/types.js'
+import type { QueueService } from '@pikku/core/queue'
 import type { QueueCancellationService } from '../../runtime/types.js'
 import { learningAdmissionPaused } from './learning-worker-runtime.js'
 export const MAINTENANCE_ACTIONS = ['archive', 'exposure', 'index', 'traces', 'archive-admission', 'reactive'] as const
