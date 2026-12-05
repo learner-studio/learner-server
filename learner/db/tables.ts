@@ -2,7 +2,7 @@ import { defineTables } from '@pikku/core/db'
 
 /**
  * Learner's tables, declared for Pikku: a change is made here and `pikku db generate` writes its SQL. Names are the
- * camelCase ones queries use. tables.test.ts fails whenever this and packages/server/src/db/migrations disagree.
+ * camelCase ones queries use. tables.test.ts fails whenever this and db/postgres disagree.
  *
  * The migrations stay the record of how every database was built. What a declaration cannot say
  * lives only there: hand-named CHECKs other than enum/min/max/length bounds, composite foreign keys, expression,

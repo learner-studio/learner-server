@@ -12,7 +12,7 @@ import { migrateToLatest } from './migrate.js'
 const url = await ownTestDatabaseUrl('migrateorder')
 const PROBE = '0043_order_probe'
 test.skipIf(!url)('a migration numbered below one already applied runs when it lands later', async () => {
-  const real = join(import.meta.dir, 'migrations'), dir = mkdtempSync(join(tmpdir(), 'migrate-order-'))
+  const real = join(import.meta.dir, '../../../../db/postgres'), dir = mkdtempSync(join(tmpdir(), 'migrate-order-'))
   const db = new Client({ connectionString: url! })
   await db.connect()
   try {

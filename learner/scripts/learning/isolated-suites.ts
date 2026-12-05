@@ -19,7 +19,7 @@ import { usage } from './_db.js'
 
 const ROOT = join(import.meta.dir, '../..')
 const FIXTURES = 'packages/core/test/fixtures/source-migrations'
-const WORKFLOWS = 'packages/server/src/db/migrations/0002_workflows.sql'
+const WORKFLOWS = 'db/postgres/0002_workflows.sql'
 
 interface Suite {
   prefix: string
@@ -32,7 +32,7 @@ interface Suite {
 const SUITES: Record<string, Suite> = {
   exposure: {
     prefix: 'learner_exposure_test_',
-    migrations: [WORKFLOWS, `${FIXTURES}/0154-lossless-cli-archive.sql`, `${FIXTURES}/0155-learning-exposure.sql`, `${FIXTURES}/0158-learning-exposure-work.sql`, 'packages/server/src/db/migrations/0045_agy_hook_turns.sql'],
+    migrations: [WORKFLOWS, `${FIXTURES}/0154-lossless-cli-archive.sql`, `${FIXTURES}/0155-learning-exposure.sql`, `${FIXTURES}/0158-learning-exposure-work.sql`, 'db/postgres/0045_agy_hook_turns.sql'],
     env: ['LOSSLESS_ARCHIVE_TEST_DATABASE_URL', 'LEARNING_EXPOSURE_TEST_DATABASE_URL'],
     groups: [
       ['packages/core/src/services/learning-lossless-archive-service.test.ts',

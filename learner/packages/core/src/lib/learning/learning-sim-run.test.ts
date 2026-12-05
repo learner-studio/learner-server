@@ -187,7 +187,7 @@ async function simCallsTable() {
   const exitCode = process.exitCode
   await pg.waitReady
   if (process.exitCode === 99) process.exitCode = exitCode ?? 0
-  await pg.exec(await readFile(new URL('../../../../server/src/db/migrations/0027_simulated_learner.sql', import.meta.url), 'utf8'))
+  await pg.exec(await readFile(new URL('../../../../../db/postgres/0027_simulated_learner.sql', import.meta.url), 'utf8'))
   await pg.query(`INSERT INTO learning_sim_learners(run_id,learner_id,user_id,arm,lane,config) VALUES($1,'l1','u1','on','fast',$2::jsonb)`, [jItem(0).runId, JSON.stringify({ transport: 'codex', run: { maxCalls: 100 } })])
   const query = (async (sql: string, p?: ReadonlyArray<unknown>) => { const r = await pg.query(sql, p as unknown[]); return { rows: r.rows, rowCount: r.affectedRows ?? r.rows.length } }) as MetaPgQueryFn
   const where = `run_id=$1 AND learner_id=$2 AND call_key=$3`
@@ -352,7 +352,7 @@ test('the iteration log: the query lists every anchor/on run after revision 9 (a
   if (process.exitCode === 99) process.exitCode = exitCode ?? 0
   const repo = mkdtempSync(join(tmpdir(), 'sim-iteration-'))
   try {
-    await pg.exec(await readFile(new URL('../../../../server/src/db/migrations/0027_simulated_learner.sql', import.meta.url), 'utf8'))
+    await pg.exec(await readFile(new URL('../../../../../db/postgres/0027_simulated_learner.sql', import.meta.url), 'utf8'))
     const at = (min: number) => new Date(Date.UTC(2026, 10, 1, 0, min)).toISOString()
     const add = (runId: string, arm: string, min: number) => pg.query(`INSERT INTO learning_sim_learners(run_id,learner_id,user_id,arm,lane,config,created_at) VALUES($1,$2,'u',$3,'fast','{}'::jsonb,$4)`, [runId, `l${arm}${min}`, arm, at(min)])
     const R9 = 'ccec88a3-652a-4d31-b88d-0d70ee4d9f1d', id = (k: number) => `00000000-0000-4000-8000-00000000010${k}`
@@ -403,7 +403,7 @@ test('simIterationCheck: declared runs, a resume replays its decision, prior run
   await pg.waitReady
   if (process.exitCode === 99) process.exitCode = exitCode ?? 0
   try {
-    await pg.exec(await readFile(new URL('../../../../server/src/db/migrations/0027_simulated_learner.sql', import.meta.url), 'utf8'))
+    await pg.exec(await readFile(new URL('../../../../../db/postgres/0027_simulated_learner.sql', import.meta.url), 'utf8'))
     const at = (min: number) => new Date(Date.UTC(2026, 10, 1, 0, min)).toISOString()
     const add = (runId: string, arm: string, min: number) => pg.query(`INSERT INTO learning_sim_learners(run_id,learner_id,user_id,arm,lane,config,created_at) VALUES($1,$2,'u',$3,'fast','{}'::jsonb,$4)`, [runId, `l${arm}${min}`, arm, at(min)])
     const query = (async (sql: string, p?: ReadonlyArray<unknown>) => { const r = await pg.query(sql, p as unknown[]); return { rows: r.rows, rowCount: r.affectedRows ?? r.rows.length } }) as MetaPgQueryFn

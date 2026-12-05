@@ -5,16 +5,16 @@ import { Migrator, type Migration, type MigrationProvider } from 'kysely/migrati
 import { Pool } from 'pg'
 
 /**
- * Ordered plain-SQL migrations: every `NNNN_name.sql` in ./migrations runs once,
+ * Ordered plain-SQL migrations: every `NNNN_name.sql` or `NNNN-name.sql` (pikku db generate's form) in learner/db/postgres runs once,
  * in file-name order, each inside its own transaction, tracked by Kysely's
  * Migrator in `learner_migrations`.
  */
-const MIGRATIONS_DIR = join(import.meta.dirname, 'migrations')
+const MIGRATIONS_DIR = join(import.meta.dirname, '../../../../db/postgres')
 
 export class SqlFileMigrationProvider implements MigrationProvider {
   constructor(private readonly dir = MIGRATIONS_DIR) {}
   async getMigrations(): Promise<Record<string, Migration>> {
-    const files = (await readdir(this.dir)).filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort()
+    const files = (await readdir(this.dir)).filter((f) => /^\d{4}[_-].+\.sql$/.test(f)).sort()
     const out: Record<string, Migration> = {}
     for (const file of files) {
       const text = await readFile(join(this.dir, file), 'utf8')
