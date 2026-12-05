@@ -8,7 +8,7 @@
 #
 # "Two machines": each project has its own network and its own database. The one route between them is
 # studio -> learner-api over `link`, the stand-in for the internet. Studio cannot reach learner's database;
-# learner cannot reach studio's. The browser reaches only nginx, which reaches only studio.
+# learner cannot reach studio's. The browser reaches only Caddy, which reaches only studio.
 #
 # Off, because they need outside services or keys: schedules, LLM-backed assessment, GrowthBook, Hindsight,
 # Langfuse, Google sign-in.
@@ -95,13 +95,14 @@ services:
       studio-db: { condition: service_healthy }
       learner-api: { condition: service_healthy }
 
-  nginx:
-    image: nginx:1.29-alpine
-    command: [sh, /web-proxy.sh]
+  caddy:
+    image: caddy:2.10-alpine
+    command: [sh, /caddy.sh]
     environment: { STUDIO_UPSTREAM: "studio:4173" }
-    volumes: [keys:/keys:ro, ./web-proxy.sh:/web-proxy.sh:ro]
+    volumes: [keys:/keys:ro, ./caddy.sh:/caddy.sh:ro, ./Caddyfile:/etc/caddy/Caddyfile:ro]
     ports: ["127.0.0.1:3048:80"]
     networks: [studio]
+    restart: unless-stopped
     depends_on:
       studio: { condition: service_started }
       learner-seed: { condition: service_completed_successfully }

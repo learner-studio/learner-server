@@ -1,0 +1,9 @@
+# Caddy in front of studio: the stack's only published port. Upstream names are resolved on each
+# connection, so a recreated studio container is picked up without a restart.
+# Until studio signs users in itself, Caddy also adds the test user's learner key (LEARNER_API_KEY, read
+# from the seed's key file by docker/caddy.sh) to every request. A stand-in, test stack only.
+:80 {
+	reverse_proxy {$STUDIO_UPSTREAM} {
+		header_up x-api-key {$LEARNER_API_KEY}
+	}
+}
