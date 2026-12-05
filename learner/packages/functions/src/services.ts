@@ -122,7 +122,12 @@ export const createSingletonServices = pikkuServices(async (config, existing) =>
   const workflowService = new PgKyselyWorkflowService(workflowDb, { leaseService, queueConcurrency: Number(env.LEARNER_WORKFLOW_CONCURRENCY ?? 8) })
   await workflowService.init()
   const workflowRunService = new PgKyselyWorkflowRunService(workflowDb)
+  // The standalone build starts schedulerService itself on every role, before the lifecycle's afterStart. Recurring
+  // tasks start only once backgroundJobs has (the worker, under its fence, LEARNER_SCHEDULES_ENABLED=true).
   const schedulerService = factory.getSchedulerService()
+  const startSchedules = schedulerService.start.bind(schedulerService)
+  let started = false
+  schedulerService.start = async () => { if (started) await startSchedules() }
   const locks = new AdvisoryLockService({ connectionString: config.postgresUrl })
 
   const typeSafeKey = (await readEnvFile(config.typesafeEnvFile)).TYPESAFE_API_KEY
@@ -218,10 +223,10 @@ export const createSingletonServices = pikkuServices(async (config, existing) =>
     registerTelemetryOutbox(undefined)
     // SIGTERM: pg-boss's graceful stop (30 s, under the unit's TimeoutStopSec=60). A step still running at the end
     // is handed off, not lost (docs/operations/restart-safety.md).
+    await schedulerService.stop().catch(() => undefined) // it unschedules through boss, so before boss stops
     await boss.stop().catch(() => undefined)
     await locks.close().catch(() => undefined)
   }
-  let started = false
   const backgroundJobs = {
     async start() {
       if (started || config.role !== 'learning-worker') return

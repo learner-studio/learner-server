@@ -1,5 +1,5 @@
-// The runtime gate: boots the API and the worker under the runtime package and
-// proves the paths it must keep working.
+// The runtime gate: boots the API and the worker as `bun run start` / `bun run worker` do (`pikku serve`, one role
+// each) and proves the paths they must keep working.
 //
 //   bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env scripts/gate.ts [runtime ...]
 //
@@ -63,11 +63,11 @@ async function sql(query: string): Promise<string> {
 const literal = (value: string) => `'${value.replace(/'/g, "''")}'`
 
 /** A launcher process in its own group, so teardown reaches the process the launcher starts. */
-function launch(runtime: string, command: 'api' | 'worker', log: string, uploads: string): ChildProcess {
+function launch(command: 'api' | 'worker', log: string, uploads: string): ChildProcess {
   const out = Bun.file(log).writer()
-  const child = spawn('bun', ['scripts/runtime.ts', command], {
+  const child = spawn('bun', [join(ROOT, '../node_modules/@pikku/cli/dist/bin/pikku.js'), 'serve', '--port', command === 'api' ? String(PORT) : '0'], {
     cwd: ROOT, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, LEARNER_RUNTIME: runtime, LEARNER_WEB_DIST: join(ROOT, '../studio/apps/web/dist'), LEARNER_TRANSCRIPT_UPLOAD_ROOT: uploads,
+    env: { ...process.env, PIKKU_INSPECTOR: 'go', LEARNER_RUNTIME_ROLE: command === 'api' ? 'api' : 'learning-worker', LEARNER_WEB_DIST: join(ROOT, '../studio/apps/web/dist'), LEARNER_TRANSCRIPT_UPLOAD_ROOT: uploads,
       // The DB is shared with the dev stack: a gate worker running its schedules starts
       // runs (the singleton archive sweep) that only its runtime may resume, and they
       // block the dev worker's schedule until they go stale.
@@ -112,7 +112,7 @@ async function gate(runtime: string) {
   let api: ChildProcess | undefined, worker: ChildProcess | undefined
   try {
     // --- api ----------------------------------------------------------------
-    api = launch(runtime, 'api', join(dir, 'api.log'), join(dir, 'uploads'))
+    api = launch('api', join(dir, 'api.log'), join(dir, 'uploads'))
     const health = await until('API health', 120_000, async () => (await fetch(`${BASE}/api/health`)).json() as Promise<{ ok: boolean }>)
     check(health.ok && (health as { product?: string }).product === 'learner-server', `health: ${JSON.stringify(health)}`)
     const catalog = await ok('getLearningFeedbackCatalog', {})
@@ -180,7 +180,7 @@ async function gate(runtime: string) {
     pass('uploader', `CLI spooled ${held.length} bytes; a corrupted state file healed from the server with 0 bytes resent`)
 
     // --- queue: the API enqueues, the worker drains --------------------------
-    worker = launch(runtime, 'worker', join(dir, 'worker-1.log'), join(dir, 'uploads'))
+    worker = launch('worker', join(dir, 'worker-1.log'), join(dir, 'uploads'))
     const first = await until('a live worker', 120_000, () => liveWorker(worker))
     const sessionId = crypto.randomUUID()
     const hook = await fetch(`${BASE}/api/learning/hooks/anthropic`, {
@@ -222,7 +222,7 @@ async function gate(runtime: string) {
     const victim = await until('the worker pid', 20_000, () => liveWorker(worker))
     process.kill(victim.pid, 'SIGKILL')
     await until('the killed worker to exit', 20_000, async () => worker!.exitCode !== null || worker!.signalCode !== null)
-    worker = launch(runtime, 'worker', join(dir, 'worker-2.log'), join(dir, 'uploads'))
+    worker = launch('worker', join(dir, 'worker-2.log'), join(dir, 'uploads'))
     const probe = await until('the probe to complete on a new worker', 180_000, async () => {
       const p = await ok('getLearningWorkerProbe', { runId })
       check(!['failed', 'cancelled'].includes(p.status), `probe ${p.status}`)
@@ -237,7 +237,7 @@ async function gate(runtime: string) {
     // scripts/pairing-server.ts runs the desktop's pairing flow from a pairing file
     // alone; remote goes through a throwaway nginx running the shipped learner-api.conf.
     for (const topology of ['same-machine', 'remote']) {
-      const proc = Bun.spawn(['bun', 'scripts/pairing-server.ts', '--topology', topology, '--runtime', runtime, '--port', String(PAIRING_PORT), '--check'],
+      const proc = Bun.spawn(['bun', 'scripts/pairing-server.ts', '--topology', topology, '--port', String(PAIRING_PORT), '--check'],
         { cwd: ROOT, env: process.env, stdout: 'pipe', stderr: 'pipe' })
       const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
       const verdict = JSON.parse(`${out}${err}`.split('\n').find((line) => line.includes('"pairing-check"')) ?? 'null') as { ok: boolean; proven?: string[]; message?: string } | null

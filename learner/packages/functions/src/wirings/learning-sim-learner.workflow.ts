@@ -11,7 +11,7 @@ import { SimBlock, SimExperimentInput, SimGradeInput, SimWave, SimSessionPlan } 
 export const SimWorkflowOutput = z.record(z.string(), z.unknown())
 
 /** One experiment run (spec "Durable workflows"): the first step refuses and pins the run, then its blocks in order,
- * then (a main batch only) the blind delivery judge, then the report of record, which is the run's output. The sim worker (bin/sim-worker.ts) executes it; a restart
+ * then (a main batch only) the blind delivery judge, then the report of record, which is the run's output. The sim worker (LEARNER_SIM=true) executes it; a restart
  * resumes it, adopting every learner, look and model call it already has. */
 export const learningSimExperimentWorkflow = pikkuWorkflowFunc({ auth: false,
   title: 'Simulated-learner experiment: pin the run, run its blocks of learners, take the looks, judge the deliveries blind, report',

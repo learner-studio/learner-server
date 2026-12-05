@@ -19,7 +19,6 @@ x-learner: &learner
   pull_policy: always
   environment: &learner-env
     DATABASE_URL: postgres://learner:learner@learner-db:5432/learner
-    LEARNER_HOST: 0.0.0.0
     LEARNER_PORT: "3010"
     LEARNER_BASE_URL: http://127.0.0.1:3048
     BETTER_AUTH_SECRET: test-stack-only-this-is-not-a-real-secret-0000
@@ -48,28 +47,36 @@ services:
     volumes: [learner-pgdata:/var/lib/postgresql/data]
     networks: [learner]
 
-  # Runs the codegen and the migrations, then serves. On `link` too: studio's one way in.
+  # One-shot: the standalone binary applies learner/db/postgres (`pikku db migrate`'s ledger) and exits.
+  learner-migrate:
+    <<: *learner
+    command: [/app/learner, db, migrate]
+    depends_on: { learner-db: { condition: service_healthy } }
+    restart: "no"
+
+  # The API role of the standalone binary. On `link` too: studio's one way in.
   learner-api:
     <<: *learner
-    command: [bun, learner/scripts/runtime.ts, api]
+    environment: { <<: *learner-env, LEARNER_RUNTIME_ROLE: api, PORT: "3010" }
     volumes: [learner-uploads:/data]
     networks: [learner, link]
-    depends_on: { learner-db: { condition: service_healthy } }
+    depends_on: { learner-migrate: { condition: service_completed_successfully } }
     healthcheck:
       test: [CMD, bun, -e, "fetch('http://127.0.0.1:3010/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 3s
       retries: 200
 
-  # After the API, so the migrations have run.
+  # The worker role of the same binary (its HTTP port is unused: 0, any free one).
   learner-worker:
     <<: *learner
-    command: [bun, learner/scripts/runtime.ts, worker]
+    environment: { <<: *learner-env, LEARNER_RUNTIME_ROLE: learning-worker, PORT: "0" }
     volumes: [learner-uploads:/data]
     depends_on: { learner-api: { condition: service_healthy } }
 
   # One-shot: the test user and its key. The key file is the hand-off an operator would paste into studio.
   learner-seed:
     <<: *learner
+    image: ${LEARNER_REGISTRY:-127.0.0.1:3300/learner}/learner-tools:${LEARNER_TAG:-latest}
     command: [sh, /seed.sh]
     volumes: [keys:/keys, ./seed.sh:/seed.sh:ro]
     depends_on: { learner-api: { condition: service_healthy } }

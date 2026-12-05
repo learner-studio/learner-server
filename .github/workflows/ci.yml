@@ -32,9 +32,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.0
+      # The install runs the functions package's prepare: Pikku's codegen, red on any CLI diagnostic.
       - run: bun install --frozen-lockfile
-      # The install runs the runtime's prepare, which rewrites the tracked generated wiring: a diff means the commit's was stale.
-      - run: git diff --exit-code -- learner/packages/runtime-pikku/src
       - run: bun run typecheck
 
   test:
@@ -59,6 +58,6 @@ jobs:
         with:
           bun-version: 1.4.0
       - run: bun install --frozen-lockfile
-      - run: bun learner/packages/server/src/db/migrate.ts --test
+      - run: bun learner/scripts/migrate.ts --test
       # Not `bun run test`: that script reads /etc/learner/db.env, which only the dev box has.
       - run: bun learner/scripts/run-tests.ts

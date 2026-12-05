@@ -45,7 +45,9 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
 5. **Own entry points** (`scripts/runtime.ts`, `bin/api.ts`, `bin/worker.ts`, `bun --watch`, codegen run at start)
    instead of `pikku dev` / `pikku serve`.
    · Gate: warn when a project has a server entry that is not a Pikku one.
-   · Status: being removed (ALL-41).
+   · Status: fixed in STEP6 (`scripts/runtime.ts`, `bin/api.ts`, `bin/worker.ts`, `bin/sim-worker.ts` and the codegen
+     freshness stamp deleted; `pikku dev` / `pikku serve` / the standalone build run learner, the worker's boot is
+     `src/lifecycle.ts`, the sim worker is the worker with `LEARNER_SIM=true`). Left off-template: #24 to #27.
 
 ## Config, secrets, auth
 
@@ -55,11 +57,14 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
      (`config.secret` undefined).
    · Gate: error when a `config.ts` found by the CLI does not export `createConfig`; warn on `process.env` reads
      outside `config.ts`.
-   · Status: being fixed (ALL-41).
+   · Status: partly fixed: `createConfig` reads the variables service (and the process environment when the
+     standalone build passes none), and the auth secret is read through `secrets` (#7). Open: `services.ts` and
+     `sim-environment.ts` still read `process.env` for feature switches and paths (ALL-38 moves the switches to flags).
 7. **Auth factory reads a custom `authConfig` service** instead of `secrets`/`variables`; `pikkuBetterAuth`
    imported from the package, not `#pikku/auth`.
    · Gate: the CLI already warns "could not statically find a betterAuth({...}) call"; make that an error.
-   · Status: being fixed (ALL-41).
+   · Status: partly fixed: the factory reads `BETTER_AUTH_SECRET` and `GOOGLE_OAUTH` through `secrets`. Open: the
+     `betterAuth({...})` call sits in `createAuth`, shared with the key-minting script, so the CLI still warns.
 
 ## Database
 
@@ -142,3 +147,55 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Status: fixed in 8bcc867: `patches/@pikku%2Fcore@0.12.166.patch` (rpc-runner merges the parent
       into an explicit wire), upstream draft `learner/docs/upstream/pikku-rpc-start-workflow-parent.md`; proof:
       restart-recovery "names that step's run as its parent" fails without the patch.
+23. **Two `pikkuServerLifecycle` exports, and Pikku silently ran neither.** The sim test's worker hands its stubs in
+    as a `--platform-services` module whose `serverLifecycle` the inspector also found in `srcDirectories`; with two
+    candidates `appLifecycleFactory` picks none, so the worker started with no queues and no fence, and no message.
+    · Hurt: every restart test timed out; nothing pointed at the lifecycle.
+    · Gate: in Pikku: error (or at least warn) when more than one app lifecycle is found.
+    · Status: worked around in STEP6: `pikku.config.json` `ignoreFiles` adds `**/*.fixture.ts` (the defaults kept).
+24. **`pikku dev` / `pikku serve` bind 127.0.0.1 only**, with no option, while the standalone build reads `HOST`.
+    · Hurt: a dev server in a container cannot be reached from another one.
+    · Gate: none needed once upstream: a `--host` option, or `HOST` as the standalone reads it.
+    · Status: worked around in STEP6: `patches/@pikku%2Fcli@0.12.221.patch` (both commands read `HOST`, default
+      127.0.0.1), upstream draft `learner/docs/upstream/pikku-dev-serve-host.md`.
+25. **The default inspector cannot load learner's Zod schemas under Bun** ("Could not convert Zod schema … without
+    Node"; 179 schemas fail, so `pikku serve`'s boot inspection fails), and `inspector` is refused as a
+    `pikku.config.json` key although `--inspector`'s help names that key.
+    · Hurt: every Pikku command needs `PIKKU_INSPECTOR=go` from the environment (package scripts, units, tests).
+    · Gate: in Pikku: accept the config key the help names; make the default inspector load these schemas.
+    · Status: open (`PIKKU_INSPECTOR=go` in `bun run pikku|dev|start|...`, the units and `test/local-runtime.ts`).
+26. **`pikku serve` runs a codegen inspection at boot** (`meta functions list` in a child), so a server started with
+    it needs the CLI and the source. Accepted for development (owner, 2026-12-05); the release is the standalone build.
+    · Gate: none; repo rule: `serve` is never a release entry point.
+    · Status: accepted.
+27. **Two roles from one build by an environment variable** (`LEARNER_RUNTIME_ROLE`), not two Pikku backends. Pikku's
+    multi-backend `pikku dev` runs one process per backend, but nothing tells `createConfig` or the lifecycle which
+    backend it serves, and the standalone build would ship one binary per backend. So both roles run the same
+    server; the worker's HTTP port is unused (`--port 0`), and on the dev box it runs `pikku dev --serveOnly
+    --no-watch`, a flag Pikku made for its own backend children, so that only the API's process writes `.pikku`.
+    · Hurt: the worker reloads changed function files but not new wiring until a restart; a second process
+      reading `.pikku` while another writes it (deploy starts the worker after the API is healthy for this).
+    · Gate: in Pikku: hand the served backend's name to `createConfig`/the lifecycle; a documented "serve only, no
+      codegen" mode for a second process of one backend.
+    · Status: open.
+28. **A Pikku recovery gap filled in learner's boot.** A step's retry is two writes (`setStepError`, then
+    `createRetryAttempt`); a process that dies between them leaves the step `failed` with attempts left, and replay
+    then fails the run. The worker's lifecycle (`afterStart`, under the role fence) gives every such step its retry
+    before Pikku's recovery starts.
+    · Hurt: a fix-up Pikku does not know about, in learner's boot.
+    · Gate: in Pikku: replay takes back a failed step with attempts left (or the two writes become one).
+    · Status: open (moved from `bin/worker.ts` to `src/lifecycle.ts` in STEP6; restart-recovery "a worker killed
+      between a step's error and its retry write" guards it).
+29. **The standalone build starts `schedulerService` on every role**, before the lifecycle (`deploy-standalone`
+    adapter: `await singletonServices.schedulerService?.start()`), and `pikku serve`/`dev` do not; then it stops
+    every singleton in its own order, so the pg-boss scheduler's `stop()` ran after `backgroundJobs` had closed
+    pg-boss ("Database not opened"). Unfixed, the release API and a worker with `LEARNER_SCHEDULES_ENABLED=false`
+    would have run every schedule, ahead of the worker's fence.
+    · Hurt: `services.ts` rebinds `schedulerService.start` to a no-op until `backgroundJobs.start()` (the worker,
+      under its fence) and stops the scheduler inside `backgroundJobs.stop()`, before pg-boss.
+    · Gate: in Pikku: one start/stop contract for singleton services across serve, dev and standalone, with an
+      opt-out per service; stop in reverse creation order.
+    · Status: worked around in STEP6 (found by the standalone smoke run).
+30. **App code read the root `package.json` from disk at module load** (`src/version.ts`), which a compiled
+    standalone binary does not have (`ENOENT: open '/package.json'` on `learner db migrate`).
+    · Status: fixed in STEP6 (a bundled JSON import).

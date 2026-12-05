@@ -5,6 +5,13 @@
   "packageMappings": {
     "packages/functions": "@learner/functions"
   },
+  "ignoreFiles": [
+    "**/*.test.ts",
+    "**/*.spec.ts",
+    "**/*.fixture.ts",
+    "**/node_modules/**",
+    "**/dist/**"
+  ],
   "backends": {
     "api": {
       "filter": {}

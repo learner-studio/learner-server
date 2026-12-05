@@ -7,7 +7,7 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml tsconfig.json tsconfig.base.json ./
 COPY learner/packages/core/package.json learner/packages/core/
 COPY learner/packages/llm/package.json learner/packages/llm/
-COPY learner/packages/functions/package.json learner/packages/functions/
+COPY patches patches
 COPY learner/packages/functions/package.json learner/packages/functions/
 COPY learner/clients/hook/package.json learner/clients/hook/
 COPY learner/clients/uploader/package.json learner/clients/uploader/

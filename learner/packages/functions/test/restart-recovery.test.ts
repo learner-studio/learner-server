@@ -1,10 +1,9 @@
-import { localRuntime } from './local-runtime.js'
+import { localRuntime, pikkuServe } from './local-runtime.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { Client } from 'pg'
 import { ownTestDatabaseUrl } from '@learner/core/db/own-test-database.js'
 import { rpcService } from '@pikku/core/rpc'
@@ -14,12 +13,12 @@ import { attemptFilesKey } from '@learner/core/lib/learning/llm-attempt-lease.js
 import { ASSESSMENT_MODEL, buildConceptAssessmentInput } from '@learner/core/lib/learning/learning-concept-assessment.js'
 import { conceptFromGraphs } from '@learner/core/services/learning-concept-assessment.js'
 import { attemptDirectory } from '@learner/llm/lib/cli/durable-cli-call.js'
-import { type Crashable, fakeCli, spawnCrashable, until } from '@learner/llm/lib/cli/testing/crash-harness.js'
+import { type Crashable, fakeCli, until } from '@learner/llm/lib/cli/testing/crash-harness.js'
 import { addWeeks, selectDriftPanel } from '@learner/core/lib/learning/grader-drift-panel.js'
 import { purgeDriftFixtures, seedDriftReading } from './fixtures/drift-seed.js'
 
 /**
- * Restart safety, end to end (docs/operations/restart-safety.md): a REAL worker process (bin/worker.ts) runs
+ * Restart safety, end to end (docs/operations/restart-safety.md): a REAL worker process (`pikku serve`, as `bun run worker`) runs
  * learningConceptAssessmentWorkflow with replicate grading on; its model is a fake slow `codex` CLI that counts
  * every (paid) invocation. The test kills the worker in the middle of a grading call (SIGKILL, SIGTERM; with and
  * without its detached CLI child), starts a new worker, and checks that the run finishes by itself with one
@@ -29,7 +28,6 @@ import { purgeDriftFixtures, seedDriftReading } from './fixtures/drift-seed.js'
  */
 const url = await ownTestDatabaseUrl('restart')
 const BOSS_PREFIX = 'lp_boss_restart_'
-const PKG = fileURLToPath(new URL('..', import.meta.url))
 
 describe.skipIf(!url)('restart recovery, real worker process (learner_restart_test_<checkout>)', () => {
   const scratch = mkdtempSync(join(tmpdir(), 'restart-tier-'))
@@ -52,11 +50,9 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
 
   const workers: Crashable[] = []
   const startWorker = (env: Record<string, string>) => {
-    const worker = spawnCrashable([process.execPath, 'bin/worker.ts'], {
-      cwd: PKG, env: { ...process.env, LEARNER_RUNTIME_DIRECTORY: join(scratch, 'runtime'), LEARNER_ATTEMPT_POLL_MS: '100', LEARNER_RUNTIME_ROLE: 'learning-worker',
-        // No Langfuse keys: the generations stay in this database's telemetry outbox, where the tests read them.
-        LEARNER_LANGFUSE_ENV_FILE: join(scratch, 'no-langfuse.env'), ...env },
-    })
+    const worker = pikkuServe({ LEARNER_RUNTIME_DIRECTORY: join(scratch, 'runtime'), LEARNER_ATTEMPT_POLL_MS: '100', LEARNER_RUNTIME_ROLE: 'learning-worker',
+      // No Langfuse keys: the generations stay in this database's telemetry outbox, where the tests read them.
+      LEARNER_LANGFUSE_ENV_FILE: join(scratch, 'no-langfuse.env'), ...env })
     workers.push(worker)
     return worker
   }
@@ -282,7 +278,7 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
       WHERE attempt_key LIKE '%' || $1 || '%' UNION ALL SELECT attempt_key, workflow_run_id, step_name FROM learning_llm_attempt_reclaims WHERE attempt_key LIKE '%' || $1 || '%'`, [p.runId])
     expect(held.rows.map((r) => [r.attempt_key.split(':')[0], r.workflow_run_id, r.step_name]).sort()).toEqual([['assessment', wf, 'executeLearningConceptAssessmentStep'],
       ['assessment', wf, 'executeLearningConceptAssessmentStep'], ['replicate', wf, 'executeLearningAssessmentReplicateStep']])
-    expect(second.log()).toMatch(new RegExp(`llm-attempt-takeover[^\\n]*assessment:${p.runId}[^\\n]*${wf}`))
+    expect(second.log()).toMatch(new RegExp(`llm-attempt-takeover[^}]*assessment:${p.runId}[^}]*${wf}`))
     // The takeover overwrote the lease's run: its audit row keeps the run it took the call from.
     expect((await q<{ prev: string }>(`SELECT detail->>'previousRunId' AS prev FROM learning_llm_attempt_reclaims WHERE action='takeover' AND attempt_key LIKE '%' || $1 || '%'`, [p.runId])).rows).toEqual([{ prev: wf }])
     await stop(second, 'SIGTERM')

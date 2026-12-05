@@ -168,18 +168,13 @@ an unapplied migration.
   `node_modules/.bun-cache` while both units are stopped): an ssh hang-up re-sends SIGHUP to the job's whole
   process group, which kills a running `git pull` or `bun install` child, and
   a pull killed mid-checkout can leave a partial tree.
-- `scripts/runtime.ts` runs `prepare` (codegen, under
-  `/run/learner/prepare.lock`, which it takes itself: the units' `ExecStartPre`
-  and any manual run must not wrap it in `flock`, or the inner flock waits on
-  its parent forever; `tests/runtime-supervise.test.ts` runs the units' line) and `migrate` (pending migrations applied)
-  before every server start. A hot reload re-runs `prepare` only, one reload
-  at a time: a draft migration saved in the checkout never reaches the DB. It supervises
-  the server: any exit it did not ask for, a load failure included, exits the
-  wrapper non-zero, so systemd's `Restart=on-failure` restarts the unit
-  (2026-11-11: a `git pull` left `functions.gen.ts` stale, both
-  `bun --watch` children died on load, and both units stayed active with
-  nothing on :3010 for 27 minutes; a migration on main and unapplied served
-  500s). Test: `tests/runtime-supervise.test.ts`.
+- The servers are Pikku's own: `pikku dev` on the dev box (API: codegen, watch and hot reload in-process; worker:
+  `--serveOnly --no-watch`, hot-reloading changed function files), `pikku serve` for `bun run start|worker`, and the
+  standalone build in a release. The lifecycle (`packages/functions/src/lifecycle.ts`) holds the worker's boot:
+  the role fence, the failed-step retry fix-up, the queue workers and schedules, the heartbeat; the runtime starts
+  recovery after it (the API's is off, `config.ts`). Migrations are not applied at server start: `bun run deploy`
+  runs `bun run migrate` (`pikku db migrate`) before it starts the units, and a release runs the binary's
+  `db migrate` first. A dead server exits the process, so systemd's `Restart=on-failure` restarts the unit.
 
 ## Known gaps
 

@@ -12,7 +12,7 @@ the pre-registration of record"). Code: `packages/core/src/lib/learning/learning
 `packages/functions/src/wirings/learning-sim-learner.workflow.ts` (the durable
 workflows), `packages/functions/src/functions/learning/learning-sim-experiment.function.ts`
 (their steps), `packages/core/src/lib/learning/learning-sim-run.ts` (the experiment run's step bodies), the
-framework runtime package's `bin/sim-worker.ts` (the worker that executes runs), `scripts/sim-experiment.ts`
+sim worker (the product worker with `LEARNER_SIM=true`: `src/config.ts`, `src/lifecycle.ts`; it executes runs), `scripts/sim-experiment.ts`
 (the trigger: start, resume, health, report) and `tests/simulated-learner.test.ts` (the suite's test, with the crash
 tests), tables from migration 0027.
 
@@ -135,15 +135,17 @@ Every effect is keyed, so any step can run again:
 - a look is a row (run, look), written once and never revised.
 
 One process executes learner_sim's runs: the **sim worker**
-(`bin/sim-worker.ts`), which is the product worker (`runWorker`) in the sim
-environment (`src/sim-environment.ts`: database learner_sim, queue schema
+(`LEARNER_SIM=true`), which is the product worker (`pikku serve`, role
+`learning-worker`, its boot in `src/lifecycle.ts`) in the sim environment
+(`src/sim-environment.ts`, applied by `createConfig`: database learner_sim, queue schema
 `learner_boss_sim`, runtime directory `/run/learner/sim-runtime`, the scrubbed
 environment of "Inputs of a real run", at most 9 workflow and CLI slots). It
 takes the worker's singleton fence on learner_sim (an advisory lock held by its
 own connection, so a killed holder loses it at once), recovers every run a dead
 sim worker left `running`, then drains the sim queue schema. A second sim worker
 waits for the fence. The stub grader, the stub transport and the test looks
-(`simTest`) exist only in the test worker (`tests/sim-worker.fixture.ts`); the
+(`simTest`) exist only in the test worker (`test/sim-worker.fixture.ts`, a
+`--platform-services` lifecycle); the
 sim worker never sets them, and the pin step refuses them on learner_sim.
 
 The crash tests (`tests/simulated-learner.test.ts`) run the test worker in its
@@ -1102,7 +1104,7 @@ differ from it, and the sim worker refuses stale codegen. `S` below is
 ```bash
 # 0. once per commit: a pinned worktree, its install and codegen
 git -C /root/learner worktree add --detach /root/learner-lanes/sim-run-<id> <commit>
-cd /root/learner-lanes/sim-run-<id> && bun install && (cd packages/functions && bun run generate)
+cd /root/learner-lanes/sim-run-<id> && bun install    # runs the codegen (the functions package's prepare)
 
 # 1. migrate learner_sim (created once: sudo -u postgres psql -c "CREATE DATABASE learner_sim OWNER learner").
 #    The runtime never migrates it; this prints the migration names it applied, never the URL.
@@ -1110,8 +1112,9 @@ bun --env-file=/etc/learner/db.env scripts/migrate.ts --sim
 
 # 2. the sim worker: the only process that executes the runs. Supervised: a killed or failed worker restarts and
 #    recovers every run it left (restart-safety rows 6, 8, 11); a second one waits for the fence.
-systemd-run --unit=learner-sim-worker -p Restart=always -p RestartSec=30 -p WorkingDirectory=/root/learner-lanes/sim-run-<id> \
-  bun --env-file=/etc/learner/db.env packages/functions/bin/sim-worker.ts
+systemd-run --unit=learner-sim-worker -p Restart=always -p RestartSec=30 -p WorkingDirectory=/root/learner-lanes/sim-run-<id>/learner \
+  -E LEARNER_SIM=true -E LEARNER_RUNTIME_ROLE=learning-worker -E PIKKU_INSPECTOR=go \
+  bun --env-file=/etc/learner/db.env ../node_modules/@pikku/cli/dist/bin/pikku.js serve --port 0
 
 # 3. the plan (opens no database: K by role), then the start. One operator, one start: a run id is started once.
 #    Revision 10's pilot (K 1,495, cap 1,570); --after lists every revision-10 run before this one (none for the first):
@@ -1161,7 +1164,7 @@ read: `--resume`, `--health` and `--report` take the run id alone.
 | `LEARNER_POOL_MAX`, `LEARNER_BOSS_POOL_MAX` | operator | connection pool sizes | pace only |
 | `PATH`, `HOME`, `CODEX_HOME` | operator | which `codex` binary runs and its login | outside the frozen tree (a residual, like the provider's model). The cap is checked before every invocation and the gates and analysis read only receipts, so a binary cannot raise the cap, pass a gate or change the analysis |
 | the checkout (git, `packages/functions/.pikku`) | operator | the code the worker runs; the frozen-code check | the pin step refuses frozen paths that differ from the commit of record (git runs with no `GIT_*` variable); each look and the report check it again and fail integrity on a difference; the sim worker refuses codegen older than its sources |
-| stub grader, stub transport, test looks (`simTest`) | tests only | the e2e | set only by `tests/sim-worker.fixture.ts`; the sim worker has no code path that sets them, and the pin step refuses test wiring or stub learners on learner_sim |
+| stub grader, stub transport, test looks (`simTest`) | tests only | the e2e | set only by `test/sim-worker.fixture.ts`; the sim worker has no code path that sets them, and the pin step refuses test wiring or stub learners on learner_sim |
 | `learning_sim_learners`, `learning_sim_calls`, `learning_sim_messages`, `learning_sim_looks`, the workflow tables (`learner_sim`) | the workflows | the record, the ledger, the looks, recovery | the record of reference, written only by the workflows' steps |
 
 The suite's test (`simulated-learner.test.ts`) runs on its own database,

@@ -4,7 +4,7 @@
  * `bun run gate` runs it with --check; learner-desktop's own e2e runs it bare.
  *
  *   bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env scripts/pairing-server.ts \
- *     --topology same-machine|remote [--port 3019] [--runtime NAME] [--pairing-dir DIR] \
+ *     --topology same-machine|remote [--port 3019] [--pairing-dir DIR] \
  *     [--client-id gate-…] [--public-host IP] [--advertise-host NAME] [--seed-mastery-gain] [--check]
  *
  * same-machine  the API on 127.0.0.1:<port>, serving the built web app.
@@ -43,7 +43,6 @@ import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SQL } from 'bun'
 import { GetPairingEndpointsOutput, LEARNER_PRODUCT, PAIRING_CONTRACT, PairingPayload, RecordAppHeartbeatOutput } from '@learner/contract'
-import { selectedRuntime } from './runtime.ts'
 
 const ROOT = join(import.meta.dir, '..')
 const args = process.argv.slice(2)
@@ -51,7 +50,6 @@ const flag = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 
 const topology = flag('--topology')
 if (topology !== 'same-machine' && topology !== 'remote') throw new Error('--topology same-machine|remote is required')
 const port = Number(flag('--port') ?? 3019)
-const runtime = flag('--runtime') ?? selectedRuntime()
 let clientId = flag('--client-id') ?? `gate-${randomBytes(4).toString('hex')}`
 if (!/^gate-[a-z0-9-]{1,57}$/.test(clientId)) throw new Error('--client-id must start with gate- (throwaway devices only)')
 const check = args.includes('--check')
@@ -87,7 +85,7 @@ const pairingFile = join(pairingDir, 'desktop-pairing.json')
 
 const env: NodeJS.ProcessEnv = {
   ...process.env,
-  LEARNER_RUNTIME: runtime, LEARNER_PORT: String(apiPort), LEARNER_DATABASE_URL: testDb, DATABASE_URL: testDb,
+  PIKKU_INSPECTOR: 'go', LEARNER_RUNTIME_ROLE: 'api', LEARNER_PORT: String(apiPort), LEARNER_DATABASE_URL: testDb, DATABASE_URL: testDb,
   LEARNER_PIKKU_PGBOSS_SCHEMA: 'learner_boss_pairing', LEARNER_SCHEDULES_ENABLED: 'false',
   LEARNER_PUBLIC_API_URL: apiUrl, LEARNER_TRANSCRIPT_UPLOAD_ROOT: join(work, 'uploads'),
   ...(topology === 'same-machine' ? { LEARNER_WEB_DIST: join(ROOT, '../studio/apps/web/dist') } : {}),
@@ -413,22 +411,23 @@ try {
     const sql = new SQL(testDb!)
     try { await sql`INSERT INTO "user"(id, name, email, email_verified) VALUES (${learner.id}, 'Pairing harness learner', ${learner.email}, true)` } finally { await sql.close() }
   }
-  start('api', ['bun', 'scripts/runtime.ts', 'api'])
+  // The API as `bun run start` runs it (scripts/migrate.ts has run on the test database).
+  start('api', ['bun', join(ROOT, '../node_modules/@pikku/cli/dist/bin/pikku.js'), 'serve', '--port', String(apiPort)])
   await until('API health', 180_000, async () => (await fetch(`${directApi}/api/health`)).ok)
   if (!existsSync(pairingDir)) mkdirSync(pairingDir, { recursive: true, mode: 0o700 })
   if (seedGain) seeded = await testDeviceWithGain()
   else await mint(['--pairing', pairingFile, '--force'])
-  console.log(JSON.stringify({ event: 'pairing-server', topology, runtime, apiUrl, directApi, clientId, pairingFile, ...(topology === 'remote' ? { nginx: `${publicHost}:${port}` } : {}), ...(seeded ? { seededGain: seeded } : {}), hookLearner: Boolean(learner), logs: work }))
+  console.log(JSON.stringify({ event: 'pairing-server', topology, apiUrl, directApi, clientId, pairingFile, ...(topology === 'remote' ? { nginx: `${publicHost}:${port}` } : {}), ...(seeded ? { seededGain: seeded } : {}), hookLearner: Boolean(learner), logs: work }))
   if (check) {
     const proven = await desktopFlow()
-    console.log(JSON.stringify({ event: 'pairing-check', topology, runtime, ok: true, proven }))
+    console.log(JSON.stringify({ event: 'pairing-check', topology, ok: true, proven }))
   } else {
     await new Promise(() => {}) // serve until a signal
   }
 } catch (error) {
   exitCode = 1
   const tail = (name: string) => existsSync(join(work, `${name}.log`)) ? readFileSync(join(work, `${name}.log`), 'utf8').split('\n').slice(-8).join('\n') : ''
-  console.error(JSON.stringify({ event: 'pairing-check', topology, runtime, ok: false, message: (error as Error).message }))
+  console.error(JSON.stringify({ event: 'pairing-check', topology, ok: false, message: (error as Error).message }))
   console.error(tail('api'))
 } finally {
   if (!(await cleanup())) exitCode = 1

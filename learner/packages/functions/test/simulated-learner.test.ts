@@ -1,11 +1,11 @@
-import { localRuntime } from './local-runtime.js'
+import { localRuntime, pikkuServe } from './local-runtime.js'
 import { afterAll, describe, expect, test } from 'bun:test'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { fakeCli, spawnCrashable, until } from '@learner/llm/lib/cli/testing/crash-harness.js'
+import { fakeCli, until } from '@learner/llm/lib/cli/testing/crash-harness.js'
 import { ownTestDatabaseUrl } from '@learner/core/db/own-test-database.js'
 import { rpcService } from '@pikku/core/rpc'
 import { acquireRuntimeRole, releaseRuntimeRole, setRuntimeRole } from '@learner/core/lib/learning/learning-worker-runtime.js'
@@ -98,8 +98,8 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
   }
   /** The test sim worker (sim-worker.fixture.ts) in its own process, queue schema and runtime directory. */
   const CRASH_SCHEMA = 'learner_pikku_boss_test_sim_crash'
-  const simWorker = (scratch: string, env: Record<string, string>) => spawnCrashable(['bun', fileURLToPath(new URL('./sim-worker.fixture.ts', import.meta.url))], {
-    env: { ...process.env, LEARNER_PIKKU_PGBOSS_SCHEMA: CRASH_SCHEMA, LEARNER_RUNTIME_DIRECTORY: join(scratch, 'runtime'), ...env } })
+  const simWorker = (scratch: string, env: Record<string, string>) => pikkuServe({ LEARNER_RUNTIME_ROLE: 'learning-worker', LEARNER_PIKKU_PGBOSS_SCHEMA: CRASH_SCHEMA,
+    LEARNER_RUNTIME_DIRECTORY: join(scratch, 'runtime'), ...env }, [`--platform-services=${fileURLToPath(new URL('./sim-worker.fixture.ts', import.meta.url))}`])
   /** Learner runs on this process's workers; their summaries, in config order. */
   const runBatch = async (configs: SimLearnerConfig[]) => {
     const services = await booted

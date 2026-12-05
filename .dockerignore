@@ -10,3 +10,5 @@ studio/menu-bar-app-objc
 studio/Tests
 studio/UITests
 studio/third_party
+**/.deploy
+**/.pikku-runtime

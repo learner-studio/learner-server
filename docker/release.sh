@@ -8,9 +8,10 @@ set -eu
 cd "$(dirname "$0")/.."
 REG=${LEARNER_REGISTRY:-127.0.0.1:3300/learner}
 TAG=${LEARNER_TAG:-$(git rev-parse --short HEAD)$([ -n "$(git status --porcelain)" ] && echo -dirty || true)}
-for spec in learner:learner.Dockerfile studio-web:studio.Dockerfile; do
-  name=${spec%%:*}
-  docker build -f "docker/${spec#*:}" -t "$REG/$name:$TAG" -t "$REG/$name:latest" .
+# name:dockerfile:target. learner is the standalone build (no Pikku CLI); learner-tools only seeds the test stack.
+for spec in learner:learner.Dockerfile:release learner-tools:learner.Dockerfile:tools studio-web:studio.Dockerfile:; do
+  name=${spec%%:*} rest=${spec#*:}; file=${rest%%:*} target=${rest#*:}
+  docker build -f "docker/$file" ${target:+--target "$target"} -t "$REG/$name:$TAG" -t "$REG/$name:latest" .
   docker push -q "$REG/$name:$TAG" && docker push -q "$REG/$name:latest"
 done
-echo "pushed $REG/{learner,studio-web}:$TAG and :latest"
+echo "pushed $REG/{learner,learner-tools,studio-web}:$TAG and :latest"

@@ -1,0 +1,28 @@
+diff --git a/dist/src/functions/commands/dev.js b/dist/src/functions/commands/dev.js
+index b28f95e5e502b6063c9a061db00df2504e855893..854f8ea09c0a2c4bc0ddb2a34bd86013671601df 100644
+--- a/dist/src/functions/commands/dev.js
++++ b/dist/src/functions/commands/dev.js
+@@ -164,7 +164,8 @@ export const dev = pikkuSessionlessFunc({
+         // reach it. '127.0.0.1' binds IPv4 on both Node and Bun (Node otherwise
+         // relies on --dns-result-order=ipv4first for the same effect). `hostname`
+         // stays 'localhost' for the user-facing content URL below.
+-        const bindHostname = '127.0.0.1';
++        // HOST picks the interface, as a standalone build's entry already reads it; unset, loopback only.
++        const bindHostname = process.env.HOST || '127.0.0.1';
+         // A backend process never watches: its parent runs codegen and signals it.
+         const enableWatch = watch !== false && !serveOnly;
+         const enableHmr = hmr !== false;
+diff --git a/dist/src/functions/commands/serve.js b/dist/src/functions/commands/serve.js
+index 5a77bc2bc5d54af9e555fb45875fe1855916f872..c2787da97ef5fdab524d9680dd25541bf61cdde2 100644
+--- a/dist/src/functions/commands/serve.js
++++ b/dist/src/functions/commands/serve.js
+@@ -67,7 +67,8 @@ export const serve = pikkuSessionlessFunc({
+             : undefined;
+         const resolvedPort = parseInt(port || '3000', 10);
+         const hostname = 'localhost';
+-        const bindHostname = '127.0.0.1';
++        // HOST picks the interface, as a standalone build's entry already reads it; unset, loopback only.
++        const bindHostname = process.env.HOST || '127.0.0.1';
+         const pikkuDir = resolve(config.rootDir, config.outDir);
+         const stateFile = codegenStateFile();
+         try {

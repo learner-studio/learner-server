@@ -12,8 +12,10 @@ Type=simple
 WorkingDirectory=/root/learner/learner
 Environment=HOME=/root
 Environment=PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin
-Environment=LEARNER_RUNTIME=pikku
-# pg-boss polls on a handful of connections; the app pool (default 20) is what grading uses.
+Environment=LEARNER_RUNTIME_ROLE=learning-worker
+Environment=PIKKU_INSPECTOR=go
+Environment=NODE_ENV=production
+# pg-boss polls on a handful of connections.
 Environment=LEARNER_BOSS_POOL_MAX=4
 # Restart safety (docs/operations/restart-safety.md). A model call runs in a detached wrapper that writes its
 # result under /var/lib/learner/llm-attempts (created on first use); in its own systemd scope it outlives a stop of this unit, so the next worker
@@ -31,19 +33,15 @@ RuntimeDirectory=learner
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
 LogsDirectory=learner
-# Codegen once, serialized: the two units start together and would otherwise
-# both write the generated wiring. runtime.ts takes /run/learner/prepare.lock
-# itself (here and on every hot reload) -- never wrap this line in flock: the
-# inner flock would wait on its own parent forever (2026-11-11 deploy deadlock).
-# tests/runtime-supervise.test.ts runs this exact line.
 # /run is tmpfs: a reboot would otherwise bring the worker up UNPAUSED. While
 # /etc/learner/admission-paused exists the pause file is recreated on every
 # start. Unpause durably: rm /etc/learner/admission-paused /run/learner/learning-admission-paused
 ExecStartPre=/bin/sh -c 'if [ -e /etc/learner/admission-paused ]; then touch /run/learner/learning-admission-paused; fi'
-ExecStartPre=/usr/bin/bun scripts/runtime.ts prepare
-# Dev box: hot reload. runtime.ts restarts the server after prepare + migrate on a
-# source change, and exits non-zero when the server dies or fails to load, so
-# Restart=on-failure brings the unit back; durable workflows resume their steps.
+# Dev box: `pikku dev --serveOnly`: no codegen (learner-api's `pikku dev` writes .pikku; deploy starts this unit
+# after the API is healthy), hot reload of changed function files, HTTP on a free port nothing uses. The lifecycle
+# (packages/functions/src/lifecycle.ts) takes the worker fence and starts the queues; Pikku then starts recovery.
+ExecStart=/usr/bin/bun ../node_modules/@pikku/cli/dist/bin/pikku.js dev --serveOnly --no-watch --port 0
+Restart=on-failure brings the unit back; durable workflows resume their steps.
 ExecStart=/usr/bin/bun scripts/runtime.ts worker-dev
 Restart=on-failure
 RestartSec=5

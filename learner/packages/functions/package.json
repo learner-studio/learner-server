@@ -37,9 +37,7 @@
   },
   "scripts": {
     "prepare": "bun scripts/generate.ts",
-    "migrate": "bun ../../scripts/migrate.ts",
-    "generate": "bun scripts/generate.ts --force",
-    "api": "bun bin/api.ts",
-    "worker": "bun bin/worker.ts"
+    "generate": "bun scripts/generate.ts",
+    "migrate": "bun ../../scripts/migrate.ts"
   }
 }

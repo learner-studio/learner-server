@@ -1,5 +1,5 @@
 /**
- * The environment of every process that opens learner_sim (bin/sim-worker.ts, scripts/sim-experiment.ts), set before
+ * The environment of every process that opens learner_sim (the sim worker: LEARNER_SIM=true, config.ts; scripts/sim-experiment.ts), set before
  * anything opens a pool. The database is learner_sim, derived from DATABASE_URL (the live `learner` DB and :3010 are
  * never touched), with its own queue schema and runtime directory, so neither the product worker's queues nor its
  * heartbeat file are shared. No product flag, schedule or other database, retry or lease knob (LLM_*,

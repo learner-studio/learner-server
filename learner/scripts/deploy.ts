@@ -17,10 +17,11 @@
 //    schedules everything again) and start the API: the system is back as it was, and the deploy exits 1.
 //    LEARNER_DEPLOY_DRAIN_SECONDS=0 skips the drain (an urgent fix that must not wait for a long run).
 // 2. Stop both units (the worker's SIGTERM hands in-flight steps over, restart-safe), so their watchers never run the
-//    new source on the old node_modules. Then: fast-forward pull, `bun install --frozen-lockfile`, and clear the
-//    git-ignored packages/functions/.pikku, which prepare writes in full and a CLI change can leave stale. Then
-//    start both units: each runs prepare (codegen) and migrate before its server starts (scripts/runtime.ts); the
-//    worker's start schedules every task again.
+//    new source on the old node_modules. Then: fast-forward pull, clear the git-ignored packages/functions/.pikku (a
+//    CLI change can leave it stale), `bun install --frozen-lockfile` (its prepare writes .pikku again) and
+//    `bun run migrate` (`pikku db migrate`: no server applies migrations). Then start the API (`pikku dev`, which
+//    runs codegen itself) and, once it is healthy, the worker (`pikku dev --serveOnly`, which only reads .pikku, so
+//    it never loads a file the API is still writing); the worker's start schedules every task again.
 // A failed deploy never leaves the units stopped or on a mixed tree:
 // - a step after the pull that fails puts the checkout back on the HEAD it started from (`git reset --keep`, which
 //   refuses rather than overwrites local edits) and installs that lockfile again;
@@ -47,9 +48,10 @@ const healthy = {
   api: async () => (await fetch(`http://127.0.0.1:${process.env.LEARNER_PORT ?? 3010}/api/health`).catch(() => null))?.ok === true,
   worker: async () => { try { return Date.parse(JSON.parse(readFileSync('/run/learner/runtime/learning-worker.json', 'utf8')).observedAt) > started } catch { return false } },
 }
-/** Wait for both units' health; exits 1 if either is not healthy 180 s after `started`. */
-const awaitHealth = async () => {
-  for (const [unit, ok] of Object.entries(healthy)) {
+/** Wait for the units' health (both by default); exits 1 if one is not healthy 180 s after its wait began. */
+const awaitHealth = async (units = Object.keys(healthy) as (keyof typeof healthy)[]) => {
+  for (const unit of units) {
+    const ok = healthy[unit]
     const deadline = Date.now() + 180_000
     while (!(await ok())) {
       if (Date.now() > deadline) { say(`deploy: ${unit} not healthy 180 s after the start; see /var/log/learner/${unit}.log`); process.exit(1) }
@@ -101,8 +103,9 @@ sh(['systemctl', 'stop', ...UNITS.toReversed()])
 try {
   sh(['git', 'pull', '--ff-only'])
   try {
-    sh(['bun', 'install', '--frozen-lockfile'])
     rmSync(join(ROOT, 'packages/functions/.pikku'), { recursive: true, force: true })
+    sh(['bun', 'install', '--frozen-lockfile'])
+    sh(['bun', 'run', 'migrate'])
   } catch (error) {
     failures.push(message(error))
     sh(['git', 'reset', '--keep', before])
@@ -113,8 +116,12 @@ try {
   failures.push(message(error))
 }
 started = Date.now()
-const start = run(['systemctl', 'start', ...UNITS])
+let start = run(['systemctl', 'start', 'learner-api'])
 for (const [signal, handler] of Object.entries(shielded)) process.off(signal, handler)
+if (start === 0) {
+  await awaitHealth(['api'])
+  start = run(['systemctl', 'start', 'learner-worker'])
+}
 if (start !== 0) {
   run(['systemctl', 'status', '--no-pager', '--lines=20', ...UNITS])
   say(`deploy: systemctl start failed; unit status in ${LOG}, unit logs in /var/log/learner/`)

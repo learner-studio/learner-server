@@ -1,6 +1,6 @@
 /**
  * The simulated-learner experiment's trigger (docs/specs/simulated-learner-experiment.md "Running it"). The run is
- * learningSimExperimentWorkflow, executed by the sim worker (bin/sim-worker.ts) on learner_sim; nothing a restart
+ * learningSimExperimentWorkflow, executed by the sim worker (LEARNER_SIM=true, config.ts) on learner_sim; nothing a restart
  * could lose is held here. What this script still decides itself: it validates the options and builds the design
  * (simRunConfigs, the call cap, the frozen-path check), refuses a second start of a run id (a check, not a lock: the
  * workflow's pin step is what refuses a concurrent duplicate), and --resume starts a NEW run from the last failed run's
@@ -35,7 +35,7 @@ const { values: a } = parseArgs({ options: {
 const fail = (message: string): never => { console.error(`Refusing: ${message}`); process.exit(7) }
 const runId = a['run-id'] ?? fail('--run-id is required (a lowercase UUID)')
 if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(runId)) fail('--run-id must be a lowercase UUID')
-const { simEnvironment } = await import('../bin/sim-environment.js')
+const { simEnvironment } = await import('../src/sim-environment.js')
 await simEnvironment({ readOnly: a.health || a.report || a['dry-run'] })
 const { SIM_MAX_CONCURRENCY, simCheckoutHead, frozenSimState, plannedRunCalls, simRunConfigs, simLearnerStatuses } = await import('@learner/core/lib/learning/learning-sim-run.js')
 const { SIM_PREREGISTRATION, loadSimRun } = await import('@learner/core/lib/learning/learning-sim-analysis.js')

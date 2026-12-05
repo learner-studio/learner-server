@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { randomUUID } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
 import { Client } from 'pg'
 import { createLearnerClient } from '@learner/contract'
 import { DEFAULT_LEARNING_POLICY, REVIEW_HOPS_ALL, type LearningPolicySettings } from '@learner/contract/learning/learning-policy.js'
@@ -8,12 +7,13 @@ import { createDatabase } from '@learner/core/db/handle.js'
 import { ownTestDatabaseUrl } from '@learner/core/db/own-test-database.js'
 import { LIVE_CATALOG, LIVE_CATALOG_VERSION } from '@learner/core/lib/learning/learning-live-feedback.js'
 import { LIVE_HELD_OUT } from '@learner/core/lib/learning/learning-live-turn.js'
-import { type Crashable, spawnCrashable, until } from '@learner/llm/lib/cli/testing/crash-harness.js'
+import { type Crashable, until } from '@learner/llm/lib/cli/testing/crash-harness.js'
+import { pikkuServe, servedAt } from './local-runtime.js'
 import { createAuth } from '@learner/functions/auth.js'
 
 /**
  * Restart safety of a blind probe's delivery (docs/operations/restart-safety.md, docs/specs/blind-probes.md
- * "Restarts"): a REAL API process (bin/api.ts) is killed in the middle of the submit RPC, between the
+ * "Restarts"): a REAL API process (`pikku serve`, as `bun run start`) is killed in the middle of the submit RPC, between the
  * feedback write and the decision write, and the hook's retry against a new process must answer the one
  * stored decision. A trigger on this run's user holds the decision statement on an advisory lock, so the
  * kill lands at a known instant. SIGKILL and SIGTERM, each at two instants:
@@ -23,7 +23,6 @@ import { createAuth } from '@learner/functions/auth.js'
  * On its own test database (ownTestDatabaseUrl('probe')) and its own queue schema.
  */
 const url = await ownTestDatabaseUrl('probe')
-const PKG = fileURLToPath(new URL('..', import.meta.url))
 
 describe.skipIf(!url)('blind probe delivery across a restart, real API process (learner_probe_test_<checkout>)', () => {
   const run = randomUUID().slice(0, 8)
@@ -41,13 +40,12 @@ describe.skipIf(!url)('blind probe delivery across a restart, real API process (
 
   /** A new API process on a free port, and a client for it. */
   const startApi = async () => {
-    const api = spawnCrashable([process.execPath, 'bin/api.ts'], { cwd: PKG, env: { ...process.env, LEARNER_DATABASE_URL: url!, DATABASE_URL: url!, LEARNER_PORT: '0', LEARNER_HOST: '127.0.0.1',
+    const api = pikkuServe({ LEARNER_RUNTIME_ROLE: 'api', LEARNER_DATABASE_URL: url!, DATABASE_URL: url!,
       BETTER_AUTH_SECRET: secret, LEARNER_ADMIN_EMAILS: email, LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNER_PIKKU_PGBOSS_SCHEMA: bossSchema, LEARNER_POOL_MAX: '4', LEARNER_BOSS_POOL_MAX: '2',
-      LEARNER_SCHEDULES_ENABLED: undefined, LEARNER_WEB_DIST: undefined, LEARNER_HABITS_DATABASE_URL: undefined, LEARNER_GROWTHBOOK_URL: undefined, LEARNER_GROWTHBOOK_API_URL: undefined } })
+      LEARNER_SCHEDULES_ENABLED: undefined, LEARNER_WEB_DIST: undefined, LEARNER_HABITS_DATABASE_URL: undefined, LEARNER_GROWTHBOOK_URL: undefined, LEARNER_GROWTHBOOK_API_URL: undefined })
     children.push(api)
-    const listening = () => /"url":"(http:\/\/127\.0\.0\.1:\d+)"/.exec(api.log())?.[1]
-    await until(() => Boolean(listening()), 90_000, 'the API to listen', api)
-    return { api, call: createLearnerClient({ baseUrl: listening()!, apiKey }) }
+    await until(() => Boolean(servedAt(api)), 90_000, 'the API to listen', api)
+    return { api, call: createLearnerClient({ baseUrl: servedAt(api)!, apiKey }) }
   }
   const turn = (conceptId: string) => {
     const ids = { sessionId: `probe-restart-${randomUUID()}`, turnId: randomUUID() }

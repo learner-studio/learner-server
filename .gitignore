@@ -10,7 +10,11 @@ studio/apps/web/playwright-report/
 /install-out/
 /learner/install-out/
 
-# Pikku writes to <config dir>/.pikku unless given -o; the runtime's tree is learner/packages/runtime-pikku/.pikku
+# Pikku's generated tree is learner/packages/functions/.pikku (the main package); a stray one at a config dir is a mistake.
 /.pikku/
 /learner/.pikku/
 learner/db/annotations.gen.json
+# `bun run build:release` (Pikku's standalone build)
+/learner/.deploy/
+# `pikku dev` keeps its local signing keys here (mode 600).
+/learner/.pikku-runtime/
