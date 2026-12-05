@@ -1,5 +1,6 @@
 import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
 import { z } from 'zod'
+import { ForbiddenError } from '@learner/core/runtime/errors.js'
 import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
 import { LIVE_CATALOG_VERSION } from '@learner/core/lib/learning/learning-live-feedback.js'
 import { submitLiveTurnFeedback } from '@learner/core/lib/learning/learning-live-turn.js'
@@ -58,11 +59,14 @@ export const verifySpacedRepetitionExportStep = pikkuSessionlessFunc({
 
 export const SpacedRepetitionStarted = z.object({ workflowRunId: z.string() })
 
-/** The operator's start for the experiment (it was started only by its test before ALL-41). It seeds and then
- * removes fixture users, so run it against learner_test. */
+/** The operator's start for the experiment (only its test started it before ALL-41; codegen needs a starter, PKU563).
+ * It seeds and then removes fixture users, so it refuses any database whose name does not end in `test`. */
 export const startSpacedRepetitionExperiment = pikkuFunc({
-  title: 'Start the spaced-repetition experiment', expose: true, scopes: ['admin'],
+  title: 'Start the spaced-repetition experiment (test databases only)', expose: true, scopes: ['admin'],
   input: SpacedRepetitionRun, output: SpacedRepetitionStarted,
-  func: async (_services, input, { session, rpc }) =>
-    ({ workflowRunId: (await rpc.startWorkflow('learningSpacedRepetitionExperimentWorkflow', input, { wire: { type: 'http', pikkuUserId: session.userId } })).runId }),
+  func: async (_services, input, { session, rpc }) => {
+    const db = (await metaDbQuery<{ db: string }>('SELECT current_database() AS db', [])).rows[0]!.db
+    if (!db.endsWith('test')) throw new ForbiddenError(`The spaced-repetition experiment writes fixture users; ${db} is not a test database`)
+    return { workflowRunId: (await rpc.startWorkflow('learningSpacedRepetitionExperimentWorkflow', input, { wire: { type: 'http', pikkuUserId: session.userId } })).runId }
+  },
 })

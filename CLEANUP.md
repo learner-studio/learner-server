@@ -107,7 +107,8 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Hurt: dropped silently: no diagnostic, and the body sees unparsed data.
     · Gate: in Pikku: warn (PKU) when an input schema holds a refinement, transform or nested default that the JSON
       Schema cannot carry, or run the Standard Schema validator when the schema is one.
-    · Status: worked around in e98ee1e; open upstream.
+    · Status: worked around in e98ee1e; no Pikku option exists (the runner never reads `funcConfig.input`), upstream
+      draft `learner/docs/upstream/pikku-zod-input-semantics.md`.
 18. **A step's result is typed from its JSON Schema**, where a default makes the field optional, so a workflow that
     returns a step's result does not match its own zod output (3 workflows now `Output.parse(result)`).
     · Gate: in Pikku: type step outputs from the schema's output side.
@@ -118,8 +119,8 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     never fired.
     · Status: deleted in e98ee1e.
 20. **A workflow started only by a test** (`learningSpacedRepetitionExperimentWorkflow`): PKU563 counts starts in
-    function bodies only. It gained an admin starter, `startSpacedRepetitionExperiment` (it seeds and removes fixture
-    users; run it on learner_test).
+    function bodies only and has no option or test-only wiring. It gained an admin starter,
+    `startSpacedRepetitionExperiment`, that refuses any database whose name does not end in `test`.
     · Gate: in Pikku: count a literal start in a `srcDirectories` test file as a use.
     · Status: open: Ben to confirm the admin starter, or say the experiment may go.
 21. **A provenance file list names a file that does not exist** (`packages/harness/src/langfuse-export.ts` in
