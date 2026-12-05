@@ -124,6 +124,10 @@
       },
     },
   },
+  "patchedDependencies": {
+    "@pikku/kysely@0.13.48": "patches/@pikku%2Fkysely@0.13.48.patch",
+    "@pikku/core@0.12.166": "patches/@pikku%2Fcore@0.12.166.patch",
+  },
   "overrides": {
     "@ai-sdk/provider": "4.0.40",
     "@ai-sdk/provider-utils": "5.0.87",

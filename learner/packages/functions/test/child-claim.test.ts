@@ -8,10 +8,11 @@ import { bootRuntime } from './runtime-harness.js'
 /**
  * Core 0.12.156 releases a queued child step's lease once its child starts; a replay of the parent then re-dispatches
  * the step (left `scheduled`, or `running` with no lease) and the framework's claim starts a SECOND child. A parallel
- * fan-out replays on every sibling that settles, so this happened to every still-waiting child. Learner's claim
- * (transport.ts) refuses a step whose child run is live and delivers a completed child's result; a failed or
- * cancelled child, and a step with no child, stay the framework's. Each case also runs the framework's own claim on
- * an identical row, which shows the behaviour the override removes.
+ * fan-out replays on every sibling that settles, so this happened to every still-waiting child. The patched claim
+ * (patches/@pikku%2Fkysely@0.13.48.patch, fix (c)) refuses a step whose child run is live and delivers a completed
+ * child's result; a failed or cancelled child, and a step with no child, go to the framework's own claim. Each case
+ * also runs that claim (`claimStepAttempt`) on an identical row, which shows the behaviour the patch removes. The
+ * recovery cases below prove fix (b): a parent step left waiting on a settled child.
  */
 const url = await ownTestDatabaseUrl('claim')
 describe.skipIf(!url)('the step claim never starts a second child (learner_claim_test_<checkout>)', () => {
@@ -44,8 +45,12 @@ describe.skipIf(!url)('the step claim never starts a second child (learner_claim
     `SELECT status, current_attempt AS attempt, result FROM learner_workflow_steps WHERE workflow_run_id = $1`, [parent])).rows[0]!
   type Claim = (runId: string, stepName: string, rpcName: string, leaseMs: number) => Promise<unknown>
   const ours = async (parent: string, rpc = CHILD) => ((await runtime.booted).workflowService as unknown as { claimStepForExecution: Claim }).claimStepForExecution(parent, STEP, rpc, 60_000)
-  const framework = async (parent: string, rpc = CHILD) => (Object.getPrototypeOf(LearnerWorkflowService.prototype).claimStepForExecution as Claim)
-    .call((await runtime.booted).workflowService, parent, STEP, rpc, 60_000)
+  // The framework's own claim, kept by the patch as `claimStepAttempt` (patches/@pikku%2Fkysely@0.13.48.patch).
+  // Without the patch the stock claim is `claimStepForExecution` itself, so these cases then fail on `ours`, not here.
+  const framework = async (parent: string, rpc = CHILD) => {
+    const svc = (await runtime.booted).workflowService as unknown as { claimStepAttempt?: Claim; claimStepForExecution: Claim }
+    return (svc.claimStepAttempt ?? svc.claimStepForExecution).call(svc, parent, STEP, rpc, 60_000)
+  }
 
   // The replay marks the waiting step `scheduled` and queues it; the framework claims a `scheduled` step and starts
   // its child. (A `running` step with no lease the framework already leaves alone: its reclaim needs a lapsed lease.)

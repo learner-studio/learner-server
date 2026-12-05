@@ -32,7 +32,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
    (runWorkflowJob serialisation, findStalledRunIds, claimStepForExecution).
    · Hurt: the fix is invisible to Pikku and survives after upstream fixes it.
    · Gate: none in Pikku; repo rule: framework fixes are `patches/` with an upstream draft.
-   · Status: becoming bun patches (ALL-41).
+   · Status: fixed in the ALL-41 patches commit (patches/, docs/upstream/); the subclass keeps only startWorkflow/getRun translation until step 4.
 5. **Own entry points** (`scripts/runtime.ts`, `bin/api.ts`, `bin/worker.ts`, `bun --watch`, codegen run at start)
    instead of `pikku dev` / `pikku serve`.
    · Gate: warn when a project has a server entry that is not a Pikku one.
@@ -72,7 +72,12 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Hurt: two pools per process with different plugins and sizes (`LEARNER_POOL_MAX` 20 vs Pikku's 10); the
       runtime's connection is not the one the code uses.
     · Gate: warn when `createSingletonServices` builds a Kysely/Pool while `existingServices.kysely` is present.
-    · Status: being fixed (ALL-41 stage 2, layout commit).
+    · Status: fixed in f320e14 (services bind to the injected kysely; the bins still build it until step 6).
+16. **Learner's services hand back their own `kysely`** (the DatabaseHandle's CamelCase view over the injected one)
+    instead of the injected instance; Pikku warns "createSingletonServices returned its own kysely" at every boot.
+    · Hurt: two plugin chains over one pool; the framework's coercion plugin is dropped for learner queries.
+    · Gate: the warning exists; make it an error outside `allowShadowedServices`.
+    · Status: open (introduced by f320e14; to fix with step 4/5).
 
 ## Tests and tooling
 

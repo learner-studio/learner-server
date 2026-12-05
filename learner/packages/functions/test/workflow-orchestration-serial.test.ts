@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import type { RpcInvoker } from '@learner/core/runtime/index.js'
-import { LearnerWorkflowService } from '../src/runtime/transport.js'
+import { PgKyselyWorkflowService } from '@pikku/kysely-postgres'
 
 // Two orchestrations of one run must not interleave in one process: the
 // framework's beginReplay resets the run's shared step ordinals before the run
 // lease is taken, so a second pass would renumber a looping first pass's steps.
-class Probe extends LearnerWorkflowService {
+// Fix (a), patches/@pikku%2Fcore@0.12.166.patch, on the stock service.
+class Probe extends PgKyselyWorkflowService {
   active = 0
   peak = 0
   order: string[] = []

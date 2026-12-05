@@ -62,5 +62,9 @@
     "@pikku/kysely-postgres": "0.12.33",
     "cross-spawn": "7.1.2"
   },
-  "version": "0.1.0"
+  "version": "0.1.0",
+  "patchedDependencies": {
+    "@pikku/kysely@0.13.48": "patches/@pikku%2Fkysely@0.13.48.patch",
+    "@pikku/core@0.12.166": "patches/@pikku%2Fcore@0.12.166.patch"
+  }
 }
