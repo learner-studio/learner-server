@@ -31,7 +31,7 @@ the server.
 ```bash
 bun run typecheck                      # tsc --noEmit over the whole workspace
 bun run test                           # bun test with /etc/learner/db.env (integration tests hit learner_test)
-bun --env-file=/etc/learner/db.env learner/packages/functions/src/db/migrate.ts [--test]
+bun --env-file=/etc/learner/db.env learner/scripts/migrate.ts [--test|--sim]   # `pikku db migrate` on learner/db/postgres (ledger sql_migrations)
 bun learner/scripts/gen-registry.ts            # after adding/removing a *.function.ts or *.workflow.ts
 bun run build:web
 bun run contract:json                  # regenerate learner/packages/contract/contract.json
@@ -106,7 +106,22 @@ through `runtime.ts` applies pending migrations to its `DATABASE_URL`, so run
 `bun run start|worker|gate` only from a `main` checkout against a shared DB.
 `build:web:proxied` / `dist-proxied` are not used on dev.
 
-## Rules
+## Migrations
+
+`learner/db/postgres` holds every migration; `pikku db migrate` (through `learner/scripts/migrate.ts`) applies
+them and records them in `sql_migrations`. A database the old runner migrated (ledger `learner_migrations`)
+is baselined ONCE, at the commit that switched runners (ALL-41, before any later migration is added), and
+only then migrated:
+
+```bash
+cd learner && set -a && . /etc/learner/db.env && set +a && \
+  LEARNER_DATABASE_URL="$DATABASE_URL" PIKKU_SKIP_TYPE_IDENTITY_CHECK=1 \
+  bun ../node_modules/@pikku/cli/dist/bin/pikku.js db baseline --inspector go
+```
+
+Repeat with `DATABASE_URL`/`LEARNER_DATABASE_URL` set to `learner_sim` (and `learner_test` where it
+exists). `learner_migrations` and `learner_migrations_lock` can be dropped after.
+
 
 - Secrets live in `/etc/learner/*.env` (mode 600). Never print them; read key
   names with `sed 's/=.*//'`.

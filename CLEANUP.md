@@ -32,7 +32,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
    (runWorkflowJob serialisation, findStalledRunIds, claimStepForExecution).
    · Hurt: the fix is invisible to Pikku and survives after upstream fixes it.
    · Gate: none in Pikku; repo rule: framework fixes are `patches/` with an upstream draft.
-   · Status: fixed in the ALL-41 patches commit (patches/, docs/upstream/); the subclass keeps only startWorkflow/getRun translation until step 4.
+   · Status: fixed in 06f5067 (patches/, docs/upstream/); the subclass keeps only startWorkflow/getRun translation until step 4.
 5. **Own entry points** (`scripts/runtime.ts`, `bin/api.ts`, `bin/worker.ts`, `bun --watch`, codegen run at start)
    instead of `pikku dev` / `pikku serve`.
    · Gate: warn when a project has a server entry that is not a Pikku one.
@@ -58,7 +58,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
    `packages/server/src/db/migrations`) instead of `db/postgres` + `pikku db migrate`.
    · Hurt: `pikku db check` flags the foreign ledger; `generate` writes where nothing applies it.
    · Gate: `pikku db check` errors on a migrations folder or ledger table it does not own.
-   · Status: migrations moved to `db/postgres`; runner removal in ALL-41.
+   · Status: runner removed in the ALL-41 step 2 commit (`pikku db migrate` via learner/scripts/migrate.ts; old DBs baselined once, CLAUDE.md "Migrations").
 9. **Hand-written auth tables** (`0003_auth.sql`) instead of Pikku's generated Better Auth migration.
    · Status: open.
 10. **kysely-codegen types** (`core/db/db.types.ts`) instead of `pikku db types`.

@@ -88,7 +88,7 @@ delete env.LEARNER_CI_SLOT
 
 let code = 1
 try {
-  const migrate = Bun.spawnSync(['bun', 'packages/functions/src/db/migrate.ts', '--test'], { cwd: ROOT, env, stdout: 'pipe', stderr: 'pipe' })
+  const migrate = Bun.spawnSync(['bun', 'scripts/migrate.ts', '--test'], { cwd: ROOT, env, stdout: 'pipe', stderr: 'pipe' })
   if (migrate.exitCode !== 0) {
     process.stdout.write(migrate.stdout.toString() + migrate.stderr.toString())
     throw new Error('[test-clean-db] migration failed')

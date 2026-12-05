@@ -45,7 +45,7 @@ export async function ownTestDatabaseUrl(kind: string): Promise<string | null> {
   }
   const url = new URL(base)
   url.pathname = `/${name}`
-  const { migrateToLatest } = await import('../../../functions/src/db/migrate.js')
-  await migrateToLatest(url.toString())
+  const { migrate } = await import('../../../../scripts/migrate.js')
+  await migrate(url.toString())
   return url.toString()
 }

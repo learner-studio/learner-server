@@ -71,7 +71,7 @@ URLs, auth, providers; they are never committed).
 
 ```bash
 bun install && bun run hooks:install
-bun --env-file=/etc/learner/db.env packages/functions/src/db/migrate.ts   # add --test for learner_test
+bun --env-file=/etc/learner/db.env scripts/migrate.ts   # `pikku db migrate`; add --test for TEST_DATABASE_URL
 bun run start        # API on :3010
 bun run worker       # queues, durable workflows, schedules (LEARNER_SCHEDULES_ENABLED=true)
 bun run dev:web      # UI on Vite

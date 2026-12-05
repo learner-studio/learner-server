@@ -260,7 +260,7 @@ server() {
   set -a; . "$OUT/server.env"; set +a
   # Each server start runs pikku's code generation first: done once here, so a start in the
   # heavy lane fits the harness's 180 s wait on 3 busy cores.
-  ( cd "$dir" && bun install --frozen-lockfile && bun packages/functions/src/db/migrate.ts --test && bun run build:web \
+  ( cd "$dir" && bun install --frozen-lockfile && bun scripts/migrate.ts --test && bun run build:web \
       && bun run prepare:runtime ) 2>&1 | tail -15
   [ -f "$dir/apps/web/dist/index.html" ] || { echo "learner-server's web build is missing"; return 1; }
   echo "ready: Postgres 17 (learner_test migrated), web built; the heavy lane runs the pairing harness locally"
