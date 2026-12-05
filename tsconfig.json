@@ -10,6 +10,7 @@
     "studio/apps/web/src/**/*",
     "learner/clients/*/src/**/*",
     "learner/tests/**/*",
-    "learner/scripts/**/*"
+    "learner/scripts/**/*",
+    "learner/db/**/*"
   ]
 }
