@@ -83,7 +83,6 @@ const created = await psql(`create database "${db}"`)
 if (created.exitCode !== 0) throw new Error(`[test-clean-db] create database failed: ${created.stderr}`)
 const env: Record<string, string | undefined> = { ...process.env, TEST_DATABASE_URL: admin.replace(/\/postgres$/, `/${db}`) }
 delete env.DATABASE_URL
-delete env.LEARNER_DATABASE_URL
 delete env.LEARNER_CI_SLOT
 
 let code = 1

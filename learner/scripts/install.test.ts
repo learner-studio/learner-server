@@ -9,7 +9,7 @@ const ROOT = join(import.meta.dir, '..')
 const envOf = (fragment: string) => Object.fromEntries(fragment.split('\n').filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
 const fileEnv = (text: string) => envOf(text)
 /** What the server will advertise once it reads the rendered fragment. */
-const advertised = (fragment: string) => loadConfig('api', { LEARNER_DATABASE_URL: 'postgres://x/y', ...envOf(fragment) }).endpoints
+const advertised = (fragment: string) => loadConfig('api', { DATABASE_URL: 'postgres://x/y', ...envOf(fragment) }).endpoints
 
 describe('install render: the two configurations', () => {
   test('same-machine by default: loopback API, no nginx, and the server reads back what was rendered', () => {

@@ -12,12 +12,13 @@ export interface LearnerConfig {
   role: 'api' | 'learning-worker'
   /** LEARNER_SIM=true: the sim worker, on learner_sim (sim-environment.ts, lifecycle.ts). */
   sim: boolean
-  /** Pikku opens the database from this (pikku dev / serve, `pikku db migrate`). */
+  /** DATABASE_URL, the one database variable: Pikku opens the runtime's database from it (pikku dev / serve, the
+   * standalone, `pikku db migrate`), and pg-boss, the advisory locks and the drain use the same. */
   postgresUrl: string
-  /** The pool of an in-process test runtime (test/local-runtime.ts); `pikku dev`/`serve` and the standalone open their own. */
-  poolMax: number
   bossPoolMax: number
-  /** The port the URLs advertised to clients name; the server binds the one it is given (`--port`, PORT). */
+  /** LEARNER_PORT: the port the URLs advertised to clients name. The server binds `--port`, which `bun run start|dev` and
+   * the units pass from the same LEARNER_PORT (set it in the caller's environment for the scripts: the shell picks the
+   * port before bun reads /etc/learner/learner.env). */
   port: number
   /** Recovery is off for the API; the worker runs it (the runtime starts it after the lifecycle's afterStart). */
   workflow?: { recovery?: false }
@@ -28,13 +29,8 @@ export interface LearnerConfig {
   /** Public origin Better Auth issues cookies/redirects for. */
   baseUrl: string
   firecrawlUrl: string
-  typesafeEnvFile: string
-  /** KEY=VALUE file with LEARNER_GROWTHBOOK_READ_KEY (a GrowthBook `readonly` API key) and optional LEARNER_GROWTHBOOK_READ_URL. */
-  growthbookReadEnvFile: string
   /** Scheduled jobs are OFF unless explicitly enabled (cutover keeps one owner). */
   schedulesEnabled: boolean
-  /** Web build served by the API (apps/web/dist), when present. */
-  webDist: string | null
   /** Spool for transcripts uploaded by remote clients (uploadTranscript); read by the same disk ingest. */
   transcriptUploadRoot: string
   /** The `habits` database learner-desktop's habit events and calls land in (GrowthBook's datasource). */
@@ -44,14 +40,13 @@ export interface LearnerConfig {
 }
 
 export function loadConfig(role: LearnerConfig['role'], env: Record<string, string | undefined> = process.env): LearnerConfig {
-  const postgresUrl = env.LEARNER_DATABASE_URL ?? env.DATABASE_URL
-  if (!postgresUrl) throw new Error('LEARNER_DATABASE_URL is required')
+  const postgresUrl = env.DATABASE_URL
+  if (!postgresUrl) throw new Error('DATABASE_URL is required')
   const port = Number(env.LEARNER_PORT ?? 3010)
   return {
     role,
     sim: env.LEARNER_SIM === 'true',
     postgresUrl,
-    poolMax: Number(env.LEARNER_POOL_MAX ?? 20),
     bossPoolMax: Number(env.LEARNER_BOSS_POOL_MAX ?? 10),
     port,
     ...(role === 'api' ? { workflow: { recovery: false } } : {}),
@@ -59,10 +54,7 @@ export function loadConfig(role: LearnerConfig['role'], env: Record<string, stri
     adminEmails: (env.LEARNER_ADMIN_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
     baseUrl: env.LEARNER_BASE_URL ?? `http://127.0.0.1:${port}`,
     firecrawlUrl: env.FIRECRAWL_API_URL ?? 'http://127.0.0.1:3002',
-    typesafeEnvFile: env.LEARNER_TYPESAFE_ENV_FILE ?? '/etc/learner/typesafe.env',
-    growthbookReadEnvFile: env.LEARNER_GROWTHBOOK_READ_ENV_FILE ?? '/etc/learner/growthbook-read.env',
     schedulesEnabled: env.LEARNER_SCHEDULES_ENABLED === 'true',
-    webDist: env.LEARNER_WEB_DIST ?? null,
     transcriptUploadRoot: env.LEARNER_TRANSCRIPT_UPLOAD_ROOT ?? '/var/lib/learner/transcript-uploads',
     habitsDatabaseUrl: env.LEARNER_HABITS_DATABASE_URL ?? null,
     endpoints: resolveEndpoints({

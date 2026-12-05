@@ -10,6 +10,7 @@ import {
   seedSpacedRepetitionCase, summarizeSpacedRepetition, verifySpacedRepetitionExport,
 } from '@learner/core/lib/learning/learning-spaced-repetition-experiment.js'
 import { beginLearningFeedbackTurn } from './learning-live-feedback.function.js'
+import { priorRun } from '../../runtime/start-once.js'
 
 export const SpacedRepetitionRun = z.object({ runId: z.string().uuid(), export: z.boolean().default(false) })
 export const SpacedRepetitionCaseRef = z.object({ runId: z.string().uuid(), caseId: z.string() })
@@ -60,13 +61,20 @@ export const verifySpacedRepetitionExportStep = pikkuSessionlessFunc({
 export const SpacedRepetitionStarted = z.object({ workflowRunId: z.string() })
 
 /** The operator's start for the experiment (only its test started it before ALL-41; codegen needs a starter, PKU563).
- * It seeds and then removes fixture users, so it refuses any database whose name does not end in `test`. */
+ * It seeds and then removes fixture users, so it refuses any database but a test one: `learner_test`, or a per-run
+ * `learner_<kind>_test_<8 hex>` (own-test-database.ts). Once per `runId`: a retried call returns the run it started,
+ * whose fixture users a second run's cleanup would otherwise delete under it. */
+const TEST_DATABASE = /_test(_[0-9a-f]{8})?$/
 export const startSpacedRepetitionExperiment = pikkuFunc({
   title: 'Start the spaced-repetition experiment (test databases only)', expose: true, scopes: ['admin'],
   input: SpacedRepetitionRun, output: SpacedRepetitionStarted,
-  func: async (_services, input, { session, rpc }) => {
+  func: async ({ locks }, input, { session, rpc }) => {
     const db = (await metaDbQuery<{ db: string }>('SELECT current_database() AS db', [])).rows[0]!.db
-    if (!db.endsWith('test')) throw new ForbiddenError(`The spaced-repetition experiment writes fixture users; ${db} is not a test database`)
-    return { workflowRunId: (await rpc.startWorkflow('learningSpacedRepetitionExperimentWorkflow', input, { wire: { type: 'http', pikkuUserId: session.userId } })).runId }
+    if (!TEST_DATABASE.test(db)) throw new ForbiddenError(`The spaced-repetition experiment writes fixture users; ${db} is not a test database`)
+    return locks.withLock('learning-spaced-repetition', input.runId, async () => {
+      const prior = await priorRun('learningSpacedRepetitionExperimentWorkflow', input, 'runId')
+      if (prior) return { workflowRunId: prior.workflow_run_id }
+      return { workflowRunId: (await rpc.startWorkflow('learningSpacedRepetitionExperimentWorkflow', input, { wire: { type: 'http', pikkuUserId: session.userId } })).runId }
+    })
   },
 })

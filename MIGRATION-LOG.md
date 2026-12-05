@@ -230,7 +230,7 @@ left behind because its workflow is covered elsewhere:
 |---|---|
 | The host's generated-graph test for the native Hindsight pilot | Tested the old framework's code generator output, which no longer exists. The pilot workflow itself is ported. |
 | `learning-worker-runtime.test.ts` | Tested the old process-role plumbing that was rewritten (`learning-worker-runtime.ts`). Role behaviour is covered by the worker smoke. |
-| The typesafe credential wire | A framework credential-injection hook. The typed-decision provider reads `LEARNER_TYPESAFE_ENV_FILE` (default `/etc/learner/typesafe.env`) directly. The file has existed since 2026-10-22. |
+| The typesafe credential wire | A framework credential-injection hook. The typed-decision provider reads `TYPESAFE_API_KEY` through Pikku's `secrets` (ALL-41; before it, from `LEARNER_TYPESAFE_ENV_FILE` directly); the units load `/etc/learner/typesafe.env` as an `EnvironmentFile`. |
 | Steps of terminal (completed/failed/cancelled) Learning workflow runs | Runs are copied with output and error; their step rows are history only, and the engine never replays a terminal run. Steps of non-terminal runs are copied. |
 | Non-Learning workflow runs | Not Learning data. |
 | Storybook stories for the Learner and Learning pages | No Storybook in this repo. The render-only Playwright smokes that stood in for them were removed on 2026-10-27; the behavioural `apps/web/e2e/*.e2e.ts` tests remain. |

@@ -87,6 +87,10 @@ describe('access over real HTTP, through the registered middleware', () => {
     }
   })
 
+  test('/rpc: input only a body\'s own Zod parse refuses (a .refine) is a 422, not a 500 a client retries', async () => {
+    expect(await rpc('getTranscriptUploadState', 'u-dev', { data: { provider: 'claude', clientId: 'my-mac', paths: ['notes.txt'] } })).toBe(422)
+  })
+
   test('declared routes: the route rules, no expose needed; confined credentials refused', async () => {
     expect(await request('GET', '/api/learning/graph')).toBe(401)
     expect(admitted(await request('GET', '/api/learning/graph', 'u-app'))).toBe(true)

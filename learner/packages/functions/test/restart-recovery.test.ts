@@ -34,7 +34,7 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
   const bossSchema = `${BOSS_PREFIX}${Math.floor(Date.now() / 1000)}_${randomUUID().slice(0, 8)}`
   const attempts = join(scratch, 'attempts')
   // Small pools: the suite runs files in parallel on one Postgres, and each worker here is a whole process.
-  Object.assign(process.env, { LEARNER_DATABASE_URL: url!, DATABASE_URL: url!, LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNER_PIKKU_PGBOSS_SCHEMA: bossSchema, LEARNER_LLM_ATTEMPT_DIR: attempts,
+  Object.assign(process.env, { DATABASE_URL: url!, LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNER_PIKKU_PGBOSS_SCHEMA: bossSchema, LEARNER_LLM_ATTEMPT_DIR: attempts,
     LEARNER_POOL_MAX: '4', LEARNER_BOSS_POOL_MAX: '2' })
   delete process.env.LEARNER_SCHEDULES_ENABLED
   setRuntimeRole('api')
@@ -122,7 +122,7 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
     const keys = (await q<{ attempt_key: string }>(`SELECT attempt_key FROM learning_llm_attempt_leases WHERE attempt_key LIKE '%' || $1 || '%' ORDER BY created_at`, [runId])).rows.map((r) => r.attempt_key)
     const found: { attempt: string; adopted: boolean; session: string | null; label: string | null; traced: boolean }[] = []
     for (const key of keys) {
-      const dir = attemptDirectory(attemptFilesKey(key, process.env.LEARNER_DATABASE_URL), attempts).split('/').pop()!
+      const dir = attemptDirectory(attemptFilesKey(key, process.env.DATABASE_URL), attempts).split('/').pop()!
       const rows = (await q<{ attrs: Record<string, string> }>(`SELECT jsonb_object_agg(a->>'key', a->'value'->>'stringValue') AS attrs FROM telemetry_outbox,
         jsonb_array_elements(payload->'body'->'resourceSpans'->0->'scopeSpans'->0->'spans'->0->'attributes') a
         WHERE destination='langfuse' AND payload::text LIKE '%' || $1 || '%' GROUP BY telemetry_outbox.id`, [dir])).rows
@@ -134,7 +134,7 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
     return found
   }
   const fake = (p: Awaited<ReturnType<typeof prepared>>, sleepMs: number, extra: Record<string, string> = {}) => fakeCli(scratch, p.runId, p.answer, sleepMs, extra).env
-  const wrapperGroup = (runId: string, key: string) => Number(readFileSync(join(attemptDirectory(attemptFilesKey(key, process.env.LEARNER_DATABASE_URL), attempts), 'call-1', 'wrapper.pid'), 'utf8'))
+  const wrapperGroup = (runId: string, key: string) => Number(readFileSync(join(attemptDirectory(attemptFilesKey(key, process.env.DATABASE_URL), attempts), 'call-1', 'wrapper.pid'), 'utf8'))
 
   /** A one-item drift panel (the weekly run regrades every panel, so earlier runs' fixtures go first) and the fake model's answer. */
   const panel = async () => {

@@ -40,7 +40,7 @@ describe.skipIf(!url)('blind probe delivery across a restart, real API process (
 
   /** A new API process on a free port, and a client for it. */
   const startApi = async () => {
-    const api = pikkuServe({ LEARNER_RUNTIME_ROLE: 'api', LEARNER_DATABASE_URL: url!, DATABASE_URL: url!,
+    const api = pikkuServe({ LEARNER_RUNTIME_ROLE: 'api', DATABASE_URL: url!,
       BETTER_AUTH_SECRET: secret, LEARNER_ADMIN_EMAILS: email, LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNER_PIKKU_PGBOSS_SCHEMA: bossSchema, LEARNER_POOL_MAX: '4', LEARNER_BOSS_POOL_MAX: '2',
       LEARNER_SCHEDULES_ENABLED: undefined, LEARNER_WEB_DIST: undefined, LEARNER_HABITS_DATABASE_URL: undefined, LEARNER_GROWTHBOOK_URL: undefined, LEARNER_GROWTHBOOK_API_URL: undefined })
     children.push(api)

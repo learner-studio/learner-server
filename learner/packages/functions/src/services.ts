@@ -1,8 +1,8 @@
-import { readEnvFile } from './lib/env-file.js'
 import type { Kysely } from 'kysely'
 import { PgBoss } from 'pg-boss'
 import { addError } from '@pikku/core/errors'
 import { APIError } from 'better-auth/api'
+import { ZodError } from 'zod'
 import { JsonConsoleLogger, LocalSecretService, LocalVariablesService } from '@pikku/core/services'
 import { PgBossQueueService, PgBossServiceFactory } from '@pikku/queue-pg-boss'
 import { PgKyselyLeaseService, PgKyselyWorkflowRunService, PgKyselyWorkflowService } from '@pikku/kysely-postgres'
@@ -77,6 +77,8 @@ export interface LearnerServices {
   learningCliVectorE2E: LearningCliVectorE2EService
   learningConceptAssessment: LearningConceptAssessmentService
   learningVectorTurns: LearningVectorTurnService
+  /** GrowthBook's REST API for getSpeakingCoachDesign: LEARNER_GROWTHBOOK_READ_URL and the secret LEARNER_GROWTHBOOK_READ_KEY (a `readonly` key; absent, it answers 503). */
+  growthbookRead: { url: string; key: string | undefined }
   /** learner-desktop's writer into the `habits` database; throws when LEARNER_HABITS_DATABASE_URL is unset. */
   learnerDesktopHabits: () => LearnerDesktopHabitsStore
   /** Only the worker consumes queues and runs schedules; the API enqueues and starts runs. */
@@ -94,6 +96,9 @@ for (const ErrorClass of Object.values(errors)) {
 // expired key (enableSessionForAPIKeys). That is a credential rejection, so 401, not a 500 a desktop would retry;
 // an outage is a pg error, not an APIError, and still surfaces.
 addError(APIError, { status: 401, message: 'Invalid API key' })
+// A body's own `Schema.parse` (a Zod-only rule Pikku's JSON-Schema validation cannot express: refine, transform, trim)
+// is input validation too: 422 like Pikku's own, never a 500 a client would retry.
+addError(ZodError, { status: 422, message: 'Invalid input' })
 
 /**
  * Every service a Learner function receives, built once per process on the database connection the runtime
@@ -130,8 +135,11 @@ export const createSingletonServices = pikkuServices(async (config, existing) =>
   schedulerService.start = async () => { if (started) await startSchedules() }
   const locks = new AdvisoryLockService({ connectionString: config.postgresUrl })
 
-  const typeSafeKey = (await readEnvFile(config.typesafeEnvFile)).TYPESAFE_API_KEY
-  const typesafeDecision = new TypeSafeDecisionService(typeSafeKey || undefined, fetch, {
+  // Optional secrets (secrets.ts), from the units' EnvironmentFiles: absent, typed decisions are off and the Speaking
+  // Coach design answers 503.
+  const { TYPESAFE_API_KEY: typeSafeKey, LEARNER_GROWTHBOOK_READ_KEY: growthbookKey } = await secrets.getSecrets(['TYPESAFE_API_KEY', 'LEARNER_GROWTHBOOK_READ_KEY'])
+  const growthbookRead = { url: (env.LEARNER_GROWTHBOOK_READ_URL || 'http://127.0.0.1:3201').replace(/\/+$/, ''), key: growthbookKey && String(growthbookKey.reveal()) }
+  const typesafeDecision = new TypeSafeDecisionService(typeSafeKey && String(typeSafeKey.reveal()), fetch, {
     provider: env.DECISION_MODEL_PROVIDER ?? DEFAULT_DECISION_SELECTION.provider,
     model: env.DECISION_MODEL ?? DEFAULT_DECISION_SELECTION.model,
   })
@@ -254,7 +262,7 @@ export const createSingletonServices = pikkuServices(async (config, existing) =>
     learningSemanticIndex, learningCurriculumStore, learningCurriculumGenerationStore, learningEpisodeStore,
     learningTranscriptArchiveService, learningHindsightConsolidationTriggerService, learningLosslessArchiveService,
     learningExposureService, learningExposureIngestService, learningLosslessArchiveSyncService, learningCliVectorE2E,
-    learningConceptAssessment, learningVectorTurns, learnerDesktopHabits,
+    learningConceptAssessment, learningVectorTurns, learnerDesktopHabits, growthbookRead,
     // Steps, queue jobs and schedules run as the user that owns the run or job.
     sessionStore: {
       get: async (userId: string) => {

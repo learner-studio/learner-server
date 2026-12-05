@@ -13,7 +13,7 @@ import { STALE_RUNNING_RUN_MS, listUnsettledRuns, settleAbandonedRuns } from '@l
  */
 const url = await ownTestDatabaseUrl('settle')
 describe.skipIf(!url)('abandoned runs are settled, live ones block (learner_settle_test_<checkout>)', () => {
-  Object.assign(process.env, { LEARNER_DATABASE_URL: url!, DATABASE_URL: url! })
+  Object.assign(process.env, { DATABASE_URL: url! })
   setRuntimeRole('api')
   const booted = (async () => {
     await import('../.pikku/pikku-bootstrap.gen.js')

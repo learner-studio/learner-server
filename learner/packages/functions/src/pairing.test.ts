@@ -54,7 +54,7 @@ describe('resolveEndpoints', () => {
   })
 
   test('config reads it from the environment, and a bad value stops startup', () => {
-    const env = { LEARNER_DATABASE_URL: 'postgres://x/y', LEARNER_PORT: '3019' }
+    const env = { DATABASE_URL: 'postgres://x/y', LEARNER_PORT: '3019' }
     expect(loadConfig('api', env).endpoints.apiBase).toBe('http://127.0.0.1:3019')
     expect(loadConfig('api', { ...env, LEARNER_PUBLIC_API_URL: 'https://h.example.org/learner-api', LEARNER_GROWTHBOOK_URL: gb.growthbookUrl, LEARNER_GROWTHBOOK_API_URL: gb.growthbookApiUrl }).endpoints)
       .toMatchObject({ topology: 'remote', growthbook: { app: gb.growthbookUrl } })

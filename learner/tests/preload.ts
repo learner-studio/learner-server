@@ -12,12 +12,10 @@ import { LearningCurriculumStore } from '../packages/core/src/services/learning-
 const url = process.env.TEST_DATABASE_URL
 if (url) {
   process.env.DATABASE_URL = url
-  process.env.LEARNER_DATABASE_URL = url
   const db = bindDatabase(createDatabase(url, { max: 4, applicationName: 'learner-test' }))
   // The API seeds the shipped curriculum library at startup; tests expect it present.
   await new LearningCurriculumStore(db.kysely).syncSeeds(LEARNING_CURRICULA)
   afterAll(() => db.close())
 } else {
   delete process.env.DATABASE_URL
-  delete process.env.LEARNER_DATABASE_URL
 }

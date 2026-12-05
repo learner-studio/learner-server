@@ -37,7 +37,6 @@ const model = (effort: string) => ({ model: 'gpt-5.6-luna', effort, timeoutSec: 
 
 describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_sim_test_<checkout>)', () => {
   // Every service of this file binds learner_sim_test_<checkout> (createSingletonServices rebinds the process database).
-  process.env.LEARNER_DATABASE_URL = simUrl!
   process.env.DATABASE_URL = simUrl!
   process.env.LEARNING_LOCAL_MVP_ENABLED = 'true'
   // Its own queue schema: workers that stop at the end of this file must never hold another test file's jobs.

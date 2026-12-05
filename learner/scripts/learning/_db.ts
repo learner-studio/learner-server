@@ -10,7 +10,7 @@ import { bindDatabase, createDatabase, type DatabaseHandle } from '@learner/core
  * changing data. A URL that names a host database is refused outright.
  */
 export function learnerDatabaseUrl(): string {
-  const url = process.env.LEARNER_DATABASE_URL ?? process.env.DATABASE_URL
+  const url = process.env.DATABASE_URL
   if (!url) throw new Error('No database URL: run with --env-file=/etc/learner/db.env')
   const name = new URL(url).pathname.replace(/^\//, '')
   if (!/^learner(?:_test)?$/.test(name)) throw new Error(`Refusing database "${name}": scripts run against learner or learner_test only`)

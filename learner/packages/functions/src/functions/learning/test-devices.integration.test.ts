@@ -307,7 +307,7 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
   test('mint-api-key: --pairing-code prints only the code, --ci-mint only a confined key, and ci- device ids are refused', async () => {
     const run = (...extra: string[]) => {
       const proc = Bun.spawnSync(['bun', join(import.meta.dir, '../../../scripts/mint-api-key.ts'), ...extra], {
-        env: { ...process.env, LEARNER_DATABASE_URL: process.env.TEST_DATABASE_URL, BETTER_AUTH_SECRET: secret, LEARNER_PUBLIC_API_URL: 'https://h.example.org/learner-api' },
+        env: { ...process.env, DATABASE_URL: process.env.TEST_DATABASE_URL, BETTER_AUTH_SECRET: secret, LEARNER_PUBLIC_API_URL: 'https://h.example.org/learner-api' },
       })
       return { code: proc.exitCode, out: proc.stdout.toString().trim(), err: proc.stderr.toString() }
     }

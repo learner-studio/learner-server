@@ -17,7 +17,7 @@ export async function simEnvironment({ readOnly = false }: { readOnly?: boolean 
   for (const key of Object.keys(process.env)) if (SCRUB.test(key)) delete process.env[key]
   const url = new URL(base)
   url.pathname = '/learner_sim'
-  process.env.DATABASE_URL = process.env.LEARNER_DATABASE_URL = url.toString()
+  process.env.DATABASE_URL = url.toString()
   process.env.LEARNING_LOCAL_MVP_ENABLED = 'true'
   process.env.LEARNER_PIKKU_PGBOSS_SCHEMA = 'learner_boss_sim'
   process.env.LEARNER_RUNTIME_DIRECTORY = '/run/learner/sim-runtime'

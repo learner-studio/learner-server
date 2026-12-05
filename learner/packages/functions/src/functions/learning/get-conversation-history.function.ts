@@ -10,11 +10,8 @@ export const getConversationHistory = pikkuFunc({
   readonly: true,
   input: GetConversationHistoryInput,
   output: GetConversationHistoryOutput,
-  func: async (_services, input) => {
+  func: async (_services, { limit, conceptId }) => {
     assertLearningLocalMvpEnabled()
-    const parsedInput = GetConversationHistoryInput.parse(input)
-    const requestedLimit = parsedInput.limit
-    const limit = typeof requestedLimit === 'string' ? Number(requestedLimit) : (requestedLimit ?? 50)
-    return readConversationHistory(limit, parsedInput.conceptId)
+    return readConversationHistory(typeof limit === 'string' ? Number(limit) : (limit ?? 50), conceptId)
   },
 })

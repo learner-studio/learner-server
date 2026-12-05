@@ -12,7 +12,7 @@ import { isTerminalStatus } from '@learner/core/lib/workflow/workflow-runs.js'
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function bootRuntime(opts: { schemaPrefix: string; databaseUrl?: string; prepare?: (services: any) => Promise<void> | void }) {
-  if (opts.databaseUrl) process.env.LEARNER_DATABASE_URL = process.env.DATABASE_URL = opts.databaseUrl
+  if (opts.databaseUrl) process.env.DATABASE_URL = opts.databaseUrl
   process.env.LEARNING_LOCAL_MVP_ENABLED = 'true'
   const schema = `${opts.schemaPrefix}${Math.floor(Date.now() / 1000)}_${randomUUID().slice(0, 8)}`
   process.env.LEARNER_PIKKU_PGBOSS_SCHEMA = schema

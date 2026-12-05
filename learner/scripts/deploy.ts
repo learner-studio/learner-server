@@ -73,7 +73,7 @@ if (drainSeconds > 0) {
   sh(['systemctl', 'stop', 'learner-api'])
   let undrained: string | null = null
   try {
-    const connectionString = process.env.LEARNER_DATABASE_URL ?? process.env.DATABASE_URL
+    const connectionString = process.env.DATABASE_URL
     if (!connectionString) throw new Error('DATABASE_URL is not set (run it as `bun run deploy`, which loads /etc/learner/db.env)')
     const bossSchema = process.env.LEARNER_PIKKU_PGBOSS_SCHEMA ?? 'learner_pikku_boss' // as packages/functions/src/services.ts:41
     const { drained, paused, left } = await drain({ connectionString, bossSchema, timeoutMs: drainSeconds * 1000, log: say })

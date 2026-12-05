@@ -7,7 +7,7 @@ import { type Crashable, spawnCrashable } from '@learner/llm/lib/cli/testing/cra
 /** The config and the database connection `pikku serve` would inject, for a test that boots the services in-process. */
 export async function localRuntime(createConfig: (variables: LocalVariablesService) => Promise<Config>) {
   const config = await createConfig(new LocalVariablesService())
-  return [config, { kysely: createDatabase(config.postgresUrl, { max: config.poolMax, applicationName: `learner-${config.role}` }).kysely }] as const
+  return [config, { kysely: createDatabase(config.postgresUrl, { max: Number(process.env.LEARNER_POOL_MAX ?? 20), applicationName: `learner-${config.role}` }).kysely }] as const
 }
 
 const PROJECT = fileURLToPath(new URL('../../..', import.meta.url))

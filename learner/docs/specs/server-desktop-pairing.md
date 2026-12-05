@@ -214,11 +214,11 @@ stops working (401) the moment its row is expired or revoked, before any sweep.
 - `getSpeakingCoachDesign({})` → `{ experimentId, trackingKey, name, status,
   phase, variations, metrics, variables }` (scope `device`, test devices allowed):
   `exp_speech_coach_settings_v1` read from GrowthBook's REST API with a READ-ONLY
-  key (`LEARNER_GROWTHBOOK_READ_KEY` in `/etc/learner/growthbook-read.env`,
+  key (secret `LEARNER_GROWTHBOOK_READ_KEY`, read through Pikku's `secrets`; the
+  units load it from `/etc/learner/growthbook-read.env`, an optional `EnvironmentFile`;
   optional `LEARNER_GROWTHBOOK_READ_URL`, default `http://127.0.0.1:3201`).
   5 s timeout per call, 5 min cache (a failure is answered from it for 60 s, so
-  an outage costs one wait), ids path-encoded, 503 with the reason (never the
-  server's file path) when unconfigured or
+  an outage costs one wait), ids path-encoded, 503 with the reason when unconfigured or
   unreachable. Never the admin key; nothing but those fields.
 - Schedule `learner-test-device-sweep` (`*/5`) → `sweepTestDevices`: revokes
   expired rows and purges every revoked one; tombstones older than a day go.

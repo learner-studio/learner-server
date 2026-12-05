@@ -9,7 +9,7 @@ import { Client } from 'pg'
  */
 const file = process.argv[2] ?? '/var/tmp/learner-copy/source-counts.json'
 const { snapshot, counts } = JSON.parse(readFileSync(file, 'utf8')) as { snapshot: string; counts: Record<string, number> }
-const db = new Client({ connectionString: process.env.LEARNER_DATABASE_URL ?? process.env.DATABASE_URL })
+const db = new Client({ connectionString: process.env.DATABASE_URL })
 await db.connect()
 const rows: Array<{ table: string; source: number; target: number }> = []
 for (const [table, source] of Object.entries(counts)) {

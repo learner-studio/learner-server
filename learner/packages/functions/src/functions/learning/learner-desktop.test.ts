@@ -1,13 +1,9 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { ServiceUnavailableError } from '@learner/core/runtime/errors.js'
 import { getSpeakingCoachDesign, SPEAKING_COACH_EXPERIMENT } from './learner-desktop.function.js'
 
 // The Speaking Coach design over HTTPS RPC, read from a fake GrowthBook: only design fields come back,
 // only the read key is sent, and an outage is a prompt 503 that names the cause.
-const dir = mkdtempSync(join(process.env.TMPDIR ?? '/var/tmp', 'gb-design-'))
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
 const READ_KEY = 'secret_readonly_fake'
 const seen: string[] = []
 const fake = Bun.serve({
@@ -29,16 +25,15 @@ const fake = Bun.serve({
   },
 })
 afterAll(() => fake.stop(true))
-const config = (name: string, lines: string[]) => {
-  const file = join(dir, name)
-  writeFileSync(file, lines.join('\n'))
-  return { config: { growthbookReadEnvFile: file } } as never
+const config = (lines: string[]) => {
+  const env = Object.fromEntries(lines.map((line) => line.split(/=(.*)/s).slice(0, 2)))
+  return { growthbookRead: { url: env.LEARNER_GROWTHBOOK_READ_URL.replace(/\/+$/, ''), key: env.LEARNER_GROWTHBOOK_READ_KEY } } as never
 }
 const read = (services: never) => getSpeakingCoachDesign.func(services, {}, {} as never)
 
 describe('getSpeakingCoachDesign', () => {
   test('returns the design only, read with the read key, and serves the cache after', async () => {
-    const services = config('ok.env', [`LEARNER_GROWTHBOOK_READ_KEY=${READ_KEY}`, `LEARNER_GROWTHBOOK_READ_URL=http://127.0.0.1:${fake.port}/`])
+    const services = config([`LEARNER_GROWTHBOOK_READ_KEY=${READ_KEY}`, `LEARNER_GROWTHBOOK_READ_URL=http://127.0.0.1:${fake.port}/`])
     expect(await read(services)).toEqual({
       experimentId: SPEAKING_COACH_EXPERIMENT, trackingKey: 'monologue_streak', name: 'Coach', status: 'running',
       phase: { name: 'now', dateStarted: '2026-11-10T15:00:16Z' },
@@ -53,22 +48,20 @@ describe('getSpeakingCoachDesign', () => {
   })
 
   test('unconfigured, unreachable or failing GrowthBook is a 503 naming the cause', async () => {
-    // The cause, never the server's file path.
-    const none = await read(config('none.env', [])).then(() => new Error('read succeeded'), (e: Error) => e)
+    const none = await read(config([`LEARNER_GROWTHBOOK_READ_URL=http://127.0.0.1:${fake.port}`])).then(() => new Error('read succeeded'), (e: Error) => e)
     expect(none.message).toMatch(/no LEARNER_GROWTHBOOK_READ_KEY on the server/)
-    expect(none.message.includes('none.env')).toBe(false)
     const closed = Bun.serve({ port: 0, fetch: () => new Response() })
     const port = closed.port
     closed.stop(true)
-    const down = read(config('closed.env', [`LEARNER_GROWTHBOOK_READ_KEY=${READ_KEY}`, `LEARNER_GROWTHBOOK_READ_URL=http://127.0.0.1:${port}`]))
+    const down = read(config([`LEARNER_GROWTHBOOK_READ_KEY=${READ_KEY}`, `LEARNER_GROWTHBOOK_READ_URL=http://127.0.0.1:${port}`]))
     await expect(down).rejects.toBeInstanceOf(ServiceUnavailableError)
     await expect(down).rejects.toThrow(/did not answer experiments/)
-    await expect(read(config('500.env', [`LEARNER_GROWTHBOOK_READ_KEY=${READ_KEY}`, `LEARNER_GROWTHBOOK_READ_URL=http://127.0.0.1:${fake.port}/down`]))).rejects.toThrow(/HTTP 500/)
+    await expect(read(config([`LEARNER_GROWTHBOOK_READ_KEY=${READ_KEY}`, `LEARNER_GROWTHBOOK_READ_URL=http://127.0.0.1:${fake.port}/down`]))).rejects.toThrow(/HTTP 500/)
   })
 
   test('a GrowthBook that never answers fails in 5 s instead of hanging, and the failure is answered from cache for 60 s', async () => {
     const hang = Bun.serve({ port: 0, fetch: () => new Promise<Response>(() => {}) })
-    const hanging = config('hang.env', [`LEARNER_GROWTHBOOK_READ_KEY=${READ_KEY}`, `LEARNER_GROWTHBOOK_READ_URL=http://127.0.0.1:${hang.port}`])
+    const hanging = config([`LEARNER_GROWTHBOOK_READ_KEY=${READ_KEY}`, `LEARNER_GROWTHBOOK_READ_URL=http://127.0.0.1:${hang.port}`])
     let started = Date.now()
     await expect(read(hanging)).rejects.toThrow(/no reply in 5 s/)
     expect(Date.now() - started).toBeLessThan(7000)
