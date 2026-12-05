@@ -1,0 +1,45 @@
+{
+  "name": "@learner/functions",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#pikku/*.js": "./.pikku/*.ts",
+    "#pikku/*": "./.pikku/*/index.ts"
+  },
+  "exports": {
+    "./pikku/*.js": "./.pikku/*.ts",
+    "./pikku/*": "./.pikku/*/index.ts",
+    "./src/*": "./src/*",
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@better-auth/api-key": "1.7.29",
+    "@pikku/better-auth": "0.12.67",
+    "@pikku/bun-server": "0.12.18",
+    "@pikku/core": "0.12.166",
+    "@pikku/kysely": "0.13.48",
+    "@pikku/kysely-postgres": "0.12.33",
+    "@pikku/queue-pg-boss": "0.12.15",
+    "@pikku/schema-cfworker": "0.12.9",
+    "better-auth": "1.7.29",
+    "kysely": "0.29.9",
+    "pg": "8.23.1",
+    "pg-boss": "12.40.1",
+    "zod": "4.6.7",
+    "@learner/contract": "workspace:*",
+    "@learner/core": "workspace:*",
+    "@learner/llm": "workspace:*"
+  },
+  "devDependencies": {
+    "@pikku/cli": "0.12.221",
+    "@pikku/inspector": "0.12.126"
+  },
+  "scripts": {
+    "prepare": "bun scripts/generate.ts",
+    "migrate": "bun src/db/migrate.ts",
+    "generate": "bun scripts/generate.ts --force",
+    "api": "bun bin/api.ts",
+    "worker": "bun bin/worker.ts"
+  }
+}

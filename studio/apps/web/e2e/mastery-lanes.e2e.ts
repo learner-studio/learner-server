@@ -11,7 +11,7 @@ import { currentHoldoutPhase, holdoutReport, masteryChanges } from '../../../../
 import { GRADER_CALIBRATION, KNOWN_TRUTH_LANE_ORDER, KNOWN_TRUTH_LANES, learnerVerdicts, simulateLearner, type KnownTruthLane } from '../../../../learner/packages/core/src/lib/learning/mastery-known-truth'
 import { seedSimLearner } from '../../../../learner/packages/core/src/lib/learning/mastery-known-truth-seed'
 import { GAIN_MIN_POINTS } from '../../../../learner/packages/core/src/lib/learning/mastery-notifications'
-import { holdoutEffectOutput, masteryChangesOutput } from '../../../../learner/packages/server/src/functions/learning/mastery-statistics-output'
+import { holdoutEffectOutput, masteryChangesOutput } from '../../../../learner/packages/functions/src/functions/learning/mastery-statistics-output'
 import { changeLine, efficacyLine, feedLine, noiseLine, velocityLine, VERDICT_NONE, VERDICT_ROSE } from '../src/pages/progress/progress-statistics-model'
 
 /**

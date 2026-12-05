@@ -60,7 +60,7 @@ test('repeat-free backend: a step killed after its call is finished on replay wi
   expect(llm.calls).toBe(2)
   expect(db.receipts.size).toBe(1)
   // Replayed in the SAME process: a retry, not a takeover (no restart budget spent). A real kill and a new worker
-  // (a takeover) is the crash tier, runtime-pikku/tests/restart-recovery.test.ts.
+  // (a takeover) is the crash tier, functions/test/restart-recovery.test.ts.
   expect(leases.state.audit).toEqual([])
 })
 

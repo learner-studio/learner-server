@@ -14,8 +14,8 @@ history, and the web app). Root holds only the workspace files, the git hooks an
 | `learner/packages/contract` | Wire contract for the clients: RPC schemas, typed fetch client, shared pure hook modules. Imports only `zod`. |
 | `learner/packages/core` | Learning domain code: services, lib, seeds, generated DB types. |
 | `learner/packages/llm` | LLM providers, CLI harness, Langfuse transport. |
-| `learner/packages/server` | Shared definitions: functions, workflows, the route/queue/schedule tables, migrations. No host code. |
-| `learner/packages/runtime-pikku` | The runtime, on the Pikku framework (the only one). Wirings are GENERATED from the shared tables by `learner/packages/runtime-pikku/scripts/gen-wiring.ts`; never hand-register a function there. |
+| `learner/packages/functions` | Shared definitions: functions, workflows, the route/queue/schedule tables, migrations. No host code. |
+| `learner/packages/functions` | The runtime, on the Pikku framework (the only one). Wirings are GENERATED from the shared tables by `learner/packages/functions/scripts/gen-wiring.ts`; never hand-register a function there. |
 | `studio/apps/web` | Vite + React + Tailwind Learner UI. |
 | `studio/` (rest) | learner-desktop's Swift menu-bar app, as it was in its own repo. |
 | `learner/clients/hook` | Claude/Codex native hook (`src/index.ts`). |
@@ -31,7 +31,7 @@ the server.
 ```bash
 bun run typecheck                      # tsc --noEmit over the whole workspace
 bun run test                           # bun test with /etc/learner/db.env (integration tests hit learner_test)
-bun --env-file=/etc/learner/db.env learner/packages/server/src/db/migrate.ts [--test]
+bun --env-file=/etc/learner/db.env learner/packages/functions/src/db/migrate.ts [--test]
 bun learner/scripts/gen-registry.ts            # after adding/removing a *.function.ts or *.workflow.ts
 bun run build:web
 bun run contract:json                  # regenerate learner/packages/contract/contract.json
@@ -43,15 +43,15 @@ LEARNER_PORT=3019 bun run gate         # api + upload + uploader + queue + hook 
 
 # pairing with learner-desktop (learner/docs/specs/server-desktop-pairing.md)
 bun learner/scripts/install.ts --out DIR [--api-url URL] [--growthbook ...] [--apply]   # render (and install) a new server's endpoint config
-bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/packages/server/scripts/mint-api-key.ts --device ID --pairing-code   # PRINTS the one-paste code learner-pair-v1:… for the operator
-bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/packages/server/scripts/mint-api-key.ts --ci-mint [--revoke]   # PRINTS a key that can only create/seed/revoke CI test devices (spec, round 2)
+bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/packages/functions/scripts/mint-api-key.ts --device ID --pairing-code   # PRINTS the one-paste code learner-pair-v1:… for the operator
+bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/packages/functions/scripts/mint-api-key.ts --ci-mint [--revoke]   # PRINTS a key that can only create/seed/revoke CI test devices (spec, round 2)
 bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/scripts/pairing-server.ts --topology same-machine|remote [--port 3019] [--pairing-dir DIR] [--check]   # a real server on the TEST DB + throwaway pairing file
 
 # framework runtime codegen (also run by `prepare`; fails on any CLI diagnostic)
-cd learner/packages/runtime-pikku && bun run generate     # gen-wiring.ts + `bun ../../../node_modules/@pikku/cli/dist/bin/pikku.js all` (never bunx)
-# pikku.config.json is at learner/ (the inspector must see learner/packages/server/src); any other writing pikku
-# command takes `-o learner/packages/runtime-pikku/.pikku`, or it writes a stray learner/.pikku
-bun ../../../node_modules/.bin/pikku graph <functionId> --inspector go -o /var/tmp/<scratch>   # from learner/packages/runtime-pikku
+cd learner/packages/functions && bun run generate     # gen-wiring.ts + `bun ../../../node_modules/@pikku/cli/dist/bin/pikku.js all` (never bunx)
+# pikku.config.json is at learner/ (the inspector must see learner/packages/functions/src); any other writing pikku
+# command takes `-o learner/packages/functions/.pikku`, or it writes a stray learner/.pikku
+bun ../../../node_modules/.bin/pikku graph <functionId> --inspector go -o /var/tmp/<scratch>   # from learner/packages/functions
 ```
 
 ## Checks: hooks, CI, merge rule
@@ -95,7 +95,7 @@ for the whole drain (hooks retry about 45 s), so deploy at a quiet moment. A
 listed run that never moves (an orphan) blocks every deploy: settle it, or
 deploy with `=0`. Then it stops both
 units, pulls fast-forward, runs `bun install --frozen-lockfile`, clears the
-git-ignored `learner/packages/runtime-pikku/.pikku`, starts both units (each runs
+git-ignored `learner/packages/functions/.pikku`, starts both units (each runs
 prepare and migrate before serving) and waits for API health and a fresh
 worker heartbeat; non-zero means look at
 `/var/log/learner/{deploy,api,worker}.log`. From an interactive session run
@@ -196,12 +196,12 @@ Pikku way. Detail and the reviewer's reduction pass:
 
 The Pikku CLI reads the project's wiring graph: workflows and their steps, which
 function calls which, and what wires each function (HTTP, queue, schedule,
-workflow step). Run from `learner/packages/runtime-pikku` after `bun run generate`;
+workflow step). Run from `learner/packages/functions` after `bun run generate`;
 `--inspector go` is required (the default inspector cannot load our Zod schemas
 under Bun), and each command takes a few seconds. Never `bunx pikku`.
 
 ```bash
-cd learner/packages/runtime-pikku
+cd learner/packages/functions
 P="bun ../../../node_modules/@pikku/cli/dist/bin/pikku.js"
 $P meta workflows list --inspector go               # every workflow id
 $P meta workflows get <workflowId> --inspector go   # its steps: rpc, child workflow, branch, fanout (sequential|parallel), retries

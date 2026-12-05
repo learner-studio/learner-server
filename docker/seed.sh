@@ -8,4 +8,4 @@ bun -e '
   const db = new SQL(process.env.DATABASE_URL)
   await db`insert into "user" (id, name, email, email_verified) values (${crypto.randomUUID()}, ${"Test learner"}, ${process.env.LEARNER_ADMIN_EMAILS}, true) on conflict (email) do nothing`
   await db.close()'
-bun learner/packages/server/scripts/mint-api-key.ts "$LEARNER_ADMIN_EMAILS" --out /keys/agent-key.env
+bun learner/packages/functions/scripts/mint-api-key.ts "$LEARNER_ADMIN_EMAILS" --out /keys/agent-key.env

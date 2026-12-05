@@ -14,7 +14,7 @@ counts once, because the grading keys are the native ids.
 
 ## Setup
 
-1. On the server, mint a device key: `bun --env-file=/etc/learner/db.env packages/server/scripts/mint-api-key.ts --device <clientId>`. A key that the desktop app already uses works too, because it is bound to the same clientId.
+1. On the server, mint a device key: `bun --env-file=/etc/learner/db.env packages/functions/scripts/mint-api-key.ts --device <clientId>`. A key that the desktop app already uses works too, because it is bound to the same clientId.
 2. On the client, create `~/.learner/uploader.json`:
    `{"serverUrl": "https://dev.biztoolz.app/learner-api", "clientId": "<clientId>", "keyFile": "~/.learner/device-key.env"}`.
    The key file holds one line, `LEARNER_API_KEY=…`, and should be mode 600.

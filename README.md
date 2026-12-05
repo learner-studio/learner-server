@@ -55,8 +55,8 @@ lives in [learner-studio/learner-desktop](https://github.com/learner-studio/lear
 | `packages/contract` | The wire contract: RPC schemas and the typed fetch client. The clients import only this. |
 | `packages/core` | Domain code: archive, grading, curricula, semantic index, call pipeline. |
 | `packages/llm` | LLM providers, CLI harness, Langfuse transport. |
-| `packages/server` | Functions, workflows, the route/queue/schedule tables, migrations. Framework-neutral. |
-| `packages/runtime-pikku` | The runtime: the functions on Pikku (HTTP, pg-boss queues, durable workflows, schedules). |
+| `packages/functions` | Functions, workflows, the route/queue/schedule tables, migrations. Framework-neutral. |
+| `packages/functions` | The runtime: the functions on Pikku (HTTP, pg-boss queues, durable workflows, schedules). |
 | `apps/web` | Vite + React + Tailwind UI. |
 | `clients/hook` | The Claude Code / Codex native hook. |
 | `clients/uploader` | `learner-upload`: captures a remote machine's CLI sessions ([README](clients/uploader/README.md)). |
@@ -71,7 +71,7 @@ URLs, auth, providers; they are never committed).
 
 ```bash
 bun install && bun run hooks:install
-bun --env-file=/etc/learner/db.env packages/server/src/db/migrate.ts   # add --test for learner_test
+bun --env-file=/etc/learner/db.env packages/functions/src/db/migrate.ts   # add --test for learner_test
 bun run start        # API on :3010
 bun run worker       # queues, durable workflows, schedules (LEARNER_SCHEDULES_ENABLED=true)
 bun run dev:web      # UI on Vite
@@ -110,7 +110,7 @@ bun scripts/install.ts --out ./install-out [--growthbook] [--apply]
 # remote: the public URL of the API; nginx gets deploy/nginx/learner-api.conf
 bun scripts/install.ts --out ./install-out --api-url https://learner.example.org/learner-api [--apply]
 # then one device key as a pairing file (mode 600) the desktop imports on first launch
-bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env packages/server/scripts/mint-api-key.ts \
+bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env packages/functions/scripts/mint-api-key.ts \
   --device my-mac --pairing ~/Library/Application\ Support/Learner/desktop-pairing.json --owner "$USER"
 ```
 
@@ -121,7 +121,7 @@ says why. A macOS package for the server itself (launchd, Homebrew Postgres)
 does not exist yet.
 
 To capture another machine's sessions, mint a device key on the server with
-`packages/server/scripts/mint-api-key.ts --device <clientId>`. Then run
+`packages/functions/scripts/mint-api-key.ts --device <clientId>`. Then run
 `clients/uploader` on that machine under launchd or systemd. See its README.
 
 ## Checks

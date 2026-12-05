@@ -162,7 +162,7 @@ const frozenProblem = (x: FrozenState) => (x.ok ? (x.files.length ? x.files.join
 export const simCheckoutHead = (cwd = REPO) => Bun.spawnSync(['git', '-C', cwd, 'rev-parse', 'HEAD'], { env: gitFreeEnv() }).stdout.toString().trim()
 
 const LEARNING = 'packages/core/src/lib/learning/'
-/** Design C.6 and R4, what pilot iteration 2 may change. Tests (`*.test.ts`, packages/runtime-pikku/tests/) always may. */
+/** Design C.6 and R4, what pilot iteration 2 may change. Tests (`*.test.ts`, packages/functions/test/) always may. */
 export const SIM_ITERATION_SCOPE = {
   /** After a C.2 failure: the anchor directive's presentation (its prompt wording and format), nothing else. The
    * pre-declared K6/cap800 rung needs no change: it is a run parameter (SIM_RUNGS, the record's `rung`). */
@@ -174,7 +174,7 @@ export const SIM_ITERATION_SCOPE = {
     'learning-sim-analysis.ts', 'learning-sim-sequential.ts', 'learning-teaching-default.ts', 'learning-live-turn.ts', 'learning-live-hook.ts', 'learning-hook-context.ts', 'learning-policy-settings.ts', 'learning-live-feedback.ts'].map((f) => LEARNING + f),
     'packages/contract/src/learning/learning-live-hook.ts'],
 }
-const isTest = (f: string) => f.endsWith('.test.ts') || f.startsWith('packages/runtime-pikku/tests/')
+const isTest = (f: string) => f.endsWith('.test.ts') || f.startsWith('packages/functions/test/')
 /** A revision-10 run before this one, from the database: its record's commit and pre-registration hash, whether it was
  * the main batch, and the pilot gates it failed (each with its clause). */
 export type SimPriorRun = { runId: string; commit: string; prereg: string; rung: SimRung | null; main: boolean; failed: Array<{ gate: string; clause: string }> }

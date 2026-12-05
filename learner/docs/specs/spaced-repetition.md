@@ -193,7 +193,7 @@ never related, even at "all": "all" means any distance, not "unconnected too".
    ID) and a pass score per prompt
    (`SPACED_REPETITION_LANGFUSE=true`). The checks
    (`spacedRepetitionRunProblems`) run in
-   `packages/runtime-pikku/tests/spaced-repetition-experiment.test.ts`: a queued
+   `packages/functions/test/spaced-repetition-experiment.test.ts`: a queued
    run drained by the runtime's worker on a pg-boss schema of its own on
    learner_test.
    The DB tests are in `learning-spaced-repetition-db.test.ts`.

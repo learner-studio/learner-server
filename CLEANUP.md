@@ -1,0 +1,92 @@
+# Cleanup log: decisions that took this repo off the Pikku path
+
+Each entry is a choice that made learner drift from how a Pikku project is meant to be built. The goal is to see,
+later, which of them Pikku could refuse or warn about with a gate (a CLI diagnostic, a `pikku db check` rule, a lint),
+so the next project cannot make the same move silently. Add an entry whenever you find one; mark it fixed with the
+commit that removed it.
+
+Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea** (what Pikku could check) · **Status**.
+
+## Runtime and wiring
+
+1. **A second runtime beside Pikku.** Learner was extracted with its own runtime (Hono API, own durable engine, own
+   pg-boss worker); Amendment 2 required it to install without Pikku, so Pikku was added as a generated layer over
+   learner's own `defineFunction`/`defineWorkflow` registry (`gen-wiring.ts`, `gen-registry.ts`, `/rpc` adapter).
+   Amendment 3 reversed that, but only the standalone runtime was deleted; the starter-layout plan
+   (2026-11-10) was never carried out.
+   · Hurt: every Pikku tool (`pikku db`, `dev`, `serve`) assumes the template layout and breaks on learner.
+   · Gate: warn when wirings are generated from a non-Pikku registry, or when `srcDirectories` contain functions
+     defined through a wrapper instead of `pikkuFunc`.
+   · Status: being removed (ALL-41).
+2. **Learner's own service interfaces over Pikku's** (`core/src/runtime/types.ts` WorkflowService, QueueService,
+   WorkflowRunService), with subclasses in `runtime-pikku/src/transport.ts` translating between the two shapes.
+   · Hurt: two contracts for one service; every Pikku change needs a translation update.
+   · Gate: flag a project type that re-declares a Pikku core service interface under the same name.
+   · Status: being removed (ALL-41).
+3. **Pikku's workflow tables renamed** to `learner_workflow_*` by a Kysely plugin, because learner code queries them
+   directly.
+   · Hurt: hides Pikku's schema behind a rewrite; Pikku tooling and docs no longer match the database.
+   · Gate: `pikku db check` reports framework tables missing under their own names.
+   · Status: being removed (ALL-41).
+4. **Pikku bug workarounds as service subclasses** instead of patches with upstream reports
+   (runWorkflowJob serialisation, findStalledRunIds, claimStepForExecution).
+   · Hurt: the fix is invisible to Pikku and survives after upstream fixes it.
+   · Gate: none in Pikku; repo rule: framework fixes are `patches/` with an upstream draft.
+   · Status: becoming bun patches (ALL-41).
+5. **Own entry points** (`scripts/runtime.ts`, `bin/api.ts`, `bin/worker.ts`, `bun --watch`, codegen run at start)
+   instead of `pikku dev` / `pikku serve`.
+   · Gate: warn when a project has a server entry that is not a Pikku one.
+   · Status: being removed (ALL-41).
+
+## Config, secrets, auth
+
+6. **Config and secrets from `process.env` through learner's own `loadConfig`**, not Pikku's variables and secrets
+   services; a second `config.ts` in `packages/server/src` that the CLI finds first.
+   · Hurt: `pikku db generate` loads the wrong file, gets no `createConfig`, and the auth factory crashes
+     (`config.secret` undefined).
+   · Gate: error when a `config.ts` found by the CLI does not export `createConfig`; warn on `process.env` reads
+     outside `config.ts`.
+   · Status: being fixed (ALL-41).
+7. **Auth factory reads a custom `authConfig` service** instead of `secrets`/`variables`; `pikkuBetterAuth`
+   imported from the package, not `#pikku/auth`.
+   · Gate: the CLI already warns "could not statically find a betterAuth({...}) call"; make that an error.
+   · Status: being fixed (ALL-41).
+
+## Database
+
+8. **Own migration runner** (Kysely `Migrator`, ledger `learner_migrations`, migrations under
+   `packages/server/src/db/migrations`) instead of `db/postgres` + `pikku db migrate`.
+   · Hurt: `pikku db check` flags the foreign ledger; `generate` writes where nothing applies it.
+   · Gate: `pikku db check` errors on a migrations folder or ledger table it does not own.
+   · Status: migrations moved to `db/postgres`; runner removal in ALL-41.
+9. **Hand-written auth tables** (`0003_auth.sql`) instead of Pikku's generated Better Auth migration.
+   · Status: open.
+10. **kysely-codegen types** (`core/db/db.types.ts`) instead of `pikku db types`.
+    · Status: open.
+11. **23 tables only `declareOnly`** in `db/tables.ts`, because their column types (numeric, smallint, bytea, date,
+    arrays, identity/serial) have no word in the declaration API.
+    · Gate: in Pikku, not learner: extend `defineTables` column types.
+    · Status: open.
+13. **Learner opened its own Postgres pool** (`DatabaseHandle.pool`, `workflowKysely` in `transport.ts`, a pool per
+    bin) instead of using the `kysely` that `pikku dev`/`serve` inject from `DATABASE_URL`.
+    · Hurt: two pools per process with different plugins and sizes (`LEARNER_POOL_MAX` 20 vs Pikku's 10); the
+      runtime's connection is not the one the code uses.
+    · Gate: warn when `createSingletonServices` builds a Kysely/Pool while `existingServices.kysely` is present.
+    · Status: being fixed (ALL-41 stage 2, layout commit).
+
+## Tests and tooling
+
+12. **Agents patched the glue instead of the plan.** For example, the duplicate-migration-number check written
+    into the custom runner on 2026-12-05, hours before the runner was due to be deleted.
+    · Gate: repo rule: before changing anything under a path the plan deletes, check the plan.
+    · Status: reverted.
+14. **The runtime package's tests were outside its tsconfig** (`runtime-pikku/tsconfig.json` included only `src` and
+    `scripts`), so `bun run typecheck` never saw them; moving them surfaced about 30 type errors against the services
+    they boot.
+    · Hurt: tests drift from the types they exercise, and the drift shows only at run time.
+    · Gate: repo rule / template default: the package tsconfig includes `test/`.
+    · Status: open (the starter layout keeps `test/` outside the tsconfig, as before).
+15. **Device users carry the scope `app`**, a name Pikku reserves for virtual users, with test devices confined by a
+    second scope `test-device` instead of a hierarchical `device:test`.
+    · Gate: the CLI errors on a function scoped to a reserved scope name.
+    · Status: open (planned in ALL-41 step 3).

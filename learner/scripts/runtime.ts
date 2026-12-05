@@ -1,4 +1,4 @@
-// Runs a process under the runtime package (packages/runtime-pikku).
+// Runs a process of the backend package (packages/functions).
 //
 //   bun scripts/runtime.ts <api|worker|dev|worker-dev|prepare|...>
 //
@@ -32,7 +32,7 @@ const spawn = (dir: string, script: string, lock = false) => Bun.spawn([...(lock
 if (import.meta.main) {
   const command = process.argv[2] ?? ''
   const runtime = selectedRuntime()
-  const dir = isAbsolute(runtime) ? runtime : join(ROOT, 'packages', `runtime-${runtime}`)
+  const dir = isAbsolute(runtime) ? runtime : join(ROOT, 'packages', 'functions')
   if (!existsSync(dir)) throw new Error(`LEARNER_RUNTIME=${runtime}: ${dir} does not exist`)
   const scripts: Record<string, string> = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).scripts ?? {}
   const script = HOT[command] ?? command

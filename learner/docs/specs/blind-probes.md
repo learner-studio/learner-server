@@ -259,7 +259,7 @@ One limit. A turn injected before migration 0038 has no stored text; a retry of 
 "no intervention". The hook retries within seconds, so this covers only a retry that straddles the
 migration.
 
-The test is `packages/runtime-pikku/tests/probe-delivery-restart.test.ts`: a real API process is
+The test is `packages/functions/test/probe-delivery-restart.test.ts`: a real API process is
 killed while its decision statement is held on a lock. In one case the statement then commits with
 no process left to answer, the settings are changed to probes off and no injection, and the retry
 must still deliver the recorded probe; in the other the statement is aborted and the retry decides

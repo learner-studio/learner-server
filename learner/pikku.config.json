@@ -1,22 +1,27 @@
 {
   "$schema": "https://raw.githubusercontent.com/pikkujs/pikku/refs/heads/main/packages/cli/cli.schema.json",
   "rootDir": ".",
-  "tsconfig": "packages/runtime-pikku/tsconfig.json",
-  "srcDirectories": [
-    "packages/runtime-pikku/src",
-    "packages/server/src"
-  ],
+  "tsconfig": "packages/functions/tsconfig.json",
+  "packageMappings": {
+    "packages/functions": "@learner/functions"
+  },
   "backends": {
     "api": {
       "filter": {}
     }
   },
   "scaffold": {
-    "pikkuDir": "packages/runtime-pikku/src/scaffold",
+    "pikkuDir": "packages/functions/src/scaffold",
     "rpc": false,
     "scenarios": false,
     "workflow": false,
     "agent": false,
     "meshRpc": true
-  }
+  },
+  "allowShadowedServices": [
+    "queueService",
+    "workflowService",
+    "workflowRunService",
+    "schedulerService"
+  ]
 }

@@ -222,7 +222,7 @@ describe('reactive grading stall signal', () => {
     expect(derive({ grading: grading({ unverifiedPasses: 3 }) }).messages).toEqual([`3 passes in the last ${REACTIVE_STALL_HOURS} h graded without some indexed chunks the bank holds no vector for (their unverified chunk ids are in the pass snapshot, counts.unverifiedChunkIds).`])
   })
   test('the reminder reads the step the stall-check workflow actually names', async () => {
-    const wiring = await Bun.file(new URL('../../../../server/src/wirings/learning-reactive-health.workflow.ts', import.meta.url)).text()
+    const wiring = await Bun.file(new URL('../../../../functions/src/wirings/learning-reactive-health.workflow.ts', import.meta.url)).text()
     expect(wiring).toContain(`workflow.do('${REACTIVE_MEASURE_STEP}', 'measureLearningReactiveHealthStep'`)
   })
   test('the unpaid marker the health check counts by is the one the coordinator writes', () => {

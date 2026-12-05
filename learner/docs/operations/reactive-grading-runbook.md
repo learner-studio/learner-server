@@ -395,14 +395,14 @@ With it, the next worker adopts the call's result instead.
 Learner runs on Pikku. Every stage above is a Pikku workflow whose steps are
 named, durable RPC steps; a failed step carries its reason in
 `learner_workflow_steps.error`. The workflows are defined in
-`packages/server/src/wirings/*.workflow.ts`; `packages/runtime-pikku/scripts/gen-wiring.ts`
-copies them to `packages/runtime-pikku/src/generated/workflows/*.gen.ts` as
+`packages/functions/src/wirings/*.workflow.ts`; `packages/functions/scripts/gen-wiring.ts`
+copies them to `packages/functions/src/generated/workflows/*.gen.ts` as
 `pikkuWorkflowFunc`, and `pikku all` turns them into the step graph.
 
-Run the Pikku CLI from `packages/runtime-pikku`, never via bunx:
+Run the Pikku CLI from `packages/functions`, never via bunx:
 
 ```bash
-cd packages/runtime-pikku
+cd packages/functions
 P="bun ../../node_modules/@pikku/cli/dist/bin/pikku.js"
 $P meta workflows list                                       # every workflow id
 $P meta workflows get learningReactiveRoutingWorkflow        # step graph JSON
@@ -425,11 +425,11 @@ or `x = await workflow.do(...)` onto a top-level `let`). The Pikku inspector
 turns a call nested in an expression, such as `(await workflow.do(...)).field`,
 into a `set` node holding the call as text: `pikku all` still reports clean,
 the step function is never registered, and the run fails at that step with
-"Function not found". `packages/runtime-pikku/tests/wiring.test.ts` fails on
+"Function not found". `packages/functions/test/wiring.test.ts` fails on
 both symptoms. Declarations inside an `if` are rejected outright (PKU641).
 
 After adding a workflow or step: `bun scripts/gen-registry.ts`, then
-`bun run generate` in `packages/runtime-pikku` (fails on any CLI diagnostic), or
+`bun run generate` in `packages/functions` (fails on any CLI diagnostic), or
 on the dev box `bun scripts/runtime.ts prepare` (it takes `/run/learner/prepare.lock`
 itself; wrapping it in `flock` on that lock deadlocks).
 
@@ -439,6 +439,6 @@ scaffolds off, so read run state from the tables. The
 health RPC and the stall-check workflow do not depend on the Console or the
 graph; they work in a release build that ships neither.
 
-Tests: `packages/runtime-pikku/tests/reactive-stall-check.test.ts` runs the
+Tests: `packages/functions/test/reactive-stall-check.test.ts` runs the
 stall check as a queued run on pg-boss (its own schema,
 `learner_pikku_boss_test_stall_check`, so no other consumer takes its step jobs).

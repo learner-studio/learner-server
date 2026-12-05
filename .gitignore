@@ -13,3 +13,4 @@ studio/apps/web/playwright-report/
 # Pikku writes to <config dir>/.pikku unless given -o; the runtime's tree is learner/packages/runtime-pikku/.pikku
 /.pikku/
 /learner/.pikku/
+learner/db/annotations.gen.json

@@ -7,13 +7,13 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml tsconfig.json tsconfig.base.json ./
 COPY learner/packages/core/package.json learner/packages/core/
 COPY learner/packages/llm/package.json learner/packages/llm/
-COPY learner/packages/server/package.json learner/packages/server/
-COPY learner/packages/runtime-pikku/package.json learner/packages/runtime-pikku/
+COPY learner/packages/functions/package.json learner/packages/functions/
+COPY learner/packages/functions/package.json learner/packages/functions/
 COPY learner/clients/hook/package.json learner/clients/hook/
 COPY learner/clients/uploader/package.json learner/clients/uploader/
 COPY learner/packages/contract learner/packages/contract
 COPY studio/apps/web studio/apps/web
-# --ignore-scripts: runtime-pikku's `prepare` (learner's codegen) is not in this image, and studio needs none.
+# --ignore-scripts: the functions package's `prepare` (learner's codegen) is not in this image, and studio needs none.
 RUN bun install --frozen-lockfile --ignore-scripts && bun run build:web
 WORKDIR /app/studio/apps/web
 CMD ["../../../node_modules/.bin/vite", "preview", "--host", "0.0.0.0", "--port", "4173", "--strictPort"]

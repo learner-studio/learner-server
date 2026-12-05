@@ -20,13 +20,13 @@
  * --apply merges the fragment into /etc/learner/learner.env (those keys only,
  * after a backup) and starts GrowthBook from /etc/learner/growthbook, refusing
  * when something already listens on its ports. Device keys are a separate step:
- *   packages/server/scripts/mint-api-key.ts --device <id> --pairing <file> [--owner <user>]
+ *   packages/functions/scripts/mint-api-key.ts --device <id> --pairing <file> [--owner <user>]
  */
 import { randomBytes } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { join } from 'node:path'
-import { resolveEndpoints } from '../packages/server/src/pairing.js'
+import { resolveEndpoints } from '../packages/functions/src/pairing.js'
 
 const ROOT = join(import.meta.dir, '..')
 export const SAME_MACHINE_GROWTHBOOK = { app: 'http://127.0.0.1:3200', api: 'http://127.0.0.1:3201' }

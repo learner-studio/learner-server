@@ -268,7 +268,7 @@ describe('simIterationRefusal: 2 pilot iterations, a dose failure is terminal, i
       .toBe('the main batch changes packages/core/src/lib/learning/learning-sim-analysis.ts since the passing pilot p2; it runs that pilot\'s frozen tree unchanged (design C.6: the estimand, the thresholds and the main design never change)')
     expect(simIterationRefusal([pilot('p1')], M, touches(`${L}learning-sim-matcher.ts`))).toContain('changes packages/core/src/lib/learning/learning-sim-matcher.ts since the passing pilot p1')
     expect(simIterationRefusal([pilot('p1')], M, touches('docs/specs/simulated-learner-experiment.md', 'bun.lock'))).toContain('changes docs/specs/simulated-learner-experiment.md, bun.lock since')
-    expect(simIterationRefusal([pilot('p1')], M, touches(`${L}learning-sim-rules.test.ts`, 'packages/runtime-pikku/tests/simulated-learner.test.ts'))).toBeNull()
+    expect(simIterationRefusal([pilot('p1')], M, touches(`${L}learning-sim-rules.test.ts`, 'packages/functions/test/simulated-learner.test.ts'))).toBeNull()
     expect(simIterationRefusal([pilot('p1'), { ...pilot('m'), main: true }], P, none)).toContain('the main batch already ran (run m)')
     expect(simIterationRefusal([pilot('p1'), { ...pilot('m'), main: true }], M, none)).toContain('the main batch already ran')
   })
@@ -321,10 +321,10 @@ describe('simIterationRefusal: 2 pilot iterations, a dose failure is terminal, i
     expect(simIterationRefusal(both, P, touches(`${L}learning-sim-prompts.ts`))).toBeNull()
     for (const f of ['memory', 'design']) expect(simIterationRefusal(c2, P, touches(`${L}learning-sim-${f}.ts`))).toContain(`may not change ${L}learning-sim-${f}.ts`)
     expect(simIterationRefusal(both, P, touches(`${L}learning-sim-matcher.ts`))).toContain('learning-sim-matcher.ts')
-    expect(simIterationRefusal(c2, P, touches(`${L}learning-sim-matcher.test.ts`, 'packages/runtime-pikku/tests/simulated-learner.test.ts'))).toBeNull()
-    // A file under packages/runtime-pikku/tests/ that is not a *.test.ts is a test too (review R5).
-    expect(simIterationRefusal(c2, P, touches('packages/runtime-pikku/tests/sim-worker.fixture.ts'))).toBeNull()
-    expect(simIterationRefusal(c2, P, touches('packages/runtime-pikku/src/sim-worker.fixture.ts'))).toContain('may not change packages/runtime-pikku/src/sim-worker.fixture.ts')
+    expect(simIterationRefusal(c2, P, touches(`${L}learning-sim-matcher.test.ts`, 'packages/functions/test/simulated-learner.test.ts'))).toBeNull()
+    // A file under packages/functions/test/ that is not a *.test.ts is a test too (review R5).
+    expect(simIterationRefusal(c2, P, touches('packages/functions/test/sim-worker.fixture.ts'))).toBeNull()
+    expect(simIterationRefusal(c2, P, touches('packages/functions/src/sim-worker.fixture.ts'))).toContain('may not change packages/functions/src/sim-worker.fixture.ts')
   })
   test('RC1: a prior commit git cannot read refuses, for the main batch and both iteration-2 scopes, never passes the deny list', () => {
     const broken = () => ({ ok: false as const, error: 'commit c-p1 is not in this checkout' })

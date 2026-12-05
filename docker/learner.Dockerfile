@@ -5,6 +5,6 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml tsconfig.json tsconfig.base.json ./
 COPY studio/apps/web/package.json studio/apps/web/
 COPY learner learner
-# Installing runs runtime-pikku's `prepare`, the codegen. The start still runs it again (the gap in CLAUDE.md, "Rules").
+# Installing runs the functions package's `prepare`, the codegen. The start still runs it again (the gap in CLAUDE.md, "Rules").
 RUN bun install --frozen-lockfile
 CMD ["bun", "learner/scripts/runtime.ts", "api"]

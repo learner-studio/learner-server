@@ -47,7 +47,7 @@ outside effect.
 ## The test every change ships
 
 A crash-recovery test in the Pikku runtime tier
-(`packages/runtime-pikku/tests/`) that:
+(`packages/functions/test/`) that:
 
 1. starts the real worker as a child process against the checkout's own test
    database, with a fake backend slow enough to be caught mid-step;
@@ -71,7 +71,7 @@ Shared pieces, reuse them, never copy them:
 - the crash harness (fake slow counting `codex`, a killable child, `until`):
   `packages/llm/src/lib/cli/testing/crash-harness.ts`; the database is
   `ownTestDatabaseUrl(kind)`. Worked examples:
-  `packages/runtime-pikku/tests/restart-recovery.test.ts` (the real worker,
+  `packages/functions/test/restart-recovery.test.ts` (the real worker,
   running the assessment workflow and the drift-panel workflow).
 
 ## Reviewer checklist
@@ -131,7 +131,7 @@ an unapplied migration.
 
 - `bun run deploy` (`scripts/deploy.ts`) drains first, so no run resumes on
   a changed workflow graph: stop the API (no run admitted over HTTP), pause
-  the schedules with Pikku's own mechanism (`packages/runtime-pikku/src/drain.ts`:
+  the schedules with Pikku's own mechanism (`packages/functions/src/drain.ts`:
   the recurring tasks' pg-boss schedules are unscheduled, as
   `PgBossSchedulerService.stop()` does, and every worker start schedules
   them again), and wait, re-pausing on every poll, until no run is in flight
@@ -149,7 +149,7 @@ an unapplied migration.
   transient unit below restarts it at once.
 - Then the deploy moves `/root/learner`: stop both units, fast-forward pull,
   `bun install --frozen-lockfile`, clear the git-ignored
-  `packages/runtime-pikku/.pikku`, start both units, then wait for
+  `packages/functions/.pikku`, start both units, then wait for
   `/api/health` and a worker heartbeat newer than the start. A failed install
   puts the checkout back on the HEAD it started from (`git reset --keep`) and
   installs that lockfile again; SIGHUP and SIGINT are ignored from the stop to

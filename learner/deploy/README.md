@@ -56,7 +56,7 @@ The gate's credential never reaches the Learner (nginx replaces `x-api-key`
 on the gated paths with the client's `x-learner-key`). So a browser that
 passes the gate is still SIGNED OUT of the Learner until one of:
 
-1. Google sign-in for the Learner (`LEARNER_GOOGLE_CLIENT_ID/SECRET`,
+1. Google sign-in for the Learner (`GOOGLE_OAUTH` JSON `{"clientId","clientSecret"}`,
    `LEARNER_BASE_URL=https://dev.biztoolz.app/learner`, and the redirect URI
    `https://dev.biztoolz.app/learner/api/auth/callback/google` on the OAuth
    client), or

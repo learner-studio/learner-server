@@ -11,14 +11,14 @@
 // stop learner-deploy`) while the API was stopped or the schedules paused, or one that threw; the worker restart
 // schedules again. After a failure the deploy handled itself, that is one more worker restart, which is safe.
 //
-// 1. Drain (packages/runtime-pikku/src/drain.ts). Stop the API (no run is admitted over HTTP), pause the schedules,
+// 1. Drain (packages/functions/src/runtime/drain.ts). Stop the API (no run is admitted over HTTP), pause the schedules,
 //    and wait up to LEARNER_DEPLOY_DRAIN_SECONDS (default 300) for every in-flight run to end, so no run is resumed
 //    on a changed workflow graph. On a timeout, print the runs still in flight, restart the worker (its start
 //    schedules everything again) and start the API: the system is back as it was, and the deploy exits 1.
 //    LEARNER_DEPLOY_DRAIN_SECONDS=0 skips the drain (an urgent fix that must not wait for a long run).
 // 2. Stop both units (the worker's SIGTERM hands in-flight steps over, restart-safe), so their watchers never run the
 //    new source on the old node_modules. Then: fast-forward pull, `bun install --frozen-lockfile`, and clear the
-//    git-ignored packages/runtime-pikku/.pikku, which prepare writes in full and a CLI change can leave stale. Then
+//    git-ignored packages/functions/.pikku, which prepare writes in full and a CLI change can leave stale. Then
 //    start both units: each runs prepare (codegen) and migrate before its server starts (scripts/runtime.ts); the
 //    worker's start schedules every task again.
 // A failed deploy never leaves the units stopped or on a mixed tree:
@@ -32,7 +32,7 @@
 // exits 1 (EIO), which would fail the install and its rollback. The terminal gets one line per step.
 import { appendFileSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { drain } from '../packages/runtime-pikku/src/drain.ts'
+import { drain } from '../packages/functions/src/runtime/drain.ts'
 
 const ROOT = join(import.meta.dir, '..')
 const LOG = process.env.LEARNER_DEPLOY_LOG ?? '/var/log/learner/deploy.log'
@@ -73,7 +73,7 @@ if (drainSeconds > 0) {
   try {
     const connectionString = process.env.LEARNER_DATABASE_URL ?? process.env.DATABASE_URL
     if (!connectionString) throw new Error('DATABASE_URL is not set (run it as `bun run deploy`, which loads /etc/learner/db.env)')
-    const bossSchema = process.env.LEARNER_PIKKU_PGBOSS_SCHEMA ?? 'learner_pikku_boss' // as packages/runtime-pikku/src/services.ts:41
+    const bossSchema = process.env.LEARNER_PIKKU_PGBOSS_SCHEMA ?? 'learner_pikku_boss' // as packages/functions/src/services.ts:41
     const { drained, paused, left } = await drain({ connectionString, bossSchema, timeoutMs: drainSeconds * 1000, log: say })
     say(`deploy: schedules paused: ${paused.length}`)
     if (!drained) undrained = [`still busy after ${drainSeconds} s:`,
@@ -102,7 +102,7 @@ try {
   sh(['git', 'pull', '--ff-only'])
   try {
     sh(['bun', 'install', '--frozen-lockfile'])
-    rmSync(join(ROOT, 'packages/runtime-pikku/.pikku'), { recursive: true, force: true })
+    rmSync(join(ROOT, 'packages/functions/.pikku'), { recursive: true, force: true })
   } catch (error) {
     failures.push(message(error))
     sh(['git', 'reset', '--keep', before])

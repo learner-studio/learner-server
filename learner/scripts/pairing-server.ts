@@ -130,7 +130,7 @@ async function mint(extra: string[]) {
   return run
 }
 async function mintOnce(extra: string[]) {
-  const proc = Bun.spawn(['bun', 'packages/server/scripts/mint-api-key.ts', ...(extra[0] === '--ci-mint' ? [] : ['--device', clientId]), ...extra], { cwd: ROOT, env, stdout: 'pipe', stderr: 'pipe' })
+  const proc = Bun.spawn(['bun', 'packages/functions/scripts/mint-api-key.ts', ...(extra[0] === '--ci-mint' ? [] : ['--device', clientId]), ...extra], { cwd: ROOT, env, stdout: 'pipe', stderr: 'pipe' })
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
   if (code !== 0) throw new Error(`mint-api-key ${extra[0] ?? ''}: ${err.trim().split('\n').slice(-3).join(' ')}`)
   return out

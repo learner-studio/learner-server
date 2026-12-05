@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadConfig } from '../packages/server/src/config.js'
+import { loadConfig } from '../packages/functions/src/config.js'
 import { SAME_MACHINE_GROWTHBOOK, mergeEnv, render, writeRendered } from './install.js'
 
 const ROOT = join(import.meta.dir, '..')
@@ -65,9 +65,9 @@ describe('install render: secrets and files', () => {
   })
 
   test('mergeEnv replaces only the rendered keys and keeps every other line as it was', () => {
-    const before = 'LEARNER_AUTH_SECRET=keep\n# comment\nLEARNER_PUBLIC_API_URL=http://old\nOTHER=x'
+    const before = 'BETTER_AUTH_SECRET=keep\n# comment\nLEARNER_PUBLIC_API_URL=http://old\nOTHER=x'
     expect(mergeEnv(before, { LEARNER_PUBLIC_API_URL: 'https://new', LEARNER_PORT: '3010' }))
-      .toBe('LEARNER_AUTH_SECRET=keep\n# comment\nLEARNER_PUBLIC_API_URL=https://new\nOTHER=x\nLEARNER_PORT=3010\n')
+      .toBe('BETTER_AUTH_SECRET=keep\n# comment\nLEARNER_PUBLIC_API_URL=https://new\nOTHER=x\nLEARNER_PORT=3010\n')
     expect(mergeEnv('', { A_B: '1' })).toBe('A_B=1\n')
   })
 })

@@ -189,7 +189,7 @@ advertised API URL (`LEARNER_PUBLIC_API_URL`; loopback means same-machine).
   it. The server becomes its only writer through a server-owned role. Moving
   the tables into the `learner` DB can come later.
 - New functions follow the existing pattern
-  (`packages/server/src/functions/learning/*.function.ts`, `expose: true`,
+  (`packages/functions/src/functions/learning/*.function.ts`, `expose: true`,
   `scopes: ['app']`), are added to `packages/contract/src/rpc.ts`, and are
   followed by a run of `bun scripts/gen-registry.ts`.
 - Add an alert when no heartbeat has arrived for 24 h while capture is
@@ -227,7 +227,7 @@ advertised API URL (`LEARNER_PUBLIC_API_URL`; loopback means same-machine).
 
 **learner-server**
 - [x] `app` scope: device users `<clientId>@devices.learner.invalid`, minted by
-      `packages/server/scripts/mint-api-key.ts --device <clientId>`, with the
+      `packages/functions/scripts/mint-api-key.ts --device <clientId>`, with the
       key file at `/etc/learner/device-<clientId>.key.env`
 - [x] `recordHabitEvents`, `recordCallTranscripts`, `archiveConversationDocuments`
       and `recordAppHeartbeat`, plus the contract, the spool test and an

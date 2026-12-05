@@ -22,7 +22,7 @@ x-learner: &learner
     LEARNER_HOST: 0.0.0.0
     LEARNER_PORT: "3010"
     LEARNER_BASE_URL: http://127.0.0.1:3048
-    LEARNER_AUTH_SECRET: test-stack-only-this-is-not-a-real-secret-0000
+    BETTER_AUTH_SECRET: test-stack-only-this-is-not-a-real-secret-0000
     LEARNER_ADMIN_EMAILS: test@learner.invalid
     LEARNER_SCHEDULES_ENABLED: "false"
     LEARNER_TRANSCRIPT_UPLOAD_ROOT: /data/uploads

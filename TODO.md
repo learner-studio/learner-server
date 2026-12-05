@@ -19,7 +19,7 @@ Durable follow-ups for Learner. Check an item off in the same commit that finish
       a prepare-only probe (deleted 2026-11-14; source at a48f7f9) on 2026-10-22 prepared clarification-threshold as 4 parts of
       225-329 kB, workflow-orchestration (433k on the manual path) as 4 and workflow-durable-steps--checkpoint
       (717k) as 5, every part under 400,000 bytes.
-- [ ] Google OAuth client for human sign-in (`LEARNER_GOOGLE_CLIENT_ID` / `LEARNER_GOOGLE_CLIENT_SECRET`).
+- [ ] Google OAuth client for human sign-in (`GOOGLE_OAUTH`, JSON `{"clientId","clientSecret"}`).
 - [ ] Cutover (separate approval): systemd units, nginx host, delta data re-copy, repoint Claude/Codex hooks,
       carry the hook's `.off` markers to the new trace directory, stop the old learning worker.
 

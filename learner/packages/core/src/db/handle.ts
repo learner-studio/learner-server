@@ -13,7 +13,7 @@ import type { DB } from './db.types.js'
  *    SQL modules read rows exactly as Postgres names them (`first_seen_at`).
  * Do not "unify" them: every raw reader would silently get `undefined`.
  *
- * The handle is constructed by the process entry point (packages/server) and bound
+ * The runtime's handle is built in packages/functions/src/services.ts on the connection Pikku opened, and bound
  * once with `bindDatabase`; nothing in this repo reads DATABASE_URL by itself.
  */
 export interface QueryResult<R> { rows: R[]; rowCount: number }
@@ -24,7 +24,6 @@ export interface QueryFn {
 export interface RawClient { query: QueryFn }
 export interface DatabaseHandle {
   readonly url: string
-  readonly pool: Pool
   readonly kysely: Kysely<DB>
   readonly snake: Kysely<DB>
   readonly query: QueryFn
@@ -37,20 +36,27 @@ const toResult = <R>(res: { rows: readonly R[]; numAffectedRows?: bigint }): Que
   rowCount: res.numAffectedRows != null ? Number(res.numAffectedRows) : res.rows.length,
 })
 
+/** A handle on its own pool (scripts, tests, a second database); the runtime's comes from `databaseOf`. */
 export function createDatabase(url: string, options: { max?: number; applicationName?: string } = {}): DatabaseHandle {
   const pool = new Pool({ connectionString: url, max: options.max ?? 20, application_name: options.applicationName ?? 'learner' })
   // An idle client that errors must not crash the process (pg emits on the pool).
   pool.on('error', (error) => console.error(JSON.stringify({ event: 'pg-pool-error', message: error.message })))
-  const kysely = new Kysely<DB>({ dialect: new PostgresDialect({ pool }), plugins: [new CamelCasePlugin()] })
-  const snake = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) })
+  return databaseOf(url, new Kysely<DB>({ dialect: new PostgresDialect({ pool }), plugins: [new CamelCasePlugin()] }))
+}
+
+/** Both views over the connection of `base` (whatever plugins it carries), e.g. the one the Pikku runtime opened. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function databaseOf(url: string, base: Kysely<any>): DatabaseHandle {
+  const snake = base.withoutPlugins() as Kysely<DB>
+  const kysely = snake.withPlugin(new CamelCasePlugin())
   const query: QueryFn = async (text, params = []) =>
     toResult(await snake.executeQuery(CompiledQuery.raw(text, params as unknown[])))
   return {
-    url, pool, kysely, snake, query,
+    url, kysely, snake, query,
     withClient: (fn) => snake.connection().execute((conn) => fn({
       query: async (text, params = []) => toResult(await conn.executeQuery(CompiledQuery.raw(text, params as unknown[]))),
     })),
-    async close() { await kysely.destroy().catch(() => undefined) },
+    async close() { await base.destroy().catch(() => undefined) },
   }
 }
 

@@ -2,7 +2,7 @@
 
 Status and live numbers: [mastery-notifications-status.md](mastery-notifications-status.md), section "Mastery change statistics".
 Code: `packages/core/src/lib/learning/mastery-change-statistics.ts` (pure, unit-tested), `grader-noise.ts`,
-`mastery-change.ts` (reads), `packages/server/src/functions/learning/mastery-statistics.function.ts` (RPCs),
+`mastery-change.ts` (reads), `packages/functions/src/functions/learning/mastery-statistics.function.ts` (RPCs),
 `mastery-known-truth.ts` (the known-truth simulator and its calibration), migrations
 `0022_mastery_statistics.sql`, `0031_prior_blind_measurement.sql`.
 

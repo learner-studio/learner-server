@@ -3,7 +3,7 @@
 //
 //   bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env scripts/gate.ts [runtime ...]
 //
-// With no arguments it runs `pikku` (packages/runtime-pikku) on LEARNER_PORT
+// With no arguments it runs `pikku` (packages/functions) on LEARNER_PORT
 // (3010). Per runtime:
 //   api      health, keyed RPC, 401 without a key, 404 for an unknown RPC, the Read AI webhook, a REST route, the SPA
 //   queue    a provider hook POST is queued by the API and drained by the worker into learning_hook_events

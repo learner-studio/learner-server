@@ -11,7 +11,7 @@ import { executeIncrementCall } from './learning-incremental-grading-store.js'
 // The experiment executors share the reactive grading's fence (driveAssessmentRun, restart-safety.md). The state a
 // worker killed mid-call leaves behind is a reservation with no receipt and no live lease owner: on a repeat-free
 // backend the next delivery finishes it (one call, one receipt, a takeover row); on a metered one it pays nothing
-// and stays 'uncertain'. The kill itself is exercised for the same mechanism in runtime-pikku/tests/restart-recovery.
+// and stays 'uncertain'. The kill itself is exercised for the same mechanism in functions/test/restart-recovery.
 // Its own migrated database (the lease tables are newer than a shared test database may be); this file's process only.
 const url = await ownTestDatabaseUrl('incgrade')
 if (url) bindDatabase(createDatabase(url, { max: 2, applicationName: 'learner-test-incgrade' }))

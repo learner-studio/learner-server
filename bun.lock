@@ -57,23 +57,14 @@
         "@electric-sql/pglite-age": "0.0.13",
       },
     },
-    "learner/packages/llm": {
-      "name": "@learner/llm",
-      "version": "0.1.0",
-      "dependencies": {
-        "@learner/core": "workspace:*",
-        "ai": "7.0.188",
-        "ai-sdk-provider-claude-code": "4.4.1",
-        "zod": "4.6.7",
-      },
-    },
-    "learner/packages/runtime-pikku": {
-      "name": "@learner/runtime-pikku",
+    "learner/packages/functions": {
+      "name": "@learner/functions",
       "version": "0.1.0",
       "dependencies": {
         "@better-auth/api-key": "1.7.29",
+        "@learner/contract": "workspace:*",
         "@learner/core": "workspace:*",
-        "@learner/server": "workspace:*",
+        "@learner/llm": "workspace:*",
         "@pikku/better-auth": "0.12.67",
         "@pikku/bun-server": "0.12.18",
         "@pikku/core": "0.12.166",
@@ -92,17 +83,13 @@
         "@pikku/inspector": "0.12.126",
       },
     },
-    "learner/packages/server": {
-      "name": "@learner/server",
+    "learner/packages/llm": {
+      "name": "@learner/llm",
       "version": "0.1.0",
       "dependencies": {
-        "@better-auth/api-key": "1.7.29",
-        "@learner/contract": "workspace:*",
         "@learner/core": "workspace:*",
-        "@learner/llm": "workspace:*",
-        "better-auth": "1.7.29",
-        "kysely": "0.29.9",
-        "pg": "8.23.1",
+        "ai": "7.0.188",
+        "ai-sdk-provider-claude-code": "4.4.1",
         "zod": "4.6.7",
       },
     },
@@ -387,13 +374,11 @@
 
     "@learner/core": ["@learner/core@workspace:learner/packages/core"],
 
+    "@learner/functions": ["@learner/functions@workspace:learner/packages/functions"],
+
     "@learner/hook": ["@learner/hook@workspace:learner/clients/hook"],
 
     "@learner/llm": ["@learner/llm@workspace:learner/packages/llm"],
-
-    "@learner/runtime-pikku": ["@learner/runtime-pikku@workspace:learner/packages/runtime-pikku"],
-
-    "@learner/server": ["@learner/server@workspace:learner/packages/server"],
 
     "@learner/uploader": ["@learner/uploader@workspace:learner/clients/uploader"],
 
