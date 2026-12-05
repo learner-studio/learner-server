@@ -6,7 +6,7 @@
 #   open http://127.0.0.1:3048
 #   docker compose -f docker/compose.yml down -v                                    stop, delete all data
 #
-# "Two machines": each project has its own network and its own database. The one route between them is
+# "Two machines": each project has its own network and its own database (learner: Postgres; studio: PGlite on a volume). The one route between them is
 # studio -> learner-api over `link`, the stand-in for the internet. Studio cannot reach learner's database;
 # learner cannot reach studio's. The browser reaches only Caddy, which reaches only studio.
 #
@@ -76,24 +76,17 @@ services:
     restart: "no"
 
   # ---- studio's machine ----
-  studio-db:
-    <<: *db
-    environment: { POSTGRES_USER: studio, POSTGRES_PASSWORD: studio, POSTGRES_DB: studio }
-    volumes: [studio-pgdata:/var/lib/postgresql/data]
-    networks: [studio]
-
   studio:
     image: ${LEARNER_REGISTRY:-127.0.0.1:3300/learner}/studio-web:${LEARNER_TAG:-latest}
     pull_policy: always
     environment:
       LEARNER_URL: http://learner-api:3010
-      # Studio's own database. Unused until studio is a Pikku project with its own sign-in (ALL-35).
-      STUDIO_DATABASE_URL: postgres://studio:studio@studio-db:5432/studio
+    # Studio's own database is PGlite (embedded Postgres), kept on disk in this volume: pikku serve runs it
+    # when there is no DATABASE_URL. Unused until studio is a Pikku project with its own sign-in (ALL-35).
+    volumes: [studio-data:/data]
     networks: [studio, link]
     restart: unless-stopped
-    depends_on:
-      studio-db: { condition: service_healthy }
-      learner-api: { condition: service_healthy }
+    depends_on: { learner-api: { condition: service_healthy } }
 
   caddy:
     image: caddy:2.10-alpine
@@ -115,5 +108,5 @@ networks:
 volumes:
   learner-pgdata:
   learner-uploads:
-  studio-pgdata:
+  studio-data:
   keys:
