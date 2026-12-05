@@ -5,9 +5,7 @@ import { pikkuMiddleware } from '#pikku/middleware'
 import { getCurrentCliScope } from '@learner/llm/lib/cli/cli-observer-registry.js'
 import { withCliTelemetry } from '@learner/llm/lib/cli/cli-telemetry.js'
 import { sessionForUser } from '../auth.js'
-import { buildRegistry } from '../functions/registry.js'
-import { accessOf, checkAccess, type Access } from '../runtime/invoke.js'
-import { RpcNotFoundError, UnauthorizedError } from '@learner/core/runtime/errors.js'
+import { ForbiddenError, RpcNotFoundError, UnauthorizedError } from '@learner/core/runtime/errors.js'
 import type { Session } from '@learner/core/runtime/index.js'
 import type { SingletonServices } from '../application-types.js'
 
@@ -16,16 +14,12 @@ import type { SingletonServices } from '../application-types.js'
  *
  *   learnerSession  global   the session of the OWNING USER (`sessionForUser`), never the key's or Better Auth's own
  *   learnerCallScope global  the model-call telemetry scope and the crash-test fault pause, around every function
- *   externalAccess  HTTP '*' the external access rules (`checkAccess`) for the function a route or /rpc reaches
+ *   externalAccess  HTTP '*' what Pikku does not judge itself for the function a route or /rpc reaches: an
+ *                            unexposed, unknown or workflow name is not found, and a confined credential is refused
  *
  * Steps, queue jobs and schedules get their session from `sessionStore` (services.ts), also `sessionForUser`.
- * Internal calls carry the caller's session; a session function refuses none (pikkuFunc), and Pikku checks a
- * function's `scopes` on every call.
- *
- * Coexistence: a function still written with runtime/define.js (in `shared`) runs through adapt.ts runShared,
- * which applies its own telemetry scope and fault pause, so learnerCallScope skips it.
+ * Pikku checks a function's session (pikkuFunc) and `scopes` on every call, internal ones included.
  */
-const shared = buildRegistry()
 
 /**
  * The runtime's own entry points, outside the Learner function rules: the health route, and Pikku's scaffold routes
@@ -38,16 +32,18 @@ const pikkuRoutes = () => new Set(Object.values(pikkuState(null, 'http', 'meta')
 const isOpen = (name: string) => OPEN.has(name) || pikkuRoutes().has(name)
 
 /**
- * The access a function declares. A Pikku-native function: its kind and `expose` and `scopes` from Pikku's
- * function meta. It admits no confined credential: Pikku's runtime meta has no field that could carry `confined`
- * (tags are stripped), so a function that declares `confined` stays a shared definition.
+ * Scopes that confine their holder (docs/specs/server-desktop-pairing.md, "Confined credentials"): a session holding
+ * one reaches only functions that require a scope, and Pikku admits it only where it holds that scope
+ * (wirings/middleware.wiring.ts). Every function without `scopes`, including any added later, refuses it.
  */
-export function accessFor(name: string): Access | undefined {
-  const def = shared.get(name)
-  if (def) return accessOf(def)
+export const CONFINED_SCOPES: readonly string[] = ['ci-mint', 'device:test']
+
+/** The external access rules Pikku leaves to the app, from Pikku's own function meta. */
+export function checkAccess(name: string, via: 'rpc' | 'route', session: Pick<Session, 'scopes'> | undefined): void {
   const meta = pikkuState(null, 'function', 'meta')[name]
-  if (!meta) return undefined
-  return { kind: meta.funcWrapper === 'pikkuWorkflowFunc' ? 'workflow' : meta.sessionless ? 'sessionless' : 'session', expose: Boolean(meta.expose), scopes: meta.scopes ?? [] }
+  if (!meta || meta.funcWrapper === 'pikkuWorkflowFunc' || (via === 'rpc' && !meta.expose)) throw new RpcNotFoundError(name)
+  const held = CONFINED_SCOPES.find((s) => session?.scopes.includes(s))
+  if (held && !meta.scopes?.length) throw new ForbiddenError(`A ${held} credential cannot call ${name}`)
 }
 
 const liveSession = async ({ getSession, session }: Pick<PikkuWire, 'getSession' | 'session'>) =>
@@ -57,18 +53,14 @@ const liveSession = async ({ getSession, session }: Pick<PikkuWire, 'getSession'
  * HTTP middleware on every route ('*'), so it runs once per request, on the function the route wires, and never
  * on the calls that function makes. /rpc/:rpcName is judged by the function it names (the 'rpc' rules, so an
  * unexposed, unknown or versioned name is not found); every other route by its own function (the 'route'
- * rules). Runs after the session middleware and before input validation, as the shared rules always did.
+ * rules). Runs after the session middleware and before input validation.
  */
 export const externalAccess = pikkuMiddleware({
   priority: 'lowest',
   func: async (_services, { functionId, http, getSession, session }, next) => {
     const name = functionId!
     const [target, via] = name === 'rpcCaller' ? [String(http?.request?.params().rpcName), 'rpc' as const] : [name, 'route' as const]
-    if (via === 'rpc' || !isOpen(name)) {
-      const access = accessFor(target)
-      if (!access) throw new RpcNotFoundError(target)
-      checkAccess(target, access, await liveSession({ getSession, session }), via)
-    }
+    if (via === 'rpc' || !isOpen(name)) checkAccess(target, via, await liveSession({ getSession, session }))
     return next()
   },
 })
@@ -109,7 +101,7 @@ export async function withCallScope<T>(name: string, wire: CallWire, userId: str
 
 export const learnerCallScope = pikkuMiddleware(async ({ logger }, { functionId, getSession, session, pikkuUserId, queue, workflow, workflowStep, traceId }, next) => {
   const name = functionId!
-  if (shared.has(name) || isOpen(name) || name === 'rpcCaller') return next()
+  if (isOpen(name) || name === 'rpcCaller') return next()
   // Middleware runs before Pikku resolves the owner (function-runner resolveSession), so read it as Pikku does.
   const userId = (await liveSession({ getSession, session }))?.userId ?? pikkuUserId ?? queue?.pikkuUserId ?? workflow?.pikkuUserId
   return withCallScope(name, { workflowStep, traceId }, userId, logger, next)

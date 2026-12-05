@@ -14,8 +14,7 @@ history, and the web app). Root holds only the workspace files, the git hooks an
 | `learner/packages/contract` | Wire contract for the clients: RPC schemas, typed fetch client, shared pure hook modules. Imports only `zod`. |
 | `learner/packages/core` | Learning domain code: services, lib, seeds, generated DB types. |
 | `learner/packages/llm` | LLM providers, CLI harness, Langfuse transport. |
-| `learner/packages/functions` | Shared definitions: functions, workflows, the route/queue/schedule tables, migrations. No host code. |
-| `learner/packages/functions` | The runtime, on the Pikku framework (the only one). Wirings are GENERATED from the shared tables by `learner/packages/functions/scripts/gen-wiring.ts`; never hand-register a function there. |
+| `learner/packages/functions` | The backend on Pikku (the only runtime), in the Pikku starter layout: `pikkuFunc` / `pikkuSessionlessFunc` / `pikkuWorkflowFunc` in `src/functions`, wired by hand in `src/wirings/*.wiring.ts` (HTTP routes, queues, schedules, scopes and middleware); `/rpc/:name` is Pikku's own scaffold. |
 | `studio/apps/web` | Vite + React + Tailwind Learner UI. |
 | `studio/` (rest) | learner-desktop's Swift menu-bar app, as it was in its own repo. |
 | `learner/clients/hook` | Claude/Codex native hook (`src/index.ts`). |
@@ -32,7 +31,6 @@ the server.
 bun run typecheck                      # tsc --noEmit over the whole workspace
 bun run test                           # bun test with /etc/learner/db.env (integration tests hit learner_test)
 bun --env-file=/etc/learner/db.env learner/scripts/migrate.ts [--test|--sim]   # `pikku db migrate` on learner/db/postgres (ledger sql_migrations)
-bun learner/scripts/gen-registry.ts            # after adding/removing a *.function.ts or *.workflow.ts
 bun run build:web
 bun run contract:json                  # regenerate learner/packages/contract/contract.json
 
@@ -48,7 +46,7 @@ bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/p
 bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/scripts/pairing-server.ts --topology same-machine|remote [--port 3019] [--pairing-dir DIR] [--check]   # a real server on the TEST DB + throwaway pairing file
 
 # framework runtime codegen (also run by `prepare`; fails on any CLI diagnostic)
-cd learner/packages/functions && bun run generate     # gen-wiring.ts + `bun ../../../node_modules/@pikku/cli/dist/bin/pikku.js all` (never bunx)
+cd learner/packages/functions && bun run generate     # `bun ../../../node_modules/@pikku/cli/dist/bin/pikku.js all` (never bunx)
 # pikku.config.json is at learner/ (the inspector must see learner/packages/functions/src); any other writing pikku
 # command takes `-o learner/packages/functions/.pikku`, or it writes a stray learner/.pikku
 bun ../../../node_modules/.bin/pikku graph <functionId> --inspector go -o /var/tmp/<scratch>   # from learner/packages/functions
@@ -82,8 +80,7 @@ hot-update in the open browser. `learner-api` and `learner-worker` run
 `runtime.ts dev` / `worker-dev`: a source change under `packages/` stops the
 server (graceful), re-runs `prepare` (codegen), and starts it again (a new
 migration is applied at the next restart, i.e. `bun run deploy`); a server that dies or fails to load exits the unit non-zero so systemd
-restarts it. A new `*.function.ts` / `*.workflow.ts` still needs
-`bun learner/scripts/gen-registry.ts`. The watcher reloads code, not the environment:
+restarts it. The watcher reloads code, not the environment:
 a new key in `/etc/learner/*.env` needs a restart.
 
 **Moving `/root/learner` to a new `main`: `bun run deploy`, never a bare
@@ -232,15 +229,14 @@ $P info functions --inspector go                    # every registered function
 - **Callers and callees of a function:** `graph <functionId>`.
 - **A function's wirings:** the callers of `graph <functionId>` (queue, scheduler, http, workflowStep), or
   `meta wires queue|http|scheduler`.
-- **Orchestration outside a workflow:** the graph cannot show it. Our functions are re-exported through generated
-  files and start workflows through `startWorkflowOnce` or the workflow service, so `graph --json` reports
-  `startsWorkflows: []` even for a function that starts one; scripts are not in the graph at all. Find it with:
-  `rg -n "startWorkflow|startWorkflowOnce|resumeWorkflow|setInterval|for \(;;\)|while \(true\)|Bun\.sleep" learner/packages learner/scripts -g '!*.test.ts' -g '!**/generated/**' -g '!**/.pikku/**'`.
+- **Orchestration outside a workflow:** the graph cannot show it. `graph --json` reports `startsWorkflows: []`
+  even for a function that starts one; scripts are not in the graph at all. Find it with:
+  `rg -n "startWorkflow|resumeWorkflow|setInterval|for \(;;\)|while \(true\)|Bun\.sleep" learner/packages learner/scripts -g '!*.test.ts' -g '!**/generated/**' -g '!**/.pikku/**'`.
   A hit outside a `*.workflow.ts` step body, a queue job that only starts a workflow, or the worker boot is
   orchestration outside Pikku: report it.
 
 **Every review reports the graph nodes its diff touches.** List the changed functions and workflows:
-`git diff --name-only <base>... | xargs rg -o --no-filename "export const (\w+) = define(Sessionless|Void)?(Function|Workflow)" -r '$1'`,
+`git diff --name-only <base>... | xargs rg -o --no-filename "export const (\w+) = pikku(Sessionless|Void|Workflow)?Func" -r '$1'`,
 run `graph` on each (and `meta workflows get` on each workflow), and put in the review: every touched node, its
 callers and callees, and any new or removed wire, step or child workflow. A review without that list is not CLEAN.
 

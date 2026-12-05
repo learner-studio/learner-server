@@ -1,9 +1,8 @@
 import { NotFoundError } from '@learner/core/runtime/errors.js'
-import { defineFunction } from '../../runtime/define.js'
 import { pikkuFunc } from '#pikku/function'
 import { z } from 'zod'
 
-import { getRunUserId } from '@learner/core/lib/workflow/workflow-runs.js'
+import { WorkflowRunStatus, getRunUserId } from '@learner/core/lib/workflow/workflow-runs.js'
 import { RunLearningHindsightRealtimeConsolidationStepOutput } from '../workflows/learning/hindsight-realtime-consolidation-steps.function.js'
 
 const WORKFLOW = 'learningHindsightRealtimeConsolidationWorkflow'
@@ -14,7 +13,7 @@ export const StartLearningHindsightRealtimeConsolidationInput = z.object({
 export const StartLearningHindsightRealtimeConsolidationOutput = z.object({ runId: z.string().uuid() })
 export const GetLearningHindsightRealtimeConsolidationInput = z.object({ runId: z.string().uuid() })
 export const GetLearningHindsightRealtimeConsolidationOutput = z.object({
-  status: z.enum(['running','suspended','completed','failed','cancelled']), result: RunLearningHindsightRealtimeConsolidationStepOutput.nullable(),
+  status: WorkflowRunStatus, result: RunLearningHindsightRealtimeConsolidationStepOutput.nullable(),
 })
 export const GetLearningHindsightRealtimeConsolidationStatusInput = z.object({})
 export const GetLearningHindsightRealtimeConsolidationStatusOutput = z.object({ enabled: z.boolean(), bankConfigured: z.boolean(), countsKnown: z.boolean(), triggerRows: z.number().int().nonnegative().nullable(), activeRows: z.number().int().nonnegative().nullable() })
@@ -26,8 +25,7 @@ export const startLearningHindsightRealtimeConsolidation = pikkuFunc({
     rpc.startWorkflow('learningHindsightRealtimeConsolidationWorkflow', input, { wire: { type: 'http', pikkuUserId: session.userId } }),
 })
 
-// Stays shared: run.status is a WorkflowStatus, wider than the output enum (compensation states); an owner finding, not a conversion change.
-export const getLearningHindsightRealtimeConsolidation = defineFunction({
+export const getLearningHindsightRealtimeConsolidation = pikkuFunc({
   title: 'Read a Hindsight consolidation checkpoint', expose: true, readonly: true, audit: true, scopes: ['admin'],
   input: GetLearningHindsightRealtimeConsolidationInput, output: GetLearningHindsightRealtimeConsolidationOutput,
   func: async ({ workflowRunService }, { runId }, { session }) => {

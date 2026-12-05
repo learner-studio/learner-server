@@ -69,7 +69,7 @@ async function holdOwnerLock() {
 }
 
 /**
- * Who is asking, from the Pikku call scope (functions/src/runtime/adapt.ts): the workflow run and the step's function,
+ * Who is asking, from the Pikku call scope (functions/src/middleware/learner.middleware.ts, learnerCallScope): the workflow run and the step's function,
  * written on lease and reclaim rows, and the invocation's logger. Empty outside a Pikku function (unit tests).
  */
 const caller = () => {

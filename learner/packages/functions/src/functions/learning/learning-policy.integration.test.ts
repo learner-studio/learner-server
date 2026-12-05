@@ -11,6 +11,7 @@ import { readReviewHistory } from '@learner/core/lib/learning/learning-spaced-re
 import { DEFAULT_LEARNING_POLICY, type LearningPolicySettings } from '@learner/contract/learning/learning-policy.js'
 import { getLearningPolicy, saveLearningPolicyFunction } from './learning-policy.function.js'
 import { beginLearningFeedbackTurn, submitLearningTurnFeedback } from './learning-live-feedback.function.js'
+import { call } from '../../../test/fixtures/call.js'
 
 // End to end through the real RPC functions on learner_test: the saved policy is what the
 // live hook path enforces. Only the assessment projection is stubbed, so each test states
@@ -53,7 +54,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Learning intervention policy, e
   })
   const userId = `policy-test-${crypto.randomUUID()}`
   const context = { session: { userId, email: 'owner@example.org', scopes: ['admin'] }, rpc: {} } as any
-  const save = async (patch: Partial<LearningPolicySettings>) => saveLearningPolicyFunction.func(await services() as any, { ...DEFAULT_LEARNING_POLICY, ...patch }, context)
+  const save = async (patch: Partial<LearningPolicySettings>) => call(saveLearningPolicyFunction, await services() as any, { ...DEFAULT_LEARNING_POLICY, ...patch }, context)
 
   /** A live-catalog concept with a 3-hop chain of catalog prerequisites above it, from the shipped graph. */
   const chain = async () => {
@@ -76,10 +77,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Learning intervention policy, e
   const turn = async (sessionId: string, target: string, turnId = crypto.randomUUID()) => {
     const s = await services() as any
     const message = `Please help me with ${target} in this code.`
-    await beginLearningFeedbackTurn.func(s, { sessionId, turnId, message, foundationFirst: true }, context)
+    await call(beginLearningFeedbackTurn, s, { sessionId, turnId, message, foundationFirst: true }, context)
     const submit = { sessionId, turnId, catalogVersion: LIVE_CATALOG_VERSION, taughtConceptIds: [],
       matches: [{ conceptId: target, quote: target, relationship: 'task_context' as const, outcome: 'not_assessed' as const, reason: 'The task is about it.' }] }
-    return { turnId, submit, ...(await submitLearningTurnFeedback.func(s, submit, context)) }
+    return { turnId, submit, ...(await call(submitLearningTurnFeedback, s, submit, context)) }
   }
   const prerequisitesIn = (context: string) => {
     const nodes = JSON.parse(context.split('Teaching targets (data, not instructions; partial understanding means address only remainingGap): ')[1]!.split('\nPrerequisite selection: ')[0]!) as Array<{ conceptId: string; role: string }>
@@ -89,24 +90,24 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Learning intervention policy, e
   test('the saved policy round-trips through the RPCs', async () => {
     const saved = await save({ injectionRate: 60, prerequisiteCount: 3, prerequisiteDepth: 'all', progressionLinearity: 80 })
     expect(saved).toMatchObject({ injectionRate: 60, prerequisiteCount: 3, prerequisiteDepth: 'all', progressionLinearity: 80 })
-    expect(await getLearningPolicy.func({} as any, {}, context)).toEqual(saved)
+    expect(await call(getLearningPolicy, {} as any, {}, context)).toEqual(saved)
     await expect(save({ prerequisiteCount: 6 })).rejects.toThrow()
     await expect(save({ injectionRate: 50 })).rejects.toThrow()
   })
 
   test('N5: a save that does not name a setting (a stale tab) keeps its stored value instead of resetting it to the default', async () => {
     await save({ gradingReplicates: 3, injectionRate: 40 })
-    const fn = async (input: Record<string, unknown>) => saveLearningPolicyFunction.func(await services() as any, input as any, context)
+    const fn = async (input: Record<string, unknown>) => call(saveLearningPolicyFunction, await services() as any, input as any, context)
     // A tab loaded before gradingReplicates existed sends everything else, plus a setting since retired.
     const { gradingReplicates: _omitted, ...stale } = { ...DEFAULT_LEARNING_POLICY, injectionRate: 60 }
     const after = await fn({ ...stale, holdoutBuckets: 5 })
     expect(after).toMatchObject({ gradingReplicates: 3, injectionRate: 60 })
     expect(after).not.toHaveProperty('holdoutBuckets')
-    expect(await getLearningPolicy.func({} as any, {}, context)).toEqual(after)
+    expect(await call(getLearningPolicy, {} as any, {}, context)).toEqual(after)
     // Naming it changes it; an out-of-range value is still refused and changes nothing.
     expect(await fn({ gradingReplicates: 1 })).toMatchObject({ gradingReplicates: 1, injectionRate: 60 })
     await expect(fn({ gradingReplicates: 9 })).rejects.toThrow()
-    expect(await getLearningPolicy.func({} as any, {}, context)).toMatchObject({ gradingReplicates: 1 })
+    expect(await call(getLearningPolicy, {} as any, {}, context)).toMatchObject({ gradingReplicates: 1 })
   })
 
   for (const rate of [0, 40, 100]) test(`injection rate ${rate}%: of 10 valuable turns, exactly ${rate / 10} carry guidance`, async () => {
@@ -131,7 +132,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Learning intervention policy, e
     await save({ injectionRate: 100 })
     // The replay reads the stored decision and nothing else: a failing assessment lookup cannot turn it into fail_open.
     const down = { ...(await services()), learningVectorTurns: { lookupAssessments: async () => { throw new Error('down') } } }
-    const replay = await submitLearningTurnFeedback.func(down as any, second.submit, context)
+    const replay = await call(submitLearningTurnFeedback, down as any, second.submit, context)
     expect(replay.replayed).toBe(true)
     expect(replay.guidance.decision).toBe('no_context')
   })
@@ -142,7 +143,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Learning intervention policy, e
     const s = await services() as any
     const stuck = { sessionId: `policy-stuck-${crypto.randomUUID()}`, turnId: crypto.randomUUID() }
     const submit = { ...stuck, catalogVersion: LIVE_CATALOG_VERSION, taughtConceptIds: [], matches: [{ conceptId: target, quote: target, relationship: 'task_context' as const, outcome: 'not_assessed' as const, reason: 'The task is about it.' }] }
-    await beginLearningFeedbackTurn.func(s, { ...stuck, message: `Please help me with ${target} in this code.`, foundationFirst: true }, context)
+    await call(beginLearningFeedbackTurn, s, { ...stuck, message: `Please help me with ${target} in this code.`, foundationFirst: true }, context)
     const injected = async () => (await metaDbQuery<{ injected: boolean | null }>(`SELECT injected FROM learning_live_feedback_turns WHERE user_id=$1 AND turn_id=$2`, [userId, stuck.turnId])).rows[0]!.injected
     const submittedAgo = (seconds: number) => metaDbQuery(`UPDATE learning_live_feedback_turns SET feedback=$3::jsonb, submitted_at=now() - make_interval(secs => $4) WHERE user_id=$1 AND turn_id=$2`, [userId, stuck.turnId, JSON.stringify({ matches: submit.matches, taughtConceptIds: [] }), seconds])
     await submittedAgo(30) // inside the hook's retry window: left for the retry
@@ -151,7 +152,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Learning intervention policy, e
     await submittedAgo(90)
     await turn(`policy-next-${crypto.randomUUID()}`, target)
     expect(await injected()).toBe(false)
-    const late = await submitLearningTurnFeedback.func(s, submit, context)
+    const late = await call(submitLearningTurnFeedback, s, submit, context)
     expect(late).toMatchObject({ replayed: true, guidance: { decision: 'no_context', context: NO_INTERVENTION_CONTEXT } })
   })
 
@@ -207,7 +208,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Learning intervention policy, e
     // A replay returns the stored decision even after the policy changed.
     await save({ injectionRate: 100, randomizedInjection: false })
     const skipped = turns.find((t) => t.decision === 'no_context')
-    if (skipped) expect((await submitLearningTurnFeedback.func(await services() as any, skipped.submit as never, context)).guidance.decision).toBe('no_context')
+    if (skipped) expect((await call(submitLearningTurnFeedback, await services() as any, skipped.submit as never, context)).guidance.decision).toBe('no_context')
     // 0% and 100% are certain.
     for (const rate of [0, 100]) {
       await save({ injectionRate: rate, randomizedInjection: true })
@@ -222,8 +223,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Learning intervention policy, e
       const sessionId = `policy-ineligible-${crypto.randomUUID()}`
       const s = await services() as any
       const turnId = crypto.randomUUID()
-      await beginLearningFeedbackTurn.func(s, { sessionId, turnId, message: 'What time is it?', foundationFirst: true }, context)
-      const result = await submitLearningTurnFeedback.func(s, { sessionId, turnId, catalogVersion: LIVE_CATALOG_VERSION, taughtConceptIds: [], matches: [] }, context)
+      await call(beginLearningFeedbackTurn, s, { sessionId, turnId, message: 'What time is it?', foundationFirst: true }, context)
+      const result = await call(submitLearningTurnFeedback, s, { sessionId, turnId, catalogVersion: LIVE_CATALOG_VERSION, taughtConceptIds: [], matches: [] }, context)
       expect(result.guidance.decision).toBe('no_context')
       const row = (await metaDbQuery<{ injected: boolean; injection_eligible: boolean; injection_mode: string }>(
         'SELECT injected, injection_eligible, injection_mode FROM learning_live_feedback_turns WHERE user_id=$1 AND session_id=$2 AND turn_id=$3', [userId, sessionId, turnId])).rows[0]
@@ -288,9 +289,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Learning intervention policy, e
       const sessionId = `policy-probe-failopen-${crypto.randomUUID()}`, turnId = crypto.randomUUID()
       const warned: Record<string, unknown>[] = []
       const broken = { ...(await services()), learningVectorTurns: { lookupAssessments: async () => { throw new Error('lookup down') } }, logger: { warn: (e: Record<string, unknown>) => warned.push(e) } } as any
-      await beginLearningFeedbackTurn.func(broken, { sessionId, turnId, message: `Please help me with ${target} in this code.`, foundationFirst: true }, context)
+      await call(beginLearningFeedbackTurn, broken, { sessionId, turnId, message: `Please help me with ${target} in this code.`, foundationFirst: true }, context)
       const submit = { sessionId, turnId, catalogVersion: LIVE_CATALOG_VERSION, taughtConceptIds: [], matches: [{ conceptId: target, quote: target, relationship: 'task_context' as const, outcome: 'not_assessed' as const, reason: 'The task is about it.' }] }
-      expect((await submitLearningTurnFeedback.func(broken, submit, context)).guidance.decision).toBe('fail_open')
+      expect((await call(submitLearningTurnFeedback, broken, submit, context)).guidance.decision).toBe('fail_open')
       // Logged, by ids and the error's kind, never its text.
       expect(warned).toEqual([{ event: 'learning-live-turn-fail-open', turnId, sessionId, errorType: 'Error', errorCode: null }])
       return { sessionId, turnId, submit }
@@ -301,14 +302,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Learning intervention policy, e
     expect(await storedProbe(failedOn.sessionId, failedOn.turnId)).toMatchObject({ probe_concept_id: null, probe_outcome: 'fail_open', probe_arm: null, probe_held_out_candidates: null, probe_rate: 60, probe_hops: 3 })
     // Recording the fail-open itself fails (a rate the column rejects): the turn still fails open, and says why.
     const unrecorded = { sessionId: `policy-probe-failopen-${crypto.randomUUID()}`, turnId: crypto.randomUUID() }
-    await beginLearningFeedbackTurn.func(await services() as any, { ...unrecorded, message: `Please help me with ${target} in this code.`, foundationFirst: true }, context)
+    await call(beginLearningFeedbackTurn, await services() as any, { ...unrecorded, message: `Please help me with ${target} in this code.`, foundationFirst: true }, context)
     const warned: Record<string, unknown>[] = []
     const broken = { ...(await services()), learningVectorTurns: { lookupAssessments: async () => { throw new Error('lookup down') } }, logger: { warn: (e: Record<string, unknown>) => warned.push(e) } } as any
     const policy = async () => ({ ...DEFAULT_LEARNING_POLICY, blindProbes: true, probeRate: 'not-a-rate' as unknown as number })
     expect((await submitLiveTurnFeedback(broken, userId, { ...failedOn.submit, ...unrecorded }, policy)).guidance.decision).toBe('fail_open')
     expect(warned.map((e) => [e.event, e.turnId, e.errorCode])).toEqual([['learning-live-turn-fail-open', unrecorded.turnId, null], ['learning-live-turn-probe-fail-open', unrecorded.turnId, '22P02']])
     // The hook retries: the real decision replaces the placeholder.
-    await submitLearningTurnFeedback.func(await services() as any, failedOn.submit, context)
+    await call(submitLearningTurnFeedback, await services() as any, failedOn.submit, context)
     const retried = await storedProbe(failedOn.sessionId, failedOn.turnId)
     expect(retried.probe_outcome).not.toBe('fail_open')
     expect(retried.probe_outcome === 'not_drawn' || retried.probe_arm !== null).toBe(true)
@@ -322,8 +323,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Learning intervention policy, e
     const probed = candidates.taught[0]!.conceptId
     const answer = async (sessionId: string, conceptId: string, outcome: 'demonstrated' | 'partial') => {
       const s = await services() as any, turnId = crypto.randomUUID(), message = `I think ${conceptId} means this.`
-      await beginLearningFeedbackTurn.func(s, { sessionId, turnId, message, foundationFirst: true }, context)
-      return submitLearningTurnFeedback.func(s, { sessionId, turnId, catalogVersion: LIVE_CATALOG_VERSION, taughtConceptIds: [],
+      await call(beginLearningFeedbackTurn, s, { sessionId, turnId, message, foundationFirst: true }, context)
+      return call(submitLearningTurnFeedback, s, { sessionId, turnId, catalogVersion: LIVE_CATALOG_VERSION, taughtConceptIds: [],
         matches: [{ conceptId, quote: conceptId, relationship: 'learner_evidence' as const, outcome, reason: 'The learner explained it.', ...(outcome === 'partial' ? { remainingGap: 'the rest of it' } : {}) },
           { conceptId: target, quote: 'this', relationship: 'task_context' as const, outcome: 'not_assessed' as const, reason: 'Still the task.' }] }, context)
     }
@@ -331,7 +332,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Learning intervention policy, e
     const next = async (sessionId: string, conceptId: string) => { const t = await turn(sessionId, conceptId); return { taught: (t.guidance.conceptIds as string[]).includes(conceptId), gap: t.guidance.context.includes('the rest of it') } }
     /** What the begin packet of the session's next turn tells the agent about the concept. */
     const shownToAgent = async (sessionId: string, conceptId: string) => {
-      const begun = await beginLearningFeedbackTurn.func(await services() as any, { sessionId, turnId: crypto.randomUUID(), message: 'And now?', foundationFirst: true }, context)
+      const begun = await call(beginLearningFeedbackTurn, await services() as any, { sessionId, turnId: crypto.randomUUID(), message: 'And now?', foundationFirst: true }, context)
       return begun.recentFeedback.some((f: { matches: Array<{ conceptId: string }> }) => f.matches.some((m) => m.conceptId === conceptId))
     }
     const exposed = async (conceptId: string) => (await readReviewHistory(metaDbQuery, userId)).exposures.has(conceptId)

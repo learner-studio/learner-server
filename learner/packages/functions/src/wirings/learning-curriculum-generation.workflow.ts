@@ -37,10 +37,12 @@ export const curriculumProposalWorkflow = pikkuWorkflowFunc({
       'Search open course providers', 'sourceCurriculumCandidatesStep',
       { runId, plan }, { retries: 2, retryDelay: '10s' },
     )
-    return await workflow.do(
+    const outline = await workflow.do(
       'Read the material and outline it', 'outlineCurriculumStep',
       { runId, objective, plan, candidates: found.candidates }, { retries: 1, retryDelay: '15s' },
     )
+    // A step's result is typed from its JSON schema, where a default makes a field optional; parse fills them.
+    return OutlineCurriculumOutput.parse(outline)
   },
 })
 

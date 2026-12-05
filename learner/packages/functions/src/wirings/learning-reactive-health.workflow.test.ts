@@ -9,7 +9,7 @@ const recorder = () => {
     do: async (_name: string, rpc: string, data: unknown) => {
       calls.push([rpc, data])
       if (rpc === 'reconcileLearningIndexVectorsStep') return { checked: 9, vectorless: ['c1', 'c2'], marked: 1, withContent: ['c2'] }
-      if (rpc === 'planLearningReactiveRecoveryStep') return { releasableUnpaid: ['s1'], exhaustedHolds: 4 }
+      if (rpc === 'planLearningReactiveRecoveryStep') return { userId: 'u', concurrency: 1, waiting: 0, blocked: 1, blockedPaid: 0, blockedUnknown: 0, partsPerPass: 1, estimatedPaidCalls: 0, releasableUnpaid: ['s1'], exhaustedHolds: 4 }
       if (rpc === 'releaseLearningReactiveUnpaidStep') return { released: 1 }
       if (rpc === 'releaseLearningReactiveExhaustedHoldsStep') return { released: 4 }
       return { started: 0 }

@@ -17,7 +17,9 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
    · Hurt: every Pikku tool (`pikku db`, `dev`, `serve`) assumes the template layout and breaks on learner.
    · Gate: warn when wirings are generated from a non-Pikku registry, or when `srcDirectories` contain functions
      defined through a wrapper instead of `pikkuFunc`.
-   · Status: being removed (ALL-41).
+   · Status: fixed in the ALL-41 step 3 commit (every function is `pikkuFunc`/`pikkuSessionlessFunc`/`pikkuVoidFunc`/
+     `pikkuWorkflowFunc`, wired by hand in `src/wirings/*.wiring.ts`; `/rpc` is Pikku's `scaffold.rpc`); the own
+     entry points are #5.
 2. **Learner's own service interfaces over Pikku's** (`core/src/runtime/types.ts` WorkflowService, QueueService,
    WorkflowRunService), with subclasses in `runtime-pikku/src/transport.ts` translating between the two shapes.
    · Hurt: two contracts for one service; every Pikku change needs a translation update.
@@ -94,4 +96,32 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
 15. **Device users carry the scope `app`**, a name Pikku reserves for virtual users, with test devices confined by a
     second scope `test-device` instead of a hierarchical `device:test`.
     · Gate: the CLI errors on a function scoped to a reserved scope name.
-    · Status: open (planned in ALL-41 step 3).
+    · Status: fixed in the ALL-41 step 3 commit: `defineScope` declares `device` > `device:test` > `device:test:mastery`;
+      admins also hold `device:test:mastery`. The one rule left in the middleware: a confined credential (`ci-mint`,
+      `device:test`) cannot call a function that names no scope.
+17. **Inputs relied on zod at run time.** Learner's adapter parsed every input with its zod schema; Pikku validates
+    against the generated JSON Schema and fills top-level defaults only, so `.refine`/`.superRefine`, `.trim()`,
+    `.transform` and nested `.default` never run. 24 functions (the hook, desktop and experiment entry points and
+    some steps) now parse their own input first (`const x = Schema.parse(raw)`); the playground steps rely on
+    `startLearningPlaygroundTurn`, their only starter, having parsed it.
+    · Hurt: dropped silently: no diagnostic, and the body sees unparsed data.
+    · Gate: in Pikku: warn (PKU) when an input schema holds a refinement, transform or nested default that the JSON
+      Schema cannot carry, or run the Standard Schema validator when the schema is one.
+    · Status: worked around in the ALL-41 step 3 commit; open upstream.
+18. **A step's result is typed from its JSON Schema**, where a default makes the field optional, so a workflow that
+    returns a step's result does not match its own zod output (3 workflows now `Output.parse(result)`).
+    · Gate: in Pikku: type step outputs from the schema's output side.
+    · Status: worked around in the ALL-41 step 3 commit; open upstream.
+19. **Functions nothing reached were kept alive by generated shims** (`getLearningGraphCli`,
+    `startLearningExtractionBenchmarkCli`, `chunkLearningIndexStep`, `prepareLearningVectorBatchStep`,
+    `scheduledLearningHindsightRealtimeConsolidationReconciliation`): the shims wired every registry entry, so PKU563
+    never fired.
+    · Status: deleted in the ALL-41 step 3 commit.
+20. **A workflow started only by a test** (`learningSpacedRepetitionExperimentWorkflow`): PKU563 counts starts in
+    function bodies only. It gained an admin starter, `startSpacedRepetitionExperiment` (it seeds and removes fixture
+    users; run it on learner_test).
+    · Gate: in Pikku: count a literal start in a `srcDirectories` test file as a use.
+    · Status: open: Ben to confirm the admin starter, or say the experiment may go.
+21. **A provenance file list names a file that does not exist** (`packages/harness/src/langfuse-export.ts` in
+    `learningPromptAbWorkflow`'s audit export, already so before ALL-41; reading it throws).
+    · Status: open.

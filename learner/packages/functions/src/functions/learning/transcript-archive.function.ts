@@ -1,10 +1,9 @@
-import { defineFunction } from '../../runtime/define.js'
 import { pikkuFunc } from '#pikku/function'
 import { NotFoundError } from '@learner/core/runtime/errors.js'
 import { z } from 'zod'
 
 import { learningTranscriptArchiveScheduleEnabled } from '@learner/core/lib/runtime-flags.js'
-import { getRunUserId, isRunActive } from '@learner/core/lib/workflow/workflow-runs.js'
+import { WorkflowRunStatus, getRunUserId, isRunActive } from '@learner/core/lib/workflow/workflow-runs.js'
 import { RunLearningTranscriptArchiveScanStepOutput } from '../workflows/learning/transcript-archive-steps.function.js'
 
 const WORKFLOW_NAME = 'learningTranscriptArchiveWorkflow'
@@ -22,7 +21,7 @@ export const GetLearningTranscriptArchiveSweepInput = z.object({
 })
 
 export const GetLearningTranscriptArchiveSweepOutput = z.object({
-  status: z.enum(['running', 'suspended', 'completed', 'failed', 'cancelled']),
+  status: WorkflowRunStatus,
   result: RunLearningTranscriptArchiveScanStepOutput.nullable(),
 })
 
@@ -56,7 +55,7 @@ export const startLearningTranscriptArchiveSweep = pikkuFunc({
 })
 
 /** Read only the aggregate result of a sweep started by this actor. */
-export const getLearningTranscriptArchiveSweep = defineFunction({
+export const getLearningTranscriptArchiveSweep = pikkuFunc({
   title: 'Read Learning transcript archive sweep',
   description: 'Read terminal counts from an actor-owned archive sweep.',
   expose: true,

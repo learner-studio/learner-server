@@ -14,7 +14,7 @@ import { mintMachineKey, pairingCode } from '../src/devices.js'
  *   ... mint-api-key.ts --device <clientId> [--out /etc/learner/device-<clientId>.key.env] [--force]
  *
  * `--device` creates the device user `<clientId>@devices.learner.invalid` when absent
- * (scope `app` only, see auth.ts) and mints that device's key. The desktop
+ * (scope `device` only, see auth.ts) and mints that device's key. The desktop
  * fetches the file over its own SSH access straight into the Keychain.
  *
  * Pairing (docs/specs/server-desktop-pairing.md):

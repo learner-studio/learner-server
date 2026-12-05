@@ -1,5 +1,4 @@
 import { pikkuSessionlessFunc } from '#pikku/function'
-import { defineSessionlessFunction } from '../../../runtime/define.js'
 import { z } from 'zod'
 
 import {
@@ -125,12 +124,15 @@ export async function runOutcomeSteeringEvaluation(
   }
 }
 
-export const canonicalizeLearningEpisodeStep = defineSessionlessFunction({
+export const canonicalizeLearningEpisodeStep = pikkuSessionlessFunc({
   title: 'Canonicalize Learning episode',
   description: 'Normalize one already-adapted provider/harness episode bundle into the sole shared analysis artifact.',
   input: CanonicalizeLearningEpisodeStepInput,
   output: CanonicalizeLearningEpisodeStepOutput,
-  func: async ({ learningEpisodeStore }, input) => persistCanonicalLearningEpisode(learningEpisodeStore, input.episode),
+  func: async ({ learningEpisodeStore }, raw) => {
+    const input = CanonicalizeLearningEpisodeStepInput.parse(raw)
+    return persistCanonicalLearningEpisode(learningEpisodeStore, input.episode)
+  },
 })
 
 export const curriculumLearningEpisodeHandoffStep = pikkuSessionlessFunc({
@@ -163,12 +165,13 @@ export const evaluateOutcomeSteeringStep = pikkuSessionlessFunc({
   ),
 })
 
-export const finalizeLearningEpisodeAnalysisStep = defineSessionlessFunction({
+export const finalizeLearningEpisodeAnalysisStep = pikkuSessionlessFunc({
   title: 'Finalize Learning episode analysis',
   description: 'Record whether both typed sibling handoffs reached a durable terminal state.',
   input: FinalizeLearningEpisodeAnalysisStepInput,
   output: FinalizeLearningEpisodeAnalysisStepOutput,
-  func: async ({ learningEpisodeStore }, input) => {
+  func: async ({ learningEpisodeStore }, raw) => {
+    const input = FinalizeLearningEpisodeAnalysisStepInput.parse(raw)
     const terminal = input.outcomeSteering.status === 'completed' || input.outcomeSteering.status === 'abstained'
     await learningEpisodeStore.markArtifact(
       input.artifact.artifactId,

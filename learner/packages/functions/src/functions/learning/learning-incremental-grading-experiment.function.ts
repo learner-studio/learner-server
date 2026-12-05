@@ -1,4 +1,3 @@
-import { defineFunction } from '../../runtime/define.js'
 import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
 import { z } from 'zod'
 import { metaDbQuery as q } from '@learner/core/lib/db-metadata/_shared.js'
@@ -59,9 +58,10 @@ async function resolveArms(arms: z.infer<typeof IncGradingArmInput>[], userId: s
   }))
 }
 
-// Stays shared: the arm schema's .refine checks (reserved name; instructions XOR candidateRunId) run only under zod (recipe section 9).
-export const startLearningIncrementalGradingExperiment = defineFunction({ title: 'Start an incremental-grading optimization round (v5 baseline, Opus golden review, v6 arms, Opus feedback)', expose: true, scopes: ['admin'], input: IncGradingStart, output: IncGradingAny,
-  func: async ({ locks, workflowService }, data, { session, rpc }) => {
+// The arm schema's .refine checks (reserved name; instructions XOR candidateRunId) run only under zod, so the body parses it.
+export const startLearningIncrementalGradingExperiment = pikkuFunc({ title: 'Start an incremental-grading optimization round (v5 baseline, Opus golden review, v6 arms, Opus feedback)', expose: true, scopes: ['admin'], input: IncGradingStart, output: IncGradingAny,
+  func: async ({ locks }, raw, { session, rpc }) => {
+    const data = IncGradingStart.parse(raw)
     assertLearningLocalMvpEnabled()
     return locks.withLock('learning-incremental-grading', data.runId, async () => {
       const { runId, refinalize: _, ...request } = data
@@ -76,7 +76,7 @@ export const startLearningIncrementalGradingExperiment = defineFunction({ title:
       const previous = (await q<{ status: string }>("SELECT status FROM learner_workflow_runs WHERE workflow='learningIncrementalGradingWorkflow' AND input::jsonb->>'runId'=$1", [runId])).rows.map(r => r.status)
       const live = previous.some(s => !['failed', 'cancelled', 'completed'].includes(s)), done = previous.includes('completed')
       if (!live && done && data.refinalize) await q("UPDATE learning_consolidator_prompt_experiments SET status='refinalizing' WHERE run_id=$1", [runId])
-      if (!live && (!done || data.refinalize)) await workflowService.startWorkflow('learningIncrementalGradingWorkflow', { runId }, { type: 'http', userId: session.userId }, rpc)
+      if (!live && (!done || data.refinalize)) await rpc.startWorkflow('learningIncrementalGradingWorkflow', { runId }, { wire: { type: 'http', pikkuUserId: session.userId } })
       return { runId, status: 'started' }
     })
   },

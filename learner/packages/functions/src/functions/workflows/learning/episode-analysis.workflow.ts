@@ -1,4 +1,4 @@
-import { defineWorkflow } from '../../../runtime/define.js'
+import { pikkuWorkflowFunc } from '#pikku/workflow/pikku-workflow-types.gen.js'
 import { z } from 'zod'
 
 import {
@@ -39,7 +39,7 @@ export const LearningEpisodeAnalysisWorkflowOutput = z.object({
  * read/regroup transcripts independently, and the curriculum handoff does not
  * manufacture mastery updates before its adjudication path exists.
  */
-export const learningEpisodeAnalysisWorkflow = defineWorkflow({
+export const learningEpisodeAnalysisWorkflow = pikkuWorkflowFunc({ auth: false,
   input: LearningEpisodeAnalysisWorkflowInput,
   output: LearningEpisodeAnalysisWorkflowOutput,
   func: async ({}, data, { workflow }) => {

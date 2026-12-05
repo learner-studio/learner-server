@@ -1,5 +1,4 @@
 import { pikkuFunc } from '#pikku/function'
-import { defineFunction } from '../../runtime/define.js'
 import { z } from 'zod'
 
 import { isRunActive } from '@learner/core/lib/workflow/workflow-runs.js'
@@ -29,7 +28,7 @@ export const StartLearningEpisodeAnalysisOutput = z.object({
 })
 
 // Still shared: its episode input has nested defaults and a superRefine, which Pikku's JSON-schema validation does not apply.
-export const startLearningEpisodeAnalysis = defineFunction({
+export const startLearningEpisodeAnalysis = pikkuFunc({
   title: 'Start Learning episode analysis',
   description: 'Start the single durable parent that shares one canonical episode artifact across curriculum and outcome-steering branches.',
   expose: true,
@@ -37,7 +36,8 @@ export const startLearningEpisodeAnalysis = defineFunction({
   scopes: ['admin'],
   input: StartLearningEpisodeAnalysisInput,
   output: StartLearningEpisodeAnalysisOutput,
-  func: async ({ workflowRunService, workflowService }, input, { session, rpc }) => {
+  func: async ({ workflowRunService }, raw, { session, rpc }) => {
+    const input = StartLearningEpisodeAnalysisInput.parse(raw)
     assertLearningLocalMvpEnabled()
     assertSelectableCombination(input.evaluator.backend, input.evaluator.model, input.evaluator.effort)
     const active = (await workflowRunService.listRuns({ workflowName: WORKFLOW_NAME, limit: 100 }))
@@ -56,12 +56,9 @@ export const startLearningEpisodeAnalysis = defineFunction({
         evaluator: input.evaluator,
       }
     }
-    const { runId } = await workflowService.startWorkflow(
+    const { runId } = await rpc.startWorkflow(
       WORKFLOW_NAME,
-      { userId: session.userId, episode: input.episode, evaluator: input.evaluator },
-      { type: 'http', userId: session.userId },
-      rpc,
-    )
+      { userId: session.userId, episode: input.episode, evaluator: input.evaluator }, { wire: { type: 'http', pikkuUserId: session.userId } })
     return {
       runId,
       alreadyRunning: false,

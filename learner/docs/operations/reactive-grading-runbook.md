@@ -395,9 +395,8 @@ With it, the next worker adopts the call's result instead.
 Learner runs on Pikku. Every stage above is a Pikku workflow whose steps are
 named, durable RPC steps; a failed step carries its reason in
 `learner_workflow_steps.error`. The workflows are defined in
-`packages/functions/src/wirings/*.workflow.ts`; `packages/functions/scripts/gen-wiring.ts`
-copies them to `packages/functions/src/generated/workflows/*.gen.ts` as
-`pikkuWorkflowFunc`, and `pikku all` turns them into the step graph.
+`packages/functions/src/wirings/*.workflow.ts` as `pikkuWorkflowFunc`, and `pikku all` turns them
+into the step graph.
 
 Run the Pikku CLI from `packages/functions`, never via bunx:
 
@@ -428,7 +427,7 @@ the step function is never registered, and the run fails at that step with
 "Function not found". `packages/functions/test/wiring.test.ts` fails on
 both symptoms. Declarations inside an `if` are rejected outright (PKU641).
 
-After adding a workflow or step: `bun scripts/gen-registry.ts`, then
+After adding a workflow or step:
 `bun run generate` in `packages/functions` (fails on any CLI diagnostic), or
 on the dev box `bun scripts/runtime.ts prepare` (it takes `/run/learner/prepare.lock`
 itself; wrapping it in `flock` on that lock deadlocks).

@@ -1,8 +1,8 @@
 import {enqueueTagPlan} from '@learner/core/lib/learning/learning-concept-tag-dispatch.js'
-import {priorRun,startWorkflowOnce} from '../../runtime/start-once.js'
+import type {PikkuWorkflowService} from '@pikku/core/workflow'
+import {priorRun} from '../../runtime/start-once.js'
 import {readTagReadiness} from '@learner/core/lib/learning/learning-concept-tag-readiness.js'
 import {executeHistoricalItem} from '@learner/core/lib/learning/learning-concept-tag-historical-runtime.js'
-import {defineSessionlessFunction} from '../../runtime/define.js'
 import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
 import {z} from 'zod'
 import {appModelSelectionSchema,resolveModelCapability} from '@learner/llm/lib/llm/model-catalog.js'
@@ -33,7 +33,7 @@ export const startLearningConceptTagExperiment = pikkuFunc({title:'Prepare/start
  const graphs=await learningCurriculumStore.listGraphsVisibleTo(session.userId),graph=graphs.find(g=>g.curriculum.id===data.curriculumId)
  if(!graph)throw new Error('Selected curriculum unavailable to owner')
  const concepts=[...graph.concepts].sort((a,b)=>a.id.localeCompare(b.id)).map((c,i)=>({id:c.id,ref:`c${i+1}`,title:c.title,domain:c.domain}))
- const paths=['packages/functions/src/services.ts','packages/llm/src/lib/llm/model-catalog.ts','packages/core/src/lib/learning/learning-concept-tag-experiment.ts','packages/core/src/lib/learning/learning-concept-tag-fixture.ts','packages/core/src/lib/learning/learning-concept-tag-telemetry.ts','packages/core/src/lib/learning/learning-concept-tag-readback.ts','packages/llm/src/lib/llm/learning-experiment-langfuse-transport.ts','packages/functions/src/wiring/queues.ts','packages/core/src/services/learning-concept-tag-store.ts','packages/llm/src/services/typesafe-decision-service.ts','packages/functions/src/functions/learning/learning-concept-tag-rpc.function.ts','packages/functions/src/wirings/learning-concept-tag-experiment.workflow.ts']
+ const paths=['packages/functions/src/services.ts','packages/llm/src/lib/llm/model-catalog.ts','packages/core/src/lib/learning/learning-concept-tag-experiment.ts','packages/core/src/lib/learning/learning-concept-tag-fixture.ts','packages/core/src/lib/learning/learning-concept-tag-telemetry.ts','packages/core/src/lib/learning/learning-concept-tag-readback.ts','packages/llm/src/lib/llm/learning-experiment-langfuse-transport.ts','packages/functions/src/wirings/queues.wiring.ts','packages/core/src/services/learning-concept-tag-store.ts','packages/llm/src/services/typesafe-decision-service.ts','packages/functions/src/functions/learning/learning-concept-tag-rpc.function.ts','packages/functions/src/wirings/learning-concept-tag-experiment.workflow.ts']
  const source=Object.fromEntries(await Promise.all(paths.map(async p=>[p,tagHash(await readFile(p,'utf8'))])))
  const git=Bun.spawn(['git','rev-parse','HEAD'],{stdout:'pipe',stderr:'ignore'}),revision=(await new Response(git.stdout).text()).trim();if(await git.exited)throw new Error('Cannot freeze code revision')
  const manifest:TagManifest={...(data.providerMode==='live'?{modelSelection:resolveModelCapability(data.selection??typesafeDecision.defaultSelection,'noul').selection}:{}),name:`${data.providerMode}-synthetic-concept-tags-v1/${data.curriculumId}/${data.runId}`,providerMode:data.providerMode,synthetic:true,curriculumId:data.curriculumId,concepts,cases:(data.providerMode==='live'?liveTagCases(concepts):syntheticTagCases(concepts)).slice(0,data.caseLimit??6),arms:data.providerMode==='live'?['jev-live']:['jev-mock','baseline-mock'],threshold:.5,code:{gitRevision:revision,sourceHash:tagHash(source),...source}}
@@ -84,8 +84,11 @@ export const enqueueLearningConceptTagStep = pikkuSessionlessFunc({input:Concept
 export const waitLearningConceptTagJobStep = pikkuSessionlessFunc({input:ConceptTagJob,output:ConceptTagAny,func:async({queueService},data)=>{
  const job=await queueService.getJob('learning.concept-tag',data.jobId);if(!job?.waitForCompletion)throw new Error('Native observer unavailable');await job.waitForCompletion(300000);return {status:'completed'}
 }})
-export const learningConceptTagQueue=defineSessionlessFunction({input:ConceptTagItem,output:ConceptTagAny,func:async({workflowService,locks},data,{rpc})=>locks.withLock('concept-tag-child',data.jobKey,async()=>{
- const id=(await startWorkflowOnce(workflowService,rpc,'learningConceptTagExperimentItemWorkflow',data,'jobKey',{type:'internal'},{child:true})).workflowRunId
+export const learningConceptTagQueue=pikkuSessionlessFunc({input:ConceptTagItem,output:ConceptTagAny,func:async({workflowService,locks},data,{rpc})=>locks.withLock('concept-tag-child',data.jobKey,async()=>{
+ // The job's durable child, once per jobKey (runtime/start-once.ts).
+ const workflows:PikkuWorkflowService=workflowService,prior=await priorRun('learningConceptTagExperimentItemWorkflow',data,'jobKey')
+ const id=prior?.workflow_run_id??(await workflows.startWorkflow('learningConceptTagExperimentItemWorkflow',data,{type:'internal'},rpc,{inline:true})).runId
+ if(prior&&prior.status!=='completed')await workflows.runWorkflowJob(id,rpc)
  await q('UPDATE learning_concept_tag_items SET workflow_run_id=$4 WHERE run_id=$1 AND case_id=$2 AND arm=$3',[data.runId,data.caseId,data.arm,id])
  if((await workflowService.getRun(id))?.status!=='completed')throw new Error('Child incomplete; inspect receipt without redispatch')
  return {workflowRunId:id,status:'completed'}

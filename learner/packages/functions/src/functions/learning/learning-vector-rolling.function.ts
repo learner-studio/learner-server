@@ -1,8 +1,8 @@
-import { defineSessionlessFunction } from '../../runtime/define.js'
 import { pikkuSessionlessFunc } from '#pikku/function'
 import { VectorConceptJob, VectorEnqueueInput, VectorJobs, VectorJob, VectorQueueState, VectorResult } from '@learner/core/lib/learning/learning-vector-turn-schemas.js'
 import { rollingConcepts } from '@learner/core/lib/workflow/rolling-queue.js'
-import { startWorkflowOnce } from '../../runtime/start-once.js'
+import type { PikkuWorkflowService } from '@pikku/core/workflow'
+import { priorRun } from '../../runtime/start-once.js'
 
 export const enqueueLearningVectorConceptsStep = pikkuSessionlessFunc({
   input: VectorEnqueueInput, output: VectorJobs,
@@ -44,12 +44,14 @@ export const waitLearningVectorJobStep = pikkuSessionlessFunc({
   },
 })
 
-// Stays shared: startWorkflowOnce({ child: true }) has no native form yet (recipe section 9).
-export const learningVectorConceptQueue = defineSessionlessFunction({
+export const learningVectorConceptQueue = pikkuSessionlessFunc({
   input: VectorConceptJob, output: VectorResult,
   func: async ({ workflowService, locks }, data, { rpc }) =>
     locks.withLock('learning-vector-concept', `${data.runId}:${data.conceptId}`, async () => {
-      const childId = (await startWorkflowOnce(workflowService, rpc, 'learningVectorConceptWorkflow', data, 'jobKey', { type: 'internal' }, { child: true })).workflowRunId
+      // The job's durable child, once per jobKey (runtime/start-once.ts).
+      const workflows: PikkuWorkflowService = workflowService, prior = await priorRun('learningVectorConceptWorkflow', data, 'jobKey')
+      const childId = prior?.workflow_run_id ?? (await workflows.startWorkflow('learningVectorConceptWorkflow', data, { type: 'internal' }, rpc, { inline: true })).runId
+      if (prior && prior.status !== 'completed') await workflows.runWorkflowJob(childId, rpc)
       // The queue slot remains occupied until the durable child is terminal.
       const child = await workflowService.getRun(childId)
       if (child?.status !== 'completed') throw new Error(`Concept child ${childId} ended ${child?.status ?? 'missing'}; review required`)

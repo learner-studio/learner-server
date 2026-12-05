@@ -3,7 +3,6 @@ import { CallIdentity, CallIdentityConfig, ClaimCallSpeakersInput, ClaimCallSpea
 import { CallAttributionError, claimCallSpeakers as claim, listCallsNeedingAttribution as listNeeding, loadCallIdentity, reattributeCalls, saveCallIdentity as save, type CallPipelineDeps } from '@learner/core/lib/learning/call-pipeline.js'
 import { BadRequestError } from '@learner/core/runtime/errors.js'
 import { pikkuFunc } from '#pikku/function'
-import { defineFunction } from '../../runtime/define.js'
 
 /**
  * Who the learner is on calls, and the calls a person must settle. Every change
@@ -23,15 +22,16 @@ export const getCallIdentity = pikkuFunc({
 })
 
 // Still shared: its input trims, lowercases and refines, which Pikku's JSON-schema validation does not run.
-export const saveCallIdentity = defineFunction({
+export const saveCallIdentity = pikkuFunc({
   title: 'Save the learner\'s call identity',
   description: 'Persist the names and emails, then re-attribute every stored call and grade any newly found learner lines.',
   expose: true, audit: true, scopes: ['admin'],
   input: CallIdentity, output: SaveCallIdentityOutput,
-  func: async (services, input, { session }) => {
+  func: async ({ learnerDesktopHabits, config: serverConfig, logger }, raw, { session }) => {
+    const input = CallIdentity.parse(raw)
     const config = await save(input, session.userId)
-    const { reattributed, spooled } = await reattributeCalls(pipeline(services))
-    services.logger.info({ event: 'audit', action: 'learning.call-identity.saved', actorUserId: session.userId, names: config.names.length, emails: config.emails.length, reattributed, spooled })
+    const { reattributed, spooled } = await reattributeCalls(pipeline({ learnerDesktopHabits, config: serverConfig }))
+    logger.info({ event: 'audit', action: 'learning.call-identity.saved', actorUserId: session.userId, names: config.names.length, emails: config.emails.length, reattributed, spooled })
     return { ...config, reattributed }
   },
 })

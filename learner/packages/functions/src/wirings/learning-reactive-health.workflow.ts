@@ -1,4 +1,4 @@
-import { defineWorkflow } from '../runtime/define.js'
+import { pikkuWorkflowFunc } from '#pikku/workflow/pikku-workflow-types.gen.js'
 import { StallCheckInput, StallCheckResult } from '@learner/core/lib/learning/learning-reactive-health.js'
 import { RecoveryInput, RecoveryResult } from '@learner/core/lib/learning/learning-reactive-recovery.js'
 
@@ -7,7 +7,7 @@ import { RecoveryInput, RecoveryResult } from '@learner/core/lib/learning/learni
  * pipeline fails the second step, so a failed run of this workflow, with the
  * stall reason as its step error, is the alarm.
  */
-export const learningReactiveStallCheckWorkflow = defineWorkflow({
+export const learningReactiveStallCheckWorkflow = pikkuWorkflowFunc({ auth: false,
   title: 'Check that reactive routing and grading are moving', input: StallCheckInput, output: StallCheckResult,
   func: async ({}, data, { workflow }) => {
     const measured = await workflow.do('Measure reactive grading progress', 'measureLearningReactiveHealthStep', data, { retries: 2, retryDelay: '5s' })
@@ -24,7 +24,7 @@ export const learningReactiveStallCheckWorkflow = defineWorkflow({
  * retries are exhausted, then routes and admits at the configured concurrency.
  * Every step is idempotent: a replay reconciles, releases and routes nothing twice.
  */
-export const learningReactiveRecoveryWorkflow = defineWorkflow({
+export const learningReactiveRecoveryWorkflow = pikkuWorkflowFunc({ auth: false,
   title: 'Recover stalled reactive grading', input: RecoveryInput, output: RecoveryResult,
   func: async ({}, data, { workflow }) => {
     const userId = data.userId!
@@ -39,6 +39,6 @@ export const learningReactiveRecoveryWorkflow = defineWorkflow({
       await workflow.do('Route pending indexed messages', 'routeLearningReactiveArrivalsStep', {}, { retries: 2, retryDelay: '5s' })
       await workflow.do('Admit at the configured concurrency', 'dispatchLearningReactiveConceptsStep', {}, { retries: 2, retryDelay: '1s' })
     }
-    return { apply, vectorless: index.vectorless, emptied: index.marked, withContent: index.withContent, plan, released: release.released, releasedHolds: holds.released }
+    return RecoveryResult.parse({ apply, vectorless: index.vectorless, emptied: index.marked, withContent: index.withContent, plan, released: release.released, releasedHolds: holds.released })
   },
 })

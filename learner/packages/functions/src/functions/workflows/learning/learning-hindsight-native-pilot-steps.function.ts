@@ -1,4 +1,5 @@
-import { defineSessionlessFunction } from '../../../runtime/define.js'
+import { pikkuSessionlessFunc } from '#pikku/function'
+import { unwindError } from '../../../lib/unwind-error.js'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
@@ -26,8 +27,6 @@ export const RunLearningHindsightPilotReflectInput = Base
 export const RunLearningHindsightPilotReflectOutput = Stage
 export const FinalizeLearningHindsightNativePilotInput = Base
 export const FinalizeLearningHindsightNativePilotOutput = z.record(z.string(), z.unknown())
-export const FailLearningHindsightNativePilotInput = z.object({ error: z.object({ message: z.string() }) })
-export const FailLearningHindsightNativePilotOutput = z.object({ failed: z.literal(true) })
 export const AssertLearningHindsightPilotStageInput = Base.extend({ stage: z.string(), state: z.enum(['ready', 'submitted', 'pending', 'completed', 'failed']) })
 export const AssertLearningHindsightPilotStageOutput = Stage
 
@@ -91,7 +90,23 @@ const terminalTiming = (config: Config, calls: Awaited<ReturnType<typeof bridgeA
     providerDurationMs: calls.providerDurationMs, bridgeWindowMs: calls.bridgeWindowMs }
 }
 
-export const preflightLearningHindsightNativePilot = defineSessionlessFunction({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: PreflightLearningHindsightNativePilotInput, output: PreflightLearningHindsightNativePilotOutput, func: async (_services, { runId }) => {
+/** The workflow's failure handler, the compensate of its first step (lib/unwind-error.ts): the run fails visibly. */
+async function failPilot(runId: string, error: string) {
+  const { config } = await load(runId)
+  const calls = await bridgeAudit(runId)
+  const timing = terminalTiming(config, calls)
+  const message = error.slice(0, 4_000)
+  const reportMarkdown = `# Hindsight AGY canonical three-pair pilot\n\n**Status:** failed visibly  \n**Cohort:** 3 pairs · 6 messages  \n**Membership:** ${config.dataset.membershipDigest}  \n**Native calls:** ${calls.callCount}; ${calls.inputTokens ?? 'input tokens unknown'} input tokens; ${calls.outputTokens ?? 'output tokens unknown'} output tokens; ${timing.wallClockMs ?? 'wall clock unknown'} ms workflow wall clock; ${timing.providerDurationMs ?? 'provider duration unknown'} ms summed provider duration\n\nThe review-only pilot stopped at a durable gate: ${message}\n\nNo mastery was written. The 500-turn gate is not passed; realtime processing remains disabled. Private native receipts were preserved for review.`
+  await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status='failed',error=$2,summary=$3::jsonb,output_tokens=$4,completed_at=now() WHERE run_id=$1 AND status<>'completed'`,
+    [runId, message, JSON.stringify({ reportDate: new Date().toISOString().slice(0, 10), proof: HINDSIGHT_AGY_NATIVE_PILOT_STRATEGY,
+      terminalState: 'failed', pairCount: 3, messageCount: 6, masteryWrites: 0, calls, timing, reportMarkdown, rawTranscriptPublication: 'private-only' }), calls.outputTokens])
+  await metaDbQuery(`UPDATE learning_extraction_benchmark_cases SET status='failed',error=$2 WHERE run_id=$1 AND status<>'completed'`, [runId, message])
+  return { failed: true as const }
+}
+
+export const preflightLearningHindsightNativePilot = pikkuSessionlessFunc({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: PreflightLearningHindsightNativePilotInput, output: PreflightLearningHindsightNativePilotOutput,
+  compensate: async (_services, { runId }, { workflow }) => failPilot(runId, await unwindError({ workflow })),
+  func: async (_services, { runId }) => {
   const { config } = await load(runId); const bytes = await readFile(config.privateInputPath)
   if (createHash('sha256').update(bytes).digest('hex') !== config.inputSha256) throw new Error('Frozen pilot input hash drift')
   const input = z.object({ runId: z.string().uuid(), bankId: z.string(), experimentTag: z.string(), membershipDigest: z.string().length(64) }).passthrough().parse(JSON.parse(bytes.toString('utf8')))
@@ -113,7 +128,7 @@ export const preflightLearningHindsightNativePilot = defineSessionlessFunction({
   return stage({ state: 'ready', detail: { preflightPath: config.preflightPath, membershipDigest: config.dataset.membershipDigest } })
 } })
 
-export const submitLearningHindsightPilotRetain = defineSessionlessFunction({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: SubmitLearningHindsightPilotRetainInput, output: SubmitLearningHindsightPilotRetainOutput, func: async (_services, { runId }) => {
+export const submitLearningHindsightPilotRetain = pikkuSessionlessFunc({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: SubmitLearningHindsightPilotRetainInput, output: SubmitLearningHindsightPilotRetainOutput, func: async (_services, { runId }) => {
   const { status, config } = await load(runId)
   if (status === 'failed') throw new Error('Pilot is terminal-failed; refusing native retain')
   const receipt = await json<any>(config.preflightPath)
@@ -143,7 +158,7 @@ export const submitLearningHindsightPilotRetain = defineSessionlessFunction({ ta
   return stage({ state: 'submitted', operationId: submitted.operationId, detail: { replayed: submitted.replayed } })
 } })
 
-export const pollLearningHindsightPilotRetain = defineSessionlessFunction({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: PollLearningHindsightPilotRetainInput, output: PollLearningHindsightPilotRetainOutput, func: async (_services, { runId }) => {
+export const pollLearningHindsightPilotRetain = pikkuSessionlessFunc({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: PollLearningHindsightPilotRetainInput, output: PollLearningHindsightPilotRetainOutput, func: async (_services, { runId }) => {
   const { config } = await load(runId); const id = config.nativePilot?.retainOperationId
   if (typeof id !== 'string') throw new Error('Retain has no durable operation checkpoint')
   const value = await operation(config.bankId, id); const state = nativeState(value)
@@ -152,7 +167,7 @@ export const pollLearningHindsightPilotRetain = defineSessionlessFunction({ tags
   return stage({ state, operationId: id, detail: { nativeStatus: value.status } })
 } })
 
-export const submitLearningHindsightPilotConsolidation = defineSessionlessFunction({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: SubmitLearningHindsightPilotConsolidationInput, output: SubmitLearningHindsightPilotConsolidationOutput, func: async (_services, { runId }) => {
+export const submitLearningHindsightPilotConsolidation = pikkuSessionlessFunc({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: SubmitLearningHindsightPilotConsolidationInput, output: SubmitLearningHindsightPilotConsolidationOutput, func: async (_services, { runId }) => {
   const { status, config } = await load(runId)
   if (status === 'failed') throw new Error('Pilot is terminal-failed; refusing native consolidation')
   if (config.nativePilot?.retainState !== 'completed') throw new Error('Consolidation requires terminal-success retain')
@@ -180,7 +195,7 @@ export const submitLearningHindsightPilotConsolidation = defineSessionlessFuncti
   return stage({ state: 'submitted', operationId: result.operationId, detail: { retainedFactCount: items.length, conservativeTokens } })
 } })
 
-export const pollLearningHindsightPilotConsolidation = defineSessionlessFunction({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: PollLearningHindsightPilotConsolidationInput, output: PollLearningHindsightPilotConsolidationOutput, func: async (_services, { runId }) => {
+export const pollLearningHindsightPilotConsolidation = pikkuSessionlessFunc({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: PollLearningHindsightPilotConsolidationInput, output: PollLearningHindsightPilotConsolidationOutput, func: async (_services, { runId }) => {
   const { config } = await load(runId); const id = config.nativePilot?.consolidationOperationId
   if (typeof id !== 'string') throw new Error('Consolidation has no durable operation checkpoint')
   const result = await (await consolidationTrigger(config.bankId)).poll({ bankId: config.bankId, scope: [config.experimentTag] })
@@ -192,7 +207,7 @@ export const pollLearningHindsightPilotConsolidation = defineSessionlessFunction
 } })
 
 const entities = (fact: Record<string, any>) => typeof fact.entities === 'string' ? fact.entities.split(',').map((item: string) => item.trim()) : Array.isArray(fact.entities) ? fact.entities : []
-export const runLearningHindsightPilotReflect = defineSessionlessFunction({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: RunLearningHindsightPilotReflectInput, output: RunLearningHindsightPilotReflectOutput, func: async (_services, { runId }) => {
+export const runLearningHindsightPilotReflect = pikkuSessionlessFunc({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: RunLearningHindsightPilotReflectInput, output: RunLearningHindsightPilotReflectOutput, func: async (_services, { runId }) => {
   const { status, config } = await load(runId)
   if (status === 'failed') throw new Error('Pilot is terminal-failed; refusing native reflect')
   if (config.nativePilot?.consolidationState !== 'completed') throw new Error('Reflect requires terminal-success consolidation')
@@ -279,7 +294,7 @@ export const runLearningHindsightPilotReflect = defineSessionlessFunction({ tags
   return stage({ state: 'completed', detail: { proposalCount: proposals.length, durationMs: raw.durationMs, replayed, ...(replayed ? { newModelCalls: 0 } : {}) } })
 } })
 
-export const finalizeLearningHindsightNativePilot = defineSessionlessFunction({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: FinalizeLearningHindsightNativePilotInput, output: FinalizeLearningHindsightNativePilotOutput, func: async (_services, { runId }) => {
+export const finalizeLearningHindsightNativePilot = pikkuSessionlessFunc({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: FinalizeLearningHindsightNativePilotInput, output: FinalizeLearningHindsightNativePilotOutput, func: async (_services, { runId }) => {
   const { status, config } = await load(runId)
   if (status === 'failed') throw new Error('Pilot is terminal-failed; refusing successful finalization')
   const calls = await bridgeAudit(runId)
@@ -311,25 +326,8 @@ export const finalizeLearningHindsightNativePilot = defineSessionlessFunction({ 
   return summary
 } })
 
-export const failLearningHindsightNativePilot = defineSessionlessFunction({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: FailLearningHindsightNativePilotInput, output: FailLearningHindsightNativePilotOutput,
-  func: async ({ workflowRunService }, { error }, { workflowStep }) => {
-  if (!workflowStep?.runId) throw new Error('Pilot failure compensation requires a workflow run')
-  const workflowRun = await workflowRunService.getRun(workflowStep.runId)
-  if (!workflowRun || workflowRun.workflow !== 'learningHindsightNativePilotWorkflow') throw new Error('Pilot failure compensation received the wrong workflow run')
-  const { runId } = Base.parse(workflowRun.input)
-  const { config } = await load(runId)
-  const calls = await bridgeAudit(runId)
-  const timing = terminalTiming(config, calls)
-  const message = error.message.slice(0, 4_000)
-  const reportMarkdown = `# Hindsight AGY canonical three-pair pilot\n\n**Status:** failed visibly  \n**Cohort:** 3 pairs · 6 messages  \n**Membership:** ${config.dataset.membershipDigest}  \n**Native calls:** ${calls.callCount}; ${calls.inputTokens ?? 'input tokens unknown'} input tokens; ${calls.outputTokens ?? 'output tokens unknown'} output tokens; ${timing.wallClockMs ?? 'wall clock unknown'} ms workflow wall clock; ${timing.providerDurationMs ?? 'provider duration unknown'} ms summed provider duration\n\nThe review-only pilot stopped at a durable gate: ${message}\n\nNo mastery was written. The 500-turn gate is not passed; realtime processing remains disabled. Private native receipts were preserved for review.`
-  await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status='failed',error=$2,summary=$3::jsonb,output_tokens=$4,completed_at=now() WHERE run_id=$1 AND status<>'completed'`,
-    [runId, message, JSON.stringify({ reportDate: new Date().toISOString().slice(0, 10), proof: HINDSIGHT_AGY_NATIVE_PILOT_STRATEGY,
-      terminalState: 'failed', pairCount: 3, messageCount: 6, masteryWrites: 0, calls, timing, reportMarkdown, rawTranscriptPublication: 'private-only' }), calls.outputTokens])
-  await metaDbQuery(`UPDATE learning_extraction_benchmark_cases SET status='failed',error=$2 WHERE run_id=$1 AND status<>'completed'`, [runId, message])
-  return { failed: true as const }
-} })
 
-export const assertLearningHindsightPilotStage = defineSessionlessFunction({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: AssertLearningHindsightPilotStageInput, output: AssertLearningHindsightPilotStageOutput,
+export const assertLearningHindsightPilotStage = pikkuSessionlessFunc({ tags: ['internal', 'learning-hindsight-pilot'], expose: false, input: AssertLearningHindsightPilotStageInput, output: AssertLearningHindsightPilotStageOutput,
   func: async (_services, input) => {
     if (input.state !== 'completed') throw new Error(`${input.stage} did not reach terminal success: ${input.state}`)
     return stage({ state: 'completed', detail: { checkedStage: input.stage } })

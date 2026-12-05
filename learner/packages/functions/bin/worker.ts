@@ -7,7 +7,7 @@
 import { LocalVariablesService } from '@pikku/core/services'
 import { createDatabase } from '@learner/core/db/handle.js'
 import { acquireRuntimeRole, publishRuntimeState, releaseRuntimeRole, setRuntimeRole } from '@learner/core/lib/learning/learning-worker-runtime.js'
-import { QUEUES } from '@learner/functions/wiring/queues.js'
+import { pikkuState } from '@pikku/core/state'
 import { DEFAULT_STEP_RETRIES } from '@pikku/core/workflow'
 import { sweepAttemptDirectories } from '@learner/llm/lib/cli/durable-cli-call.js'
 
@@ -44,7 +44,7 @@ export async function runWorker({ prepare }: { prepare?: (services: Services) =>
   workflowService.startRecovery()
   log.info({ event: 'worker-started', runtime: 'pikku' })
 
-  const heartbeat = setInterval(() => { try { publishRuntimeState(QUEUES.map((q) => q.queue), { ok: true }) } catch { /* optional */ } }, 10_000)
+  const heartbeat = setInterval(() => { try { publishRuntimeState([...pikkuState(null, 'queue', 'registrations').keys()], { ok: true }) } catch { /* optional */ } }, 10_000)
   // Detached model-call results (durable-cli-call.ts) are removed when their receipt is written; this drops the ones
   // whose receipt never came (an attempt stopped for review), a week after their last write. At boot only: no timer
   // in a long-lived process (restart-safety.md), and every deploy restarts the worker. Never throws.

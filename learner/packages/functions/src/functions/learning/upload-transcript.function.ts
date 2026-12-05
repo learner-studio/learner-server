@@ -1,4 +1,4 @@
-import { defineFunction } from '../../runtime/define.js'
+import { pikkuFunc } from '#pikku/function'
 import { ForbiddenError } from '@learner/core/runtime/errors.js'
 import type { Session } from '@learner/core/runtime/index.js'
 import {
@@ -14,15 +14,16 @@ import { deviceClientId } from '../../auth.js'
 export function assertTranscriptUploader(session: Session, clientId: string): void {
   const bound = deviceClientId(session)
   if (bound ? bound === clientId : session.scopes.includes('admin')) return
-  throw new ForbiddenError(bound ? `this key belongs to device ${bound}, not ${clientId}` : 'Missing scope: admin or app')
+  throw new ForbiddenError(bound ? `this key belongs to device ${bound}, not ${clientId}` : 'Missing scope: admin or device')
 }
 
-export const uploadTranscript = defineFunction({
+export const uploadTranscript = pikkuFunc({
   title: 'Append a chunk of a remote client\'s Claude/Codex transcript to the ingest spool',
   description: 'Offset-addressed and replay-safe. The spool is read by the same transcript ingest as the local provider directories. Accepts the device key bound to clientId, or an admin.',
   expose: true,
   input: UploadTranscriptInput, output: UploadTranscriptOutput,
-  func: async ({ config, logger }, data, { session }) => {
+  func: async ({ config, logger }, raw, { session }) => {
+    const data = UploadTranscriptInput.parse(raw)
     assertTranscriptUploader(session, data.clientId)
     const result = await appendUploadedTranscript(config.transcriptUploadRoot, data)
     if (result.appended) logger.info({ event: 'transcript-uploaded', provider: data.provider, clientId: data.clientId, path: data.path, size: result.size })
@@ -30,12 +31,13 @@ export const uploadTranscript = defineFunction({
   },
 })
 
-export const getTranscriptUploadState = defineFunction({
+export const getTranscriptUploadState = pikkuFunc({
   title: 'What the spool holds of a remote client\'s transcripts (size + sha256 per path)',
   description: 'Lets an uploader that lost its offsets, or was refused with a 409, resume from the server\'s copy instead of resending history.',
   expose: true, readonly: true,
   input: GetTranscriptUploadStateInput, output: GetTranscriptUploadStateOutput,
-  func: async ({ config }, data, { session }) => {
+  func: async ({ config }, raw, { session }) => {
+    const data = GetTranscriptUploadStateInput.parse(raw)
     assertTranscriptUploader(session, data.clientId)
     return transcriptUploadState(config.transcriptUploadRoot, data)
   },

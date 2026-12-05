@@ -1,4 +1,4 @@
-import { defineWorkflow } from '../../../runtime/define.js'
+import { pikkuWorkflowFunc } from '#pikku/workflow/pikku-workflow-types.gen.js'
 import { z } from 'zod'
 
 import { RunLearningTranscriptArchiveScanStepOutput } from './transcript-archive-steps.function.js'
@@ -9,7 +9,7 @@ export const LearningTranscriptArchiveWorkflowInput = z.object({
 
 export const LearningTranscriptArchiveWorkflowOutput = RunLearningTranscriptArchiveScanStepOutput
 
-export const learningTranscriptArchiveWorkflow = defineWorkflow({
+export const learningTranscriptArchiveWorkflow = pikkuWorkflowFunc({ auth: false,
   input: LearningTranscriptArchiveWorkflowInput,
   output: LearningTranscriptArchiveWorkflowOutput,
   func: async ({}, data, { workflow }) => {

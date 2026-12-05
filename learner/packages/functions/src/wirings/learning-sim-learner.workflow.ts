@@ -1,5 +1,5 @@
+import { pikkuWorkflowFunc } from '#pikku/workflow/pikku-workflow-types.gen.js'
 import { z } from 'zod'
-import { defineWorkflow } from '../runtime/define.js'
 import { SimLearnerConfig } from '@learner/core/lib/learning/learning-sim-experiment.js'
 import { SimBlock, SimExperimentInput, SimGradeInput, SimWave, SimSessionPlan } from '../functions/learning/learning-sim-experiment.function.js'
 
@@ -13,7 +13,7 @@ export const SimWorkflowOutput = z.record(z.string(), z.unknown())
 /** One experiment run (spec "Durable workflows"): the first step refuses and pins the run, then its blocks in order,
  * then (a main batch only) the blind delivery judge, then the report of record, which is the run's output. The sim worker (bin/sim-worker.ts) executes it; a restart
  * resumes it, adopting every learner, look and model call it already has. */
-export const learningSimExperimentWorkflow = defineWorkflow({
+export const learningSimExperimentWorkflow = pikkuWorkflowFunc({ auth: false,
   title: 'Simulated-learner experiment: pin the run, run its blocks of learners, take the looks, judge the deliveries blind, report',
   input: SimExperimentInput, output: SimWorkflowOutput,
   func: async ({}, data, { workflow }) => {
@@ -34,7 +34,7 @@ export const learningSimExperimentWorkflow = defineWorkflow({
 /** One block: unless an earlier look stopped the sequence, its waves in order, then the efficacy look after it. A
  * learner that still fails after its retries fails its wave, the block and the run before the look: a look never
  * reads a block with a failed learner. */
-export const learningSimBlockWorkflow = defineWorkflow({
+export const learningSimBlockWorkflow = pikkuWorkflowFunc({ auth: false,
   title: 'Simulated-learner block: its learners in waves under the concurrency cap, then its look',
   input: SimBlock, output: SimWorkflowOutput,
   func: async ({}, data, { workflow }) => {
@@ -50,7 +50,7 @@ export const learningSimBlockWorkflow = defineWorkflow({
 })
 
 /** At most the run's concurrency of learners at once: a wave's learners in parallel; the wave ends when all have. */
-export const learningSimWaveWorkflow = defineWorkflow({
+export const learningSimWaveWorkflow = pikkuWorkflowFunc({ auth: false,
   title: 'Simulated-learner wave: its learners in parallel',
   input: SimWave, output: SimWorkflowOutput,
   func: async ({}, data, { workflow }) => {
@@ -59,7 +59,7 @@ export const learningSimWaveWorkflow = defineWorkflow({
   },
 })
 
-export const learningSimLearnerWorkflow = defineWorkflow({
+export const learningSimLearnerWorkflow = pikkuWorkflowFunc({ auth: false,
   title: 'Simulated learner: sessions through the Learner hook path, graded by Learner, examined closed-book',
   input: SimLearnerConfig, output: SimWorkflowOutput,
   func: async ({}, config, { workflow }) => {
@@ -77,7 +77,7 @@ export const learningSimLearnerWorkflow = defineWorkflow({
   },
 })
 
-export const learningSimSessionWorkflow = defineWorkflow({
+export const learningSimSessionWorkflow = pikkuWorkflowFunc({ auth: false,
   title: 'Simulated session: probe, conversation and notebook, then the gradings',
   input: SimSessionPlan, output: SimWorkflowOutput,
   func: async ({}, data, { workflow }) => {
@@ -93,7 +93,7 @@ export const learningSimSessionWorkflow = defineWorkflow({
   },
 })
 
-export const learningSimGradeWorkflow = defineWorkflow({
+export const learningSimGradeWorkflow = pikkuWorkflowFunc({ auth: false,
   title: 'Simulated grading: one concept through the product assessment workflow',
   input: SimGradeInput, output: SimWorkflowOutput,
   func: async ({}, grade, { workflow }) => {

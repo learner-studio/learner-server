@@ -1,11 +1,10 @@
 // Regenerates everything the framework needs before a process starts: the
-// wirings from the shared definitions (gen-wiring.ts), then the framework's
-// own codegen (`pikku all`). Fails on any diagnostic the CLI prints, since
-// the CLI can exit 0 with a broken inspection.
+// framework's own codegen (`pikku all`). Fails on any diagnostic the CLI
+// prints, since the CLI can exit 0 with a broken inspection.
 //
 //   bun scripts/generate.ts           regenerate (skips the CLI when nothing changed)
 //   bun scripts/generate.ts --force   always run the CLI
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const ROOT = join(import.meta.dir, '..')
@@ -29,12 +28,6 @@ async function run(cmd: string[], env: Record<string, string> = {}, cwd = ROOT) 
 // always writes to <config dir>/.pikku (the config's outDir key is ignored), hence -o.
 // The CLI runs from the project root (learner/pikku.config.json); it writes this package's .pikku (its "main": true).
 const pikkuAll = () => run(['bun', CLI, 'all', '--inspector', 'go'], { PIKKU_SKIP_TYPE_IDENTITY_CHECK: '1' }, join(ROOT, '../..'))
-// gen-wiring imports the server's modules, and a Pikku-native one imports `#pikku/*`, which exists only once the CLI
-// has written .pikku. A clean checkout has none, so the CLI writes it first from the committed wirings; the run below
-// is the one that counts.
-if (!existsSync(join(ROOT, '.pikku/function/index.ts'))) await pikkuAll()
-const wiring = await run(['bun', 'scripts/gen-wiring.ts'])
-if (wiring.code !== 0) { console.error(wiring.log); process.exit(wiring.code) }
 // Schemas derive from the shared types, so any shared source change reruns the CLI.
 if (codegenFresh() && !process.argv.includes('--force')) {
   console.log('framework codegen up to date')
@@ -47,15 +40,5 @@ if (cli.code !== 0 || diagnostics.length) {
   console.error(`framework codegen failed (exit ${cli.code}, ${diagnostics.length} diagnostic lines)`)
   process.exit(cli.code || 1)
 }
-// The inspector registers a function only when a wiring or a literal rpc.invoke under src names it, and a
-// missing one surfaces only at runtime as "Function not found". Refuse to stamp a run that dropped any.
-const { buildRegistry } = await import('@learner/functions/functions/registry.js')
-const registered = JSON.parse(readFileSync(join(ROOT, '.pikku/function/pikku-functions-meta.gen.json'), 'utf8'))
-const unregistered = [...buildRegistry().keys()].filter((name) => !(name in registered))
-if (unregistered.length) {
-  console.error(`framework codegen registered no function for: ${unregistered.join(', ')}`)
-  process.exit(1)
-}
 writeFileSync(STAMP, new Date().toISOString() + '\n')
-console.log(wiring.log.trim())
 console.log('framework codegen clean')

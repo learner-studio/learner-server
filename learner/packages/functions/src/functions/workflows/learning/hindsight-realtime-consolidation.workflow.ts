@@ -1,4 +1,4 @@
-import { defineWorkflow } from '../../../runtime/define.js'
+import { pikkuWorkflowFunc } from '#pikku/workflow/pikku-workflow-types.gen.js'
 import { z } from 'zod'
 
 import { RunLearningHindsightRealtimeConsolidationStepOutput } from './hindsight-realtime-consolidation-steps.function.js'
@@ -10,7 +10,7 @@ export const LearningHindsightRealtimeConsolidationWorkflowInput = z.object({
 export const LearningHindsightRealtimeConsolidationWorkflowOutput = RunLearningHindsightRealtimeConsolidationStepOutput
 
 /** Three one-minute checkpoints bound a run; a later periodic dispatch resumes only its saved native ID. */
-export const learningHindsightRealtimeConsolidationWorkflow = defineWorkflow({
+export const learningHindsightRealtimeConsolidationWorkflow = pikkuWorkflowFunc({ auth: false,
   input: LearningHindsightRealtimeConsolidationWorkflowInput, output: LearningHindsightRealtimeConsolidationWorkflowOutput,
   func: async ({}, data, { workflow }) => {
     const submitted = await workflow.do('1. Reserve completed fact watermark and submit once', 'runLearningHindsightRealtimeConsolidationStep', data, { retries: 0 })

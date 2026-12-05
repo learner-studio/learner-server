@@ -1,5 +1,5 @@
+import { pikkuSessionlessFunc } from '#pikku/function'
 import { learningAdmissionPaused } from '@learner/core/lib/learning/learning-worker-runtime.js'
-import { defineSessionlessFunction } from '../../../runtime/define.js'
 import { z } from 'zod'
 import { AGENTS, runCliAgent } from '@learner/llm/lib/cli/cli-agents.js'
 import { createCliObserver } from '@learner/llm/lib/cli/cli-telemetry.js'
@@ -34,7 +34,7 @@ const executionFrom = (result: Awaited<ReturnType<typeof runCliAgent>>) => ({
   outputTokens: typeof result.telemetryResult?.outputTokens === 'number' ? result.telemetryResult.outputTokens : null,
 })
 
-export const lookupLearningPlaygroundStep = defineSessionlessFunction({
+export const lookupLearningPlaygroundStep = pikkuSessionlessFunc({
   input: LearningPlaygroundWorkflowInput, output: LearningPlaygroundLookupOutput,
   func: async ({ learningSemanticIndex, learningConceptAssessment, learningCurriculumStore }, input) => {
     assertLearningLocalMvpEnabled()
@@ -91,7 +91,7 @@ export const lookupLearningPlaygroundStep = defineSessionlessFunction({
   },
 })
 
-export const respondLearningPlaygroundStep = defineSessionlessFunction({
+export const respondLearningPlaygroundStep = pikkuSessionlessFunc({
   input: LearningPlaygroundResponseInput, output: LearningPlaygroundResponseOutput,
   func: async (_services, input) => {
     assertLearningLocalMvpEnabled()
@@ -138,10 +138,10 @@ export const respondLearningPlaygroundStep = defineSessionlessFunction({
   },
 })
 
-export const normalizeLearningPlaygroundStep = defineSessionlessFunction({
+export const normalizeLearningPlaygroundStep = pikkuSessionlessFunc({
   input: LearningPlaygroundNormalizationInput,
   output: LearningPlaygroundNormalizationOutput,
-  func: async ({ learningLosslessArchiveService, learningExposureService, learningSemanticIndex, workflowRunService, workflowService }, input, { rpc }) => {
+  func: async ({ learningLosslessArchiveService, learningExposureService, learningSemanticIndex, workflowRunService }, input, { rpc }) => {
     const started = Date.now()
     const { lookup } = input
     if (input.mode === 'live' && input.contextMode === 'retrieval') {
@@ -151,7 +151,7 @@ export const normalizeLearningPlaygroundStep = defineSessionlessFunction({
       await learningSemanticIndex.withStartLock(async () => {
         const runs = await workflowRunService.listRuns({ workflowName: 'learningSemanticIndexWorkflow', limit: 100 })
         if (runs.some(run => isRunActive(run))) return
-        if (!learningAdmissionPaused()) await workflowService.startWorkflow('learningSemanticIndexWorkflow', {}, { type: 'unknown', userId: input.userId }, rpc)
+        if (!learningAdmissionPaused()) await rpc.startWorkflow('learningSemanticIndexWorkflow', {}, { wire: { type: 'unknown', pikkuUserId: input.userId } })
       })
     }
     return { status: 'completed' as const, conceptIds: [...new Set(lookup.classification.conceptIds)], provisionalOnly: true as const, masteryWrites: 0 as const, durationMs: Date.now() - started }

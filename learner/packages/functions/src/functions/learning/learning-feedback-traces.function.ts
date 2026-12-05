@@ -1,4 +1,3 @@
-import { defineFunction } from '../../runtime/define.js'
 import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
 import { hookLearnerFor } from './mastery-notifications.function.js'
 import { assertLearningLocalMvpEnabled } from '@learner/core/lib/runtime-flags.js'
@@ -10,11 +9,12 @@ export const getLearningFeedbackTrace = pikkuFunc({
   func:async ({},{traceId},{session})=>{assertLearningLocalMvpEnabled();return getFeedbackTraceStatus(session.userId,traceId)},
 })
 
-// Stays shared: its input's superRefine (hash, unknown keys, submission fields) runs only under zod (recipe section 9).
-export const recordLearningFeedbackTrace=defineFunction({
+// Its input's superRefine (hash, unknown keys, submission fields) runs only under zod, so the body parses it.
+export const recordLearningFeedbackTrace=pikkuFunc({
   title:'Capture versioned Learning hook I/O including foundation-first v1.3 evaluations',expose:true,
   input:LearningFeedbackTraceInput,output:LearningFeedbackTraceOutput,
-  func:async (services,input,{session})=>{const userId=await hookLearnerFor(services,session);assertLearningLocalMvpEnabled();return recordFeedbackTrace(userId,LearningFeedbackTraceInput.parse(input))},
+  func:async ({config,kysely},raw,{session})=>{
+    const userId=await hookLearnerFor({config,kysely},session);assertLearningLocalMvpEnabled();return recordFeedbackTrace(userId,LearningFeedbackTraceInput.parse(raw))},
 })
 export const listPendingLearningFeedbackTraceStep = pikkuSessionlessFunc({
   input:LearningFeedbackTraceEmpty,output:LearningFeedbackTraceIds,

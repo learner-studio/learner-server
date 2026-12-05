@@ -1,5 +1,4 @@
 import { pikkuFunc } from '#pikku/function'
-import { defineFunction } from '../../runtime/define.js'
 import { NotFoundError } from '@learner/core/runtime/errors.js'
 import { z } from 'zod'
 import { LearningPlaygroundInput, LearningPlaygroundFixturesOutput, LearningPlaygroundLookupOutput, LearningPlaygroundNormalizationOutput, LearningPlaygroundResponseOutput, LearningPlaygroundTurnOutput, readPlaygroundFixtures, validatePlaygroundStart, assertPlaygroundReplayMatches } from '@learner/core/lib/learning/learning-playground.js'
@@ -18,9 +17,10 @@ export const getLearningPlaygroundFixtures = pikkuFunc({
 })
 
 // Still shared: its input trims `message` and has a superRefine, which Pikku's JSON-schema validation does not run.
-export const startLearningPlaygroundTurn = defineFunction({
+export const startLearningPlaygroundTurn = pikkuFunc({
   expose: true, scopes: ['admin'], input: LearningPlaygroundInput, output: LearningPlaygroundRunId,
-  func: async ({ workflowRunService, workflowService, locks }, input, { session, rpc }) => {
+  func: async ({ workflowRunService, locks }, raw, { session, rpc }) => {
+    const input = LearningPlaygroundInput.parse(raw)
     assertLearningLocalMvpEnabled()
     validatePlaygroundStart(input)
     return await locks.withLock(`learning-playground:${session.userId}`, input.requestId, async () => {
@@ -37,13 +37,13 @@ export const startLearningPlaygroundTurn = defineFunction({
     }
     if (input.contextMode !== 'retrieval' && !(await readPlaygroundFixtures()).some((fixture) => fixture.fixtureId === input.fixtureId)) throw new NotFoundError('Unknown playground fixture')
     const history = input.history.map(({ role, text }) => ({ role, text }))
-    return await workflowService.startWorkflow('learningPlaygroundWorkflow', {
+    return await rpc.startWorkflow('learningPlaygroundWorkflow', {
       fixtureId: input.fixtureId, provider: input.provider, mode: input.mode,
       contextMode: input.contextMode, scenario: input.scenario, message: input.message, history,
       conversationId: input.conversationId,
       receivedAt: new Date().toISOString(),
       requestId: input.requestId, userId: session.userId, expectedSeconds: 120,
-    }, { type: 'http', userId: session.userId }, rpc)
+    }, { wire: { type: 'http', pikkuUserId: session.userId } })
     })
   },
 })

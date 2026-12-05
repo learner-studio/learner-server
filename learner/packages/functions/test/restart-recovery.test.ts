@@ -14,8 +14,7 @@ import { attemptFilesKey } from '@learner/core/lib/learning/llm-attempt-lease.js
 import { ASSESSMENT_MODEL, buildConceptAssessmentInput } from '@learner/core/lib/learning/learning-concept-assessment.js'
 import { conceptFromGraphs } from '@learner/core/services/learning-concept-assessment.js'
 import { attemptDirectory } from '@learner/llm/lib/cli/durable-cli-call.js'
-import { defineSessionlessFunction } from '@learner/functions/runtime/define.js'
-import { runShared } from '../src/runtime/adapt.js'
+import { learnerCallScope } from '../src/middleware/learner.middleware.js'
 import { type Crashable, fakeCli, spawnCrashable, until } from '@learner/llm/lib/cli/testing/crash-harness.js'
 import { addWeeks, selectDriftPanel } from '@learner/core/lib/learning/grader-drift-panel.js'
 import { purgeDriftFixtures, seedDriftReading } from './fixtures/drift-seed.js'
@@ -158,10 +157,11 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
   test('a run started from inside a workflow step names that step\'s run as its parent', async () => {
     const services = await booted
     const parent = randomUUID()
-    // Through the production path: runShared installs the step's scope (adapt.ts). The probe workflow is model-free
-    // and harmless to any later worker.
-    const step = defineSessionlessFunction(async () => startRun('learningWorkerProbeWorkflow', { delay: '5s' }))
-    const child = await runShared('parentStep', step, services as never, {}, { workflowStep: { runId: parent, invocationId: 'i', stepId: 's' } } as never)
+    // Through the production path: the learnerCallScope middleware installs the step's scope. The probe workflow is
+    // model-free and harmless to any later worker.
+    let child = ''
+    await learnerCallScope(services as never, { functionId: 'parentStep', workflowStep: { runId: parent, invocationId: 'i', stepId: 's' } } as never,
+      async () => { child = await startRun('learningWorkerProbeWorkflow', { delay: '5s' }) })
     expect((await services.workflowRunService.getRun(child))?.wire).toMatchObject({ parentRunId: parent })
   })
 

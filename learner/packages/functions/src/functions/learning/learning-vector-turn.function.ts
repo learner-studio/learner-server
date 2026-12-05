@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { priorRun } from '../../runtime/start-once.js'
-import { defineSessionlessFunction } from '../../runtime/define.js'
 import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
 import { VectorTurnConfig,VectorRunInput,VectorPartInput,VectorPlan,VectorBatchInput,VectorBatchOutput,VectorResult,StartVectorExperiment,GetVectorExperiment,GetVectorExperimentOutput } from '@learner/core/lib/learning/learning-vector-turn-schemas.js'
 export { VectorRunInput,VectorResult,VectorExperiment } from '@learner/core/lib/learning/learning-vector-turn-schemas.js'
@@ -51,13 +50,5 @@ export const prepareLearningVectorAssessmentStep = pikkuSessionlessFunc({input:V
     if(!parent||isTerminalStatus(parent.status)) throw new Error('Parent stopped; no new concept part will be dispatched')
   }
   return learningVectorTurns.preparePart(runId,conceptId,part)
-}})
-export const prepareLearningVectorBatchStep=defineSessionlessFunction({input:VectorBatchInput,output:VectorBatchOutput,func:async({learningVectorTurns},{runId,items},{workflowStep})=>{
-  // Inline workflow executions cache parent state; poll fresh at each batch boundary.
-  if(workflowStep) {
-    const parent=(await metaDbQuery<{status:string}>('SELECT status FROM learner_workflow_runs WHERE workflow_run_id=$1',[workflowStep.runId])).rows[0]
-    if(!parent||STOPPED_WORKFLOW_STATUSES.includes(parent.status)) throw new Error('Parent stopped; no new assessment batch will be dispatched')
-  }
-  return {runs:await Promise.all(items.map(item=>learningVectorTurns.preparePart(runId,item.conceptId,item.part)))}
 }})
 export const finishLearningVectorExperimentStep = pikkuSessionlessFunc({input:VectorRunInput,output:VectorResult,func:async({learningVectorTurns},{runId})=>learningVectorTurns.finish(runId)})

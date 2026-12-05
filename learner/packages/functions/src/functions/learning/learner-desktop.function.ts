@@ -1,3 +1,4 @@
+import { pikkuFunc } from '#pikku/function'
 import { z } from 'zod'
 import { Empty } from './learning-worker-runtime.function.js'
 import {
@@ -13,14 +14,13 @@ import { ForbiddenError, ServiceUnavailableError } from '@learner/core/runtime/e
 import type { Session } from '@learner/core/runtime/index.js'
 import { deviceClientId, deviceEmail } from '../../auth.js'
 import { mintMachineKey, pairingCode } from '../../devices.js'
-import { readEnvFile } from '../../services.js'
-import { defineFunction } from '../../runtime/define.js'
+import { readEnvFile } from '../../lib/env-file.js'
 import { apiUrls, endpointsVersion, pairingState } from '../../pairing.js'
 import { SERVER_VERSION } from '../../version.js'
 
 /**
  * learner-desktop's upload surface (docs/learner-desktop-api.md). Callers hold a
- * device key (scope `app`), and that key's device user fixes the clientId: a
+ * device key (scope `device`), and that key's device user fixes the clientId: a
  * device can only write as itself.
  */
 export function assertDeviceClient(session: Session, clientId: string): void {
@@ -38,10 +38,11 @@ export async function noteDeviceUpload(clientId: string, userId: string, column:
   )
 }
 
-export const recordHabitEvents = defineFunction({
-  title: 'Store a batch of learner-desktop habit events (idempotent on eventId)', expose: true, scopes: ['app'],
+export const recordHabitEvents = pikkuFunc({
+  title: 'Store a batch of learner-desktop habit events (idempotent on eventId)', expose: true, scopes: ['device'],
   input: RecordHabitEventsInput, output: RecordHabitEventsOutput,
-  func: async ({ learnerDesktopHabits, logger }, { clientId, events }, { session }) => {
+  func: async ({ learnerDesktopHabits, logger }, raw, { session }) => {
+    const { clientId, events } = RecordHabitEventsInput.parse(raw)
     assertDeviceClient(session, clientId)
     const result = await learnerDesktopHabits().recordHabitEvents(clientId, events)
     if (result.accepted) await noteDeviceUpload(clientId, session.userId, 'habit_events_received', result.accepted)
@@ -60,33 +61,36 @@ async function storeCalls(services: CallServices, session: Session, clientId: st
   return result
 }
 
-export const recordCallTranscripts = defineFunction({
-  title: 'Store learner-desktop call transcripts (upsert on sessionId; the server attributes the learner\'s lines)', expose: true, scopes: ['app'],
+export const recordCallTranscripts = pikkuFunc({
+  title: 'Store learner-desktop call transcripts (upsert on sessionId; the server attributes the learner\'s lines)', expose: true, scopes: ['device'],
   input: RecordCallTranscriptsInput, output: RecordCallTranscriptsOutput,
-  func: async (services, { clientId, calls }, { session }) => {
+  func: async ({ learnerDesktopHabits, config, logger }, raw, { session }) => {
+    const { clientId, calls } = RecordCallTranscriptsInput.parse(raw)
     assertDeviceClient(session, clientId)
     const records = calls.map((c) => callRecord(typeof c.metadata.source === 'string' ? c.metadata.source : 'desktop', desktopSpeech(c), c.callId))
-    const { accepted, updated, unchanged, ...rest } = await storeCalls(services, session, clientId, records)
-    services.logger.info({ event: 'desktop-call-transcripts', clientId, accepted, updated, unchanged, ...rest })
+    const { accepted, updated, unchanged, ...rest } = await storeCalls({ learnerDesktopHabits, config }, session, clientId, records)
+    logger.info({ event: 'desktop-call-transcripts', clientId, accepted, updated, unchanged, ...rest })
     return { accepted, updated, unchanged }
   },
 })
 
-export const recordCalls = defineFunction({
-  title: 'Store meeting transcripts from any provider and grade the learner\'s speech (upsert on the provider session)', expose: true, scopes: ['app'],
+export const recordCalls = pikkuFunc({
+  title: 'Store meeting transcripts from any provider and grade the learner\'s speech (upsert on the provider session)', expose: true, scopes: ['device'],
   input: RecordCallsInput, output: RecordCallsOutput,
-  func: async (services, { clientId, calls }, { session }) => {
+  func: async ({ learnerDesktopHabits, config, logger }, raw, { session }) => {
+    const { clientId, calls } = RecordCallsInput.parse(raw)
     assertDeviceClient(session, clientId)
-    const { spooled, ...result } = await storeCalls(services, session, clientId, calls.map((item) => { const { source, speech } = ingestSpeech(item); return callRecord(source, speech) }))
-    services.logger.info({ event: 'call-transcripts-ingested', clientId, ...result, spooled })
+    const { spooled, ...result } = await storeCalls({ learnerDesktopHabits, config }, session, clientId, calls.map((item) => { const { source, speech } = ingestSpeech(item); return callRecord(source, speech) }))
+    logger.info({ event: 'call-transcripts-ingested', clientId, ...result, spooled })
     return result
   },
 })
 
-export const archiveConversationDocuments = defineFunction({
-  title: 'Spool learner-desktop chat exports as transcripts for mastery scoring', expose: true, scopes: ['app'],
+export const archiveConversationDocuments = pikkuFunc({
+  title: 'Spool learner-desktop chat exports as transcripts for mastery scoring', expose: true, scopes: ['device'],
   input: ArchiveConversationDocumentsInput, output: ArchiveConversationDocumentsOutput,
-  func: async ({ config, logger }, { clientId, documents }, { session }) => {
+  func: async ({ config, logger }, raw, { session }) => {
+    const { clientId, documents } = ArchiveConversationDocumentsInput.parse(raw)
     assertDeviceClient(session, clientId)
     let accepted = 0, updated = 0, unchanged = 0
     for (const doc of documents) {
@@ -102,10 +106,11 @@ export const archiveConversationDocuments = defineFunction({
   },
 })
 
-export const recordAppHeartbeat = defineFunction({
-  title: 'Record a learner-desktop heartbeat', expose: true, scopes: ['app'], confined: ['test-device'],
+export const recordAppHeartbeat = pikkuFunc({
+  title: 'Record a learner-desktop heartbeat', expose: true, scopes: ['device:test'],
   input: RecordAppHeartbeatInput, output: RecordAppHeartbeatOutput,
-  func: async ({ config }, h, { session }) => {
+  func: async ({ config }, raw, { session }) => {
+    const h = RecordAppHeartbeatInput.parse(raw)
     assertDeviceClient(session, h.clientId)
     // A heartbeat without a pairing report keeps the last one (older clients send none).
     await metaDbQuery(
@@ -122,8 +127,8 @@ export const recordAppHeartbeat = defineFunction({
   },
 })
 
-export const getPairingEndpoints = defineFunction({
-  title: 'Every URL this server advertises to a learner-desktop device, and how it sees that device', expose: true, readonly: true, scopes: ['app'], confined: ['test-device'],
+export const getPairingEndpoints = pikkuFunc({
+  title: 'Every URL this server advertises to a learner-desktop device, and how it sees that device', expose: true, readonly: true, scopes: ['device:test'],
   input: GetPairingEndpointsInput, output: GetPairingEndpointsOutput,
   func: async ({ config }, { clientId }, { session }) => {
     assertDeviceClient(session, clientId)
@@ -151,7 +156,7 @@ export const LearnerDesktopStatus = z.object({
   })),
 })
 
-export const getLearnerDesktopStatus = defineFunction({
+export const getLearnerDesktopStatus = pikkuFunc({
   title: 'learner-desktop devices: last heartbeat, uploads received, and whether each is silent', expose: true, readonly: true, scopes: ['admin'],
   input: Empty, output: LearnerDesktopStatus,
   func: async () => {
@@ -174,12 +179,13 @@ export const getLearnerDesktopStatus = defineFunction({
   },
 })
 
-export const pairDesktop = defineFunction({
+export const pairDesktop = pikkuFunc({
   title: 'Pair a desktop: mint a device key and hand it over as one pairing code and a learner-desktop:// link',
   description: 'Admin session only (the web app behind its human sign-in). The code carries the key: shown once, never logged. Re-pairing a device revokes its earlier keys.',
   expose: true, scopes: ['admin'],
   input: PairDesktopInput, output: PairDesktopOutput,
-  func: async ({ kysely, config, logger, auth }, { clientId }) => {
+  func: async ({ kysely, config, logger, auth }, raw) => {
+    const { clientId } = PairDesktopInput.parse(raw)
     const { key, keyId, userId } = await mintMachineKey(kysely, await auth(), deviceEmail(clientId), `device:${clientId}`)
     // One live code per device: a code shown earlier (and perhaps left on a screen or in a chat) stops working.
     const revoked = (await kysely.deleteFrom('apikey').where('referenceId', '=', userId).where('id', '!=', keyId).executeTakeFirst()).numDeletedRows
@@ -196,10 +202,10 @@ const FAILURE_TTL_MS = 60_000
 /** A read cache (not work): one GrowthBook read per 5 min, and a failure is answered from it for 60 s, so an outage costs one wait. */
 let design: { file: string; at: number; value?: z.infer<typeof SpeakingCoachDesign>; error?: Error } | undefined
 
-export const getSpeakingCoachDesign = defineFunction({
+export const getSpeakingCoachDesign = pikkuFunc({
   title: 'The deployed Speaking Coach design (variations, metrics, variables) from GrowthBook, read-only',
   description: 'Reads with a read-only GrowthBook key (LEARNER_GROWTHBOOK_READ_KEY); 5 s timeout per call, cached 5 min (a failure 60 s), 503 with the reason when GrowthBook is unconfigured or down.',
-  expose: true, readonly: true, scopes: ['app'], confined: ['test-device'],
+  expose: true, readonly: true, scopes: ['device:test'],
   input: Empty, output: SpeakingCoachDesign,
   func: async ({ config }) => {
     const file = config.growthbookReadEnvFile

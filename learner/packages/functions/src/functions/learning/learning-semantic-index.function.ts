@@ -1,5 +1,4 @@
 import { learningAdmissionPaused } from '@learner/core/lib/learning/learning-worker-runtime.js'
-import { defineSessionlessFunction } from '../../runtime/define.js'
 import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
 import { z } from 'zod'
 import { isRunActive } from '@learner/core/lib/workflow/workflow-runs.js'
@@ -53,10 +52,6 @@ export const hydrateLearningIndexSource = pikkuFunc({
 export const freezeLearningIndexStep = pikkuSessionlessFunc({
   title: 'Freeze currently queryable canonical message versions', input: LearningIndexFreezeInput, output: LearningIndexRunInput,
   func: async ({ learningSemanticIndex }, { runId, maxMessages }) => learningSemanticIndex.freeze(runId, maxMessages),
-})
-export const chunkLearningIndexStep = defineSessionlessFunction({
-  title: 'Hydrate full source and certify token-safe chunks', input: LearningIndexRunInput, output: LearningIndexBatch,
-  func: async ({ learningSemanticIndex }, { runId }) => learningSemanticIndex.chunkBatch(runId),
 })
 export const retainLearningIndexStep = pikkuSessionlessFunc({
   title: 'Reconcile and retain source chunks without LLM calls', input: LearningIndexOperationInput, output: LearningIndexOperationOutput,

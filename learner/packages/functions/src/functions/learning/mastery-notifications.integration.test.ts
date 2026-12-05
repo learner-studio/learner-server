@@ -16,6 +16,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('masteryLearnerFor (learner_test
 
   test('a device key finds a learner whose stored email has capitals', async () => {
     const services = { config: { adminEmails: [stored.toLowerCase()] }, kysely: await getKysely() } as never
-    expect(await masteryLearnerFor(services, { userId: 'u-dev', email: 'my-mac@devices.learner.invalid', scopes: ['app'] } as never)).toBe(id)
+    expect(await masteryLearnerFor(services, { userId: 'u-dev', email: 'my-mac@devices.learner.invalid', scopes: ['device'] } as never)).toBe(id)
   })
 })

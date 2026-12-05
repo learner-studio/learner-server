@@ -1,5 +1,4 @@
-import { defineFunction, defineSessionlessFunction } from '../../runtime/define.js'
-import { pikkuFunc } from '#pikku/function'
+import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
@@ -20,14 +19,15 @@ export const StartLearningExtractionBenchmarkOutput = z.object({
   sampleSize: z.number().int(),
 })
 
-export const startLearningExtractionBenchmark = defineFunction({
+export const startLearningExtractionBenchmark = pikkuFunc({
   title: 'Start learning extraction benchmark',
   description: 'Start durable v6 concept classification with a flat catalog, provisional evidence, and three correction attempts.',
   expose: true,
   scopes: ['admin'],
   input: StartLearningClassifierV6Input,
   output: StartLearningExtractionBenchmarkOutput,
-  func: async ({ workflowService }, input, { session, rpc }) => {
+  func: async (_services, raw, { session, rpc }) => {
+    const input = StartLearningClassifierV6Input.parse(raw)
     assertLearningLocalMvpEnabled()
     const manifestSize = input.manifestSize ?? input.sampleSize
     const sampleSeed = input.sampleSeed ?? (manifestSize > input.sampleSize ? randomUUID() : undefined)
@@ -39,12 +39,9 @@ export const startLearningExtractionBenchmark = defineFunction({
     }
     const sampling = { manifestSize, ...(input.maxAttempts === undefined ? {} : { maxAttempts: input.maxAttempts }), ...(input.maxBatchTokens === undefined ? {} : { maxBatchTokens: input.maxBatchTokens }), ...(sampleSeed ? { sampleSeed } : {}), ...(input.replayRunId ? { replayRunId: input.replayRunId } : {}), ...(input.backend ? { backend: input.backend } : {}), ...(input.model ? { model: input.model } : {}), ...(input.effort ? { effort: input.effort } : {}), ...(input.experimentLabel ? { experimentLabel: input.experimentLabel } : {}), ...(input.contextStrategy ? { contextStrategy: input.contextStrategy } : {}), ...(input.prepareOnly ? { prepareOnly: true } : {}) }
     const runId = await createBenchmarkRun(input.sampleSize, input.mode, sampling)
-    await workflowService.startWorkflow(
+    await rpc.startWorkflow(
       'learningExtractionBenchmarkWorkflow',
-      { runId, sampleSize: input.sampleSize, mode: input.mode, manifestSize: sampling.manifestSize, sampleSeed: sampling.sampleSeed, replayRunId: sampling.replayRunId, prepareOnly: input.prepareOnly },
-      { type: 'http', userId: session.userId },
-      rpc,
-    )
+      { runId, sampleSize: input.sampleSize, mode: input.mode, manifestSize: sampling.manifestSize, sampleSeed: sampling.sampleSeed, replayRunId: sampling.replayRunId, prepareOnly: input.prepareOnly }, { wire: { type: 'http', pikkuUserId: session.userId } })
     return { runId, sampleSize: input.sampleSize }
   },
 })
@@ -76,33 +73,6 @@ export const getLearningExtractionCorpus = pikkuFunc({
   func: async (_services, input) => {
     assertLearningLocalMvpEnabled()
     return readBenchmarkCorpusInventory(input.targetSize)
-  },
-})
-
-export const startLearningExtractionBenchmarkCli = defineSessionlessFunction({
-  title: 'Start learning extraction calibration',
-  description: 'Start a provenance-verified, provider-aware Learning extraction calibration from the local operator CLI.',
-  input: StartLearningClassifierV6Input,
-  output: StartLearningExtractionBenchmarkOutput,
-  func: async ({ workflowService }, input, { rpc }) => {
-    assertLearningLocalMvpEnabled()
-    const manifestSize = input.manifestSize ?? input.sampleSize
-    const sampleSeed = input.sampleSeed ?? (manifestSize > input.sampleSize ? randomUUID() : undefined)
-    const inventory = input.replayRunId ? null : input.contextStrategy
-      ? (await readThreeTurnExperimentPreflight(manifestSize, sampleSeed)).inventory
-      : await readBenchmarkCorpusInventory(manifestSize)
-    if (inventory && 'ready' in inventory && !inventory.ready) {
-      throw new Error(`Corpus is not ready for a ${manifestSize}-message manifest: ${inventory.uniqueEligibleTurns} eligible, ${inventory.shortfall} short`)
-    }
-    const sampling = { manifestSize, ...(input.maxAttempts === undefined ? {} : { maxAttempts: input.maxAttempts }), ...(input.maxBatchTokens === undefined ? {} : { maxBatchTokens: input.maxBatchTokens }), ...(sampleSeed ? { sampleSeed } : {}), ...(input.replayRunId ? { replayRunId: input.replayRunId } : {}), ...(input.backend ? { backend: input.backend } : {}), ...(input.model ? { model: input.model } : {}), ...(input.effort ? { effort: input.effort } : {}), ...(input.experimentLabel ? { experimentLabel: input.experimentLabel } : {}), ...(input.contextStrategy ? { contextStrategy: input.contextStrategy } : {}), ...(input.prepareOnly ? { prepareOnly: true } : {}) }
-    const runId = await createBenchmarkRun(input.sampleSize, input.mode, sampling)
-    await workflowService.startWorkflow(
-      'learningExtractionBenchmarkWorkflow',
-      { runId, sampleSize: input.sampleSize, mode: input.mode, manifestSize: sampling.manifestSize, sampleSeed: sampling.sampleSeed, replayRunId: sampling.replayRunId, prepareOnly: input.prepareOnly },
-      { type: 'cli' },
-      rpc,
-    )
-    return { runId, sampleSize: input.sampleSize }
   },
 })
 

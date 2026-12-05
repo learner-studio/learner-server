@@ -10,9 +10,11 @@ import type { Session } from '@learner/core/runtime/index.js'
 import { CI_MINT_EMAIL, createAuth, deviceEmail, sessionForUser } from '../../auth.js'
 import { mintMachineKey } from '../../devices.js'
 import { resolveEndpoints } from '../../pairing.js'
+import { PairDesktopInput } from '@learner/contract'
 import { getLearnerDesktopStatus, getPairingEndpoints, pairDesktop, recordAppHeartbeat } from './learner-desktop.function.js'
 import { getBaselineStatus, getMasteryNotifications, masteryLearnerFor, recordNotificationFeedback } from './mastery-notifications.function.js'
 import { createTestDevice, MAX_LIVE_TEST_DEVICES, MAX_TEST_DEVICES_PER_HOUR, revokeTestDevice, SEED_QUOTE, seedMasteryGain, sweepTestDevices, TEST_DEVICE_GAIN_RULE } from './test-devices.function.js'
+import { call } from '../../../test/fixtures/call.js'
 
 // CI test devices end to end on a migrated database (docs/specs/server-desktop-pairing.md, round 2).
 // Keys and codes are throwaway, and still never printed: assertions compare them, they never show them.
@@ -38,11 +40,11 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
     return verified.valid && verified.key ? sessionForUser(db.kysely, authConfig, verified.key.referenceId) : undefined
   }
   const create = async (runId = 'run-1') => {
-    const created = await out(createTestDevice.func(services, { runId, ttlMinutes: 30 }, ctx()))
+    const created = await out(call(createTestDevice, services, { runId, ttlMinutes: 30 }, ctx()))
     const payload = decode(created.pairingCode)
     return { ...created, key: payload.apiKey, session: (await sessionOf(payload.apiKey))! }
   }
-  const seed = (clientId: string, conceptId?: string) => out(seedMasteryGain.func(services, { clientId, ...(conceptId ? { conceptId } : {}) }, ctx()))
+  const seed = (clientId: string, conceptId?: string) => out(call(seedMasteryGain, services, { clientId, ...(conceptId ? { conceptId } : {}) }, ctx()))
   const userIdOf = async (clientId: string) => (await metaDbQuery<{ id: string }>(`SELECT id FROM "user" WHERE email = $1`, [deviceEmail(clientId)])).rows[0]?.id
   /** Every row keyed to a user, as the purge must leave none. */
   const footprint = async (userId: string, clientId: string) => (await metaDbQuery<Record<string, number>>(`SELECT
@@ -52,10 +54,10 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
       (SELECT count(*)::int FROM learning_notification_feedback f JOIN learning_concept_assessment_runs r USING (run_id) WHERE r.user_id = $1) AS feedback,
       (SELECT count(*)::int FROM learning_concept_assessment_replicate_summaries s JOIN learning_concept_assessment_runs r USING (run_id) WHERE r.user_id = $1) AS summaries,
       (SELECT count(*)::int FROM learner_desktop_devices WHERE client_id = $2) AS devices`, [userId, clientId])).rows[0]!
-  const beat = (session: Session, clientId: string) => recordAppHeartbeat.func(services, { clientId, appVersion: 't', captureState: 'recording', outboxDepth: 0, detail: {} }, ctx(session))
+  const beat = (session: Session, clientId: string) => call(recordAppHeartbeat, services, { clientId, appVersion: 't', captureState: 'recording', outboxDepth: 0, detail: {} }, ctx(session))
   const wipe = async () => {
     await metaDbQuery(`UPDATE learner_test_devices SET expires_at = now() - interval '1 second' WHERE revoked_at IS NULL`)
-    await sweepTestDevices.func(services, undefined, ctx())
+    await call(sweepTestDevices, services, undefined, ctx())
     await metaDbQuery(`DELETE FROM learner_test_devices`)
   }
   beforeEach(async () => { await wipe(); logs.length = 0 })
@@ -63,15 +65,15 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
 
   test('create: one pairing code that works as that test device only, with confined scopes, and is never logged', async () => {
     // The longest runId the contract allows: its key name (device:ci-<runId>-<8 hex>, 59 chars) is past Better Auth's default 32.
-    expect((await create('a'.repeat(40))).session.scopes).toEqual(['app', 'test-device'])
+    expect((await create('a'.repeat(40))).session.scopes).toEqual(['device:test'])
     const d = await create('12345-1')
     expect(/^ci-12345-1-[0-9a-f]{8}$/.test(d.clientId)).toBe(true)
     const payload = decode(d.pairingCode)
     expect([payload.apiUrl, payload.clientId]).toEqual(['https://h.example.org/learner-api', d.clientId])
-    expect(d.session.scopes).toEqual(['app', 'test-device'])
+    expect(d.session.scopes).toEqual(['device:test'])
     expect(d.session.userId).toBe((await userIdOf(d.clientId))!)
     // As that device and no other.
-    await expect(Promise.resolve().then(() => getPairingEndpoints.func(services, { clientId: 'ben-mbp' }, ctx(d.session)))).rejects.toThrow('not ben-mbp')
+    await expect(Promise.resolve().then(() => call(getPairingEndpoints, services, { clientId: 'ben-mbp' }, ctx(d.session)))).rejects.toThrow('not ben-mbp')
     expect(logs.length).toBeGreaterThan(0)
     expect(logs.some((line) => line.includes(d.key) || line.includes(d.pairingCode.slice(16)))).toBe(false)
   })
@@ -80,12 +82,12 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
     const live = await create(), old = await create()
     await metaDbQuery(`UPDATE learner_test_devices SET expires_at = now() - interval '1 second' WHERE client_id = $1`, [old.clientId])
     expect(await sessionOf(old.key)).toBeUndefined()
-    await sweepTestDevices.func(services, undefined, ctx())
+    await call(sweepTestDevices, services, undefined, ctx())
     expect(await footprint(old.session.userId, old.clientId)).toEqual({ users: 0, keys: 0, runs: 0, receipts: 0, feedback: 0, summaries: 0, devices: 0 })
-    expect((await sessionOf(live.key))?.scopes).toEqual(['app', 'test-device'])
+    expect((await sessionOf(live.key))?.scopes).toEqual(['device:test'])
     // Tombstones stay a day (the rate limit counts them), then go.
     await metaDbQuery(`UPDATE learner_test_devices SET revoked_at = now() - interval '25 hours' WHERE client_id = $1`, [old.clientId])
-    await sweepTestDevices.func(services, undefined, ctx())
+    await call(sweepTestDevices, services, undefined, ctx())
     expect((await metaDbQuery(`SELECT client_id FROM learner_test_devices`)).rows).toEqual([{ client_id: live.clientId }])
   })
 
@@ -96,8 +98,8 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
     expect(await masteryLearnerFor(services, a.session)).toBe(a.session.userId)
     const feed = await masteryNotifications(metaDbQuery, a.session.userId, { since: null, limit: 20 }, TEST_DEVICE_GAIN_RULE)
     expect(feed.map((n) => [n.runId, n.kind, n.conceptId, n.completedAt])).toEqual([[seeded.runId, 'gain', seeded.conceptId, seeded.completedAt]])
-    expect(await recordNotificationFeedback.func(services, { runId: other.runId, action: 'opened' }, ctx(a.session))).toMatchObject({ recorded: false })
-    expect(await recordNotificationFeedback.func(services, { runId: seeded.runId, action: 'opened' }, ctx(a.session))).toMatchObject({ recorded: true })
+    expect(await call(recordNotificationFeedback, services, { runId: other.runId, action: 'opened' }, ctx(a.session))).toMatchObject({ recorded: false })
+    expect(await call(recordNotificationFeedback, services, { runId: seeded.runId, action: 'opened' }, ctx(a.session))).toMatchObject({ recorded: true })
     // A second seed takes a concept the device has not read, so it is announced too; a concept it has read is refused.
     expect((await seed(a.clientId)).conceptId).not.toBe(seeded.conceptId)
     await expect(seed(a.clientId, seeded.conceptId)).rejects.toThrow('already has a reading')
@@ -107,7 +109,7 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
     const d = await create('mastery'), other = await create('other')
     const noiseBefore = await graderNoise(metaDbQuery)
     const s = await seed(d.clientId)
-    const feed = async (since: string | null, session = d.session) => (await getMasteryNotifications.func(services, { since, limit: 20 }, ctx(session))).notifications
+    const feed = async (since: string | null, session = d.session) => (await call(getMasteryNotifications, services, { since, limit: 20 }, ctx(session))).notifications
     // The feed job's first run: one new, exactly the seeded run, "▲ 50% → 65%", with the fixed synthetic quote.
     expect(await feed(null)).toEqual([{ runId: s.runId, conceptId: s.conceptId, conceptName: expect.any(String), kind: 'gain',
       percent: 65, previousPercent: 50, delta: 15, confidence: 'medium', completedAt: s.completedAt, quote: SEED_QUOTE }])
@@ -117,15 +119,15 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
     expect(await feed(null, { ...d.session, scopes: ['admin'] })).toEqual([])
     // The same rows under a real learner's calibration are withheld: the rows do not get past the rule, the declared calibration does.
     expect(await masteryNotifications(metaDbQuery, d.session.userId, { since: null, limit: 20 })).toEqual([])
-    const baseline = await getBaselineStatus.func(services, {}, ctx(d.session))
+    const baseline = await call(getBaselineStatus, services, {}, ctx(d.session))
     expect(baseline.learning).toBeObject()
     expect(baseline.coach).toBeNull()
     // Even with a habits database configured, a test device never reads the owner's coach baseline.
     const habitsOn = { db, kysely: db.kysely, logger, config: { ...config, habitsDatabaseUrl: 'postgres://unused' }, learnerDesktopHabits: () => { throw new Error('test device read the habits database') } } as never
-    expect((await getBaselineStatus.func(habitsOn, {}, ctx(d.session))).coach).toBeNull()
-    const opened = await recordNotificationFeedback.func(services, { runId: s.runId, action: 'opened' }, ctx(d.session))
+    expect((await call(getBaselineStatus, habitsOn, {}, ctx(d.session))).coach).toBeNull()
+    const opened = await call(recordNotificationFeedback, services, { runId: s.runId, action: 'opened' }, ctx(d.session))
     expect(opened).toMatchObject({ recorded: true })
-    for (const _ of [1, 2]) expect(await recordNotificationFeedback.func(services, { runId: s.runId, action: 'opened' }, ctx(d.session))).toEqual(opened)
+    for (const _ of [1, 2]) expect(await call(recordNotificationFeedback, services, { runId: s.runId, action: 'opened' }, ctx(d.session))).toEqual(opened)
     // Seeded replicate gradings never reach the grader-noise estimate every real learner's rule reads.
     expect(await graderNoise(metaDbQuery)).toEqual(noiseBefore)
   })
@@ -133,10 +135,10 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
   test('revoke deletes the device and every row it wrote, and nothing of a real device with a test-shaped id', async () => {
     const d = await create()
     const { runId } = await seed(d.clientId)
-    await recordNotificationFeedback.func(services, { runId, action: 'nice' }, ctx(d.session))
+    await call(recordNotificationFeedback, services, { runId, action: 'nice' }, ctx(d.session))
     await beat(d.session, d.clientId)
     expect(await footprint(d.session.userId, d.clientId)).toEqual({ users: 1, keys: 1, runs: 14, receipts: 14, feedback: 1, summaries: 14, devices: 1 })
-    expect(await revokeTestDevice.func(services, { clientId: d.clientId }, ctx())).toEqual({ revoked: true })
+    expect(await call(revokeTestDevice, services, { clientId: d.clientId }, ctx())).toEqual({ revoked: true })
     expect(await footprint(d.session.userId, d.clientId)).toEqual({ users: 0, keys: 0, runs: 0, receipts: 0, feedback: 0, summaries: 0, devices: 0 })
     expect(await sessionOf(d.key)).toBeUndefined()
     // A device user with a test-shaped id but no learner_test_devices row (mint-api-key and pairDesktop refuse
@@ -145,11 +147,11 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
     const { userId } = await mintMachineKey(db.kysely, auth, deviceEmail(real), `device:${real}`)
     expect(await sessionForUser(db.kysely, authConfig, userId)).toBeUndefined()
     await metaDbQuery(`INSERT INTO learner_desktop_devices(client_id, user_id, app_version, capture_state, outbox_depth) VALUES ($1, $2, 't', 'recording', 0)`, [real, userId])
-    expect(await revokeTestDevice.func(services, { clientId: real }, ctx())).toEqual({ revoked: false })
-    expect(await revokeTestDevice.func(services, { clientId: 'ci-nobody-00000000' }, ctx())).toEqual({ revoked: false })
+    expect(await call(revokeTestDevice, services, { clientId: real }, ctx())).toEqual({ revoked: false })
+    expect(await call(revokeTestDevice, services, { clientId: 'ci-nobody-00000000' }, ctx())).toEqual({ revoked: false })
     await expect(seed(real)).rejects.toBeInstanceOf(NotFoundError)
     await expect(seed('ci-nobody-00000000')).rejects.toThrow(`ci-nobody-00000000 is not a live test device`)
-    await sweepTestDevices.func(services, undefined, ctx())
+    await call(sweepTestDevices, services, undefined, ctx())
     expect(await footprint(userId, real)).toMatchObject({ users: 1, keys: 1, devices: 1 })
     await metaDbQuery(`DELETE FROM learner_desktop_devices WHERE client_id = $1`, [real])
     await metaDbQuery(`DELETE FROM apikey WHERE reference_id = $1`, [userId])
@@ -158,11 +160,11 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
 
   test('races: a seed after a revoke is refused; a heartbeat that lands after it is purged by the next sweep', async () => {
     const d = await create()
-    await revokeTestDevice.func(services, { clientId: d.clientId }, ctx())
+    await call(revokeTestDevice, services, { clientId: d.clientId }, ctx())
     await expect(seed(d.clientId)).rejects.toBeInstanceOf(NotFoundError)
     // The heartbeat's session was resolved before the revoke; its write commits after it.
     await beat(d.session, d.clientId)
-    await sweepTestDevices.func(services, undefined, ctx())
+    await call(sweepTestDevices, services, undefined, ctx())
     expect((await footprint(d.session.userId, d.clientId)).devices).toBe(0)
   })
 
@@ -178,13 +180,13 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
       if (fired) return
       fired = true
       await metaDbQuery(`UPDATE learner_test_devices SET expires_at = now() - interval '1 second' WHERE run_id = 'race'`)
-      await sweepTestDevices.func(services, undefined, ctx())
+      await call(sweepTestDevices, services, undefined, ctx())
     }
     const racing = new Proxy(db.kysely, { get: (t, p) => {
       const v = Reflect.get(t, p)
       return p === 'selectFrom' ? (...a: unknown[]) => hook((v as (...x: unknown[]) => object).apply(t, a), sweepFirst) : typeof v === 'function' ? v.bind(t) : v
     } })
-    await expect(createTestDevice.func({ ...(services as object), kysely: racing } as never, { runId: 'race', ttlMinutes: 1 }, ctx())).rejects.toBeInstanceOf(NotFoundError)
+    await expect(call(createTestDevice, { ...(services as object), kysely: racing } as never, { runId: 'race', ttlMinutes: 1 }, ctx())).rejects.toBeInstanceOf(NotFoundError)
     expect(fired).toBe(true)
     const [row] = (await metaDbQuery<{ client_id: string }>(`SELECT client_id FROM learner_test_devices WHERE run_id = 'race'`)).rows
     expect(await userIdOf(row!.client_id)).toBeUndefined()
@@ -192,7 +194,7 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
     // Defense in depth: had the user been recreated (the mint before the fix), its key gets no session.
     const recreated = await mintMachineKey(db.kysely, auth, deviceEmail(row!.client_id), `device:${row!.client_id}`)
     expect(await sessionOf(recreated.key)).toBeUndefined()
-    await sweepTestDevices.func(services, undefined, ctx())
+    await call(sweepTestDevices, services, undefined, ctx())
     expect(await footprint(recreated.userId, row!.client_id)).toMatchObject({ users: 0, keys: 0 })
   })
 
@@ -248,7 +250,7 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
   test('N2: a revoked row naming a real user is skipped by the purge: the user and its key stay', async () => {
     const { userId, key } = await mintMachineKey(db.kysely, auth, 'someone@example.org', 'learner-hook')
     await metaDbQuery(`INSERT INTO learner_test_devices(client_id, user_id, run_id, expires_at, revoked_at) VALUES ('ci-poison-0badc0de', $1, 'p', now(), now())`, [userId])
-    await sweepTestDevices.func(services, undefined, ctx())
+    await call(sweepTestDevices, services, undefined, ctx())
     expect((await metaDbQuery(`SELECT 1 FROM "user" WHERE id = $1`, [userId])).rowCount).toBe(1)
     expect((await metaDbQuery(`SELECT 1 FROM apikey WHERE reference_id = $1`, [userId])).rowCount).toBe(1)
     await metaDbQuery(`DELETE FROM learner_test_devices WHERE client_id = 'ci-poison-0badc0de'`)
@@ -258,42 +260,42 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
   })
 
   test('S3: the caps hold under concurrent creates, and a seed racing a revoke leaves nothing behind', async () => {
-    const results = await Promise.allSettled(Array.from({ length: 25 }, (_, i) => createTestDevice.func(services, { runId: `burst-${i}`, ttlMinutes: 5 }, ctx())))
+    const results = await Promise.allSettled(Array.from({ length: 25 }, (_, i) => call(createTestDevice, services, { runId: `burst-${i}`, ttlMinutes: 5 }, ctx())))
     expect(results.filter((r) => r.status === 'fulfilled').length).toBe(MAX_LIVE_TEST_DEVICES)
     expect(results.every((r) => r.status === 'fulfilled' || r.reason instanceof TooManyRequestsError)).toBe(true)
     await wipe()
     for (let i = 0; i < 4; i++) {
       const d = await create(`race-${i}`)
-      await Promise.allSettled([seed(d.clientId), Bun.sleep(i * 3).then(() => out(revokeTestDevice.func(services, { clientId: d.clientId }, ctx())))])
+      await Promise.allSettled([seed(d.clientId), Bun.sleep(i * 3).then(() => out(call(revokeTestDevice, services, { clientId: d.clientId }, ctx())))])
       // No sweep: the revoke alone must leave no reading, whichever won the row lock.
       expect(await footprint(d.session.userId, d.clientId)).toMatchObject({ users: 0, runs: 0, receipts: 0 })
     }
   })
 
   test('a leaked ci-mint key is capped: live devices and devices per hour', async () => {
-    for (let i = 0; i < MAX_LIVE_TEST_DEVICES; i++) await createTestDevice.func(services, { runId: `cap-${i}`, ttlMinutes: 5 }, ctx())
-    await expect(createTestDevice.func(services, { runId: 'cap-over', ttlMinutes: 5 }, ctx())).rejects.toBeInstanceOf(TooManyRequestsError)
+    for (let i = 0; i < MAX_LIVE_TEST_DEVICES; i++) await call(createTestDevice, services, { runId: `cap-${i}`, ttlMinutes: 5 }, ctx())
+    await expect(call(createTestDevice, services, { runId: 'cap-over', ttlMinutes: 5 }, ctx())).rejects.toBeInstanceOf(TooManyRequestsError)
     await wipe()
     await metaDbQuery(`INSERT INTO learner_test_devices(client_id, user_id, run_id, expires_at, revoked_at)
       SELECT 'ci-rate-' || i || '-0000000' || (i % 10), 'rate-' || i, 'rate', now(), now() FROM generate_series(1, $1) i`, [MAX_TEST_DEVICES_PER_HOUR])
-    await expect(createTestDevice.func(services, { runId: 'rate-over', ttlMinutes: 5 }, ctx())).rejects.toThrow('in the last hour')
+    await expect(call(createTestDevice, services, { runId: 'rate-over', ttlMinutes: 5 }, ctx())).rejects.toThrow('in the last hour')
   })
 
   test('test devices stay out of the owner\'s device dashboard and every cross-user read\'s predicate', async () => {
     const d = await create()
     await beat(d.session, d.clientId)
-    const { devices } = await getLearnerDesktopStatus.func(services, {}, ctx())
+    const { devices } = await call(getLearnerDesktopStatus, services, {}, ctx())
     expect(devices.map((x) => x.clientId)).not.toContain(d.clientId)
     expect((await metaDbQuery(`SELECT learner_test_user($1) AS test, learner_test_user('someone') AS other`, [d.session.userId])).rows[0]).toEqual({ test: true, other: false })
   })
 
   test('pairDesktop: admin only, never a ci- id, one live code per device', async () => {
-    expect(pairDesktop.meta.scopes).toEqual(['admin'])
-    expect(pairDesktop.input!.safeParse({ clientId: 'ci-run-0badc0de' }).success).toBe(false)
-    const first = await pairDesktop.func(services, { clientId: 'td-mac' }, ctx())
-    const out = await pairDesktop.func(services, { clientId: 'td-mac' }, ctx())
+    expect(pairDesktop.scopes).toEqual(['admin'])
+    expect(PairDesktopInput.safeParse({ clientId: 'ci-run-0badc0de' }).success).toBe(false)
+    const first = await call(pairDesktop, services, { clientId: 'td-mac' }, ctx())
+    const out = await call(pairDesktop, services, { clientId: 'td-mac' }, ctx())
     expect(decode(out.pairingCode).clientId).toBe('td-mac')
-    expect((await sessionOf(decode(out.pairingCode).apiKey))?.scopes).toEqual(['app'])
+    expect((await sessionOf(decode(out.pairingCode).apiKey))?.scopes).toEqual(['device'])
     // Re-pairing revokes the code shown before.
     expect(await sessionOf(decode(first.pairingCode).apiKey)).toBeUndefined()
     expect(logs.some((line) => line.includes(decode(out.pairingCode).apiKey))).toBe(false)
@@ -347,9 +349,9 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
     await blocker.end()
     for (let i = 0; (await metaDbQuery(`SELECT 1 FROM pg_stat_activity WHERE application_name = $1`, [app])).rowCount > 0; i++) { if (i > 200) throw new Error('backend lingered'); await Bun.sleep(50) }
     expect(await footprint(d.session.userId, d.clientId)).toMatchObject({ users: 1, keys: 1, runs: 14, receipts: 14 })
-    expect((await sessionOf(d.key))?.scopes).toEqual(['app', 'test-device'])
-    expect(await revokeTestDevice.func(services, { clientId: d.clientId }, ctx())).toEqual({ revoked: true })
+    expect((await sessionOf(d.key))?.scopes).toEqual(['device:test'])
+    expect(await call(revokeTestDevice, services, { clientId: d.clientId }, ctx())).toEqual({ revoked: true })
     expect(await footprint(d.session.userId, d.clientId)).toEqual({ users: 0, keys: 0, runs: 0, receipts: 0, feedback: 0, summaries: 0, devices: 0 })
-    expect(await revokeTestDevice.func(services, { clientId: d.clientId }, ctx())).toEqual({ revoked: false })
+    expect(await call(revokeTestDevice, services, { clientId: d.clientId }, ctx())).toEqual({ revoked: false })
   }, 30_000)
 })

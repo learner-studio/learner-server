@@ -103,7 +103,7 @@ export const RPC = {
   /** A desktop client with no access to this machine's disk sends its transcripts here. */
   uploadTranscript: rpc(UploadTranscriptInput, UploadTranscriptOutput, 'remote'),
   getTranscriptUploadState: rpc(GetTranscriptUploadStateInput, GetTranscriptUploadStateOutput, 'remote'),
-  // learner-desktop (docs/learner-desktop-api.md); device keys hold scope `app`.
+  // learner-desktop (docs/learner-desktop-api.md); device keys hold scope `device`.
   recordHabitEvents: rpc(Desktop.RecordHabitEventsInput, Desktop.RecordHabitEventsOutput, 'desktop'),
   recordCallTranscripts: rpc(Desktop.RecordCallTranscriptsInput, Desktop.RecordCallTranscriptsOutput, 'desktop'),
   archiveConversationDocuments: rpc(Desktop.ArchiveConversationDocumentsInput, Desktop.ArchiveConversationDocumentsOutput, 'desktop'),

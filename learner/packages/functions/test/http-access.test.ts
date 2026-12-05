@@ -7,11 +7,11 @@ import type { Session } from '@learner/core/runtime/index.js'
 // session and scope rules. No database: the owning user's session (sessionForUser) is mocked, and Better Auth is a
 // stand-in that resolves a credential to its user id from a header.
 const owners: Record<string, Session | undefined> = {
-  'u-admin': { userId: 'u-admin', email: 'a@example.org', scopes: ['admin'] },
-  'u-app': { userId: 'u-app', email: 'b@example.org', scopes: ['app'] },
-  'u-td': { userId: 'u-td', email: 'td@devices.learner.invalid', scopes: ['app', 'test-device'] },
+  'u-admin': { userId: 'u-admin', email: 'a@example.org', scopes: ['admin', 'device:test:mastery'] },
+  'u-app': { userId: 'u-app', email: 'b@example.org', scopes: ['device'] },
+  'u-td': { userId: 'u-td', email: 'td@devices.learner.invalid', scopes: ['device:test'] },
   'u-ci': { userId: 'u-ci', email: 'ci@devices.learner.invalid', scopes: ['ci-mint'] },
-  'u-dev': { userId: 'u-dev', email: 'my-mac@devices.learner.invalid', scopes: ['app'] },
+  'u-dev': { userId: 'u-dev', email: 'my-mac@devices.learner.invalid', scopes: ['device'] },
   'u-human': { userId: 'u-human', email: 'h@example.org', scopes: [] },
 }
 mock.module('@learner/functions/auth.js', () => ({ ...auth, sessionForUser: async (_k: unknown, _c: unknown, userId: string) => owners[userId] }))
@@ -74,6 +74,16 @@ describe('access over real HTTP, through the registered middleware', () => {
       // No scope at all passes the access rules (these functions list none) and is refused where the learner is chosen,
       // the first thing each body does. 422 is input validation running before the body on the empty input.
       expect([403, 422]).toContain(await rpc(name, 'u-human'))
+    }
+  })
+
+  test('/rpc: a device\'s own functions refuse no session (401); a scopeless sign-in never reaches the body', async () => {
+    expect(await rpc('getPairingEndpoints', 'u-human')).toBe(403)
+    for (const name of ['getPairingEndpoints', 'uploadTranscript', 'getTranscriptUploadState']) {
+      expect(await rpc(name)).toBe(401)
+      // The upload functions name no scope: their body refuses (403), after input validation (422) on the empty input.
+      expect([403, 422]).toContain(await rpc(name, 'u-human'))
+      expect(admitted(await rpc(name, 'u-dev'))).toBe(true)
     }
   })
 

@@ -45,7 +45,7 @@ origin, not the client API URL, and on the dev box they differ.
 
 - `GET /api/health` (both runtimes) gains `product: 'learner-server'` and
   `contract: 1`. Nothing else is exposed unauthenticated: no version, no hash.
-- RPC `getPairingEndpoints` (scope `app`, input `{ clientId }`, own device
+- RPC `getPairingEndpoints` (scope `device`, input `{ clientId }`, own device
   only): `{ topology, contract, serverVersion, endpointsVersion, api: {
   rpcBase, health }, web | null, growthbook: { app, api } | null, device: {
   pairingState, lastPairing } }`. `endpointsVersion` is a hash of the
@@ -104,7 +104,7 @@ for a Mac is the next piece.
   every invalid input; `endpointsVersion` stable and sensitive; pairing
   state for each case.
 - **Integration (learner_test):** heartbeat with `pairing` is stored;
-  `getPairingEndpoints` needs scope `app`, refuses another device's id.
+  `getPairingEndpoints` needs scope `device`, refuses another device's id.
 - **E2E (`bun run gate`, new `pairing` stage, every runtime):**
   - same-machine: API on loopback; mint a `gate-*` device with `--pairing`;
     the desktop flow reads ONLY the pairing file, checks `/api/health`'s
@@ -164,16 +164,17 @@ refuse them.
 ### Confined credentials
 
 Two new principals hold a scope that CONFINES them (`CONFINED_SCOPES` in
-`runtime/invoke.ts`): `checkAccess` refuses every external call by such a
-session unless the function names that scope in `scopes` or `confined`. A new
-function is closed to them until it opts in; the test enumerates the registry.
+`middleware/learner.middleware.ts`: `ci-mint` and `device:test`): `checkAccess` refuses every external call by such a
+session to a function that names no scope; Pikku's own scope check does the rest (`device:test` and
+`device:test:mastery` sit below `device`, so a paired device holds them too). A new
+function is closed to them until it names one; the test enumerates Pikku's function meta.
 
 | Principal | User | Scopes | May call |
 |---|---|---|---|
 | CI minter | `ci-mint@ci.learner.invalid` (`mint-api-key.ts --ci-mint`, prints the key once) | `ci-mint` | `createTestDevice`, `revokeTestDevice`, `seedMasteryGain` |
 | Test device | `ci-<runId>-<8 hex>@devices.learner.invalid` + a live `learner_test_devices` row | `app`, `test-device` | `recordAppHeartbeat`, `getPairingEndpoints`, `getMasteryNotifications`, `recordNotificationFeedback`, `getSpeakingCoachDesign` |
 
-A real device key (scope `app`, not confined) also reaches the Learning hook's transport
+A real device key (scope `device`, not confined) also reaches the Learning hook's transport
 (`beginLearningFeedbackTurn`, `submitLearningTurnFeedback`, `getLearningFeedbackCatalog`,
 `getLearningHookContext`, `recordLearningFeedbackTrace`, `recordLearningHookHealth`,
 `notifyLearningTranscriptChanged`), so the Claude Code hook on the paired Mac can teach there.
@@ -211,7 +212,7 @@ stops working (401) the moment its row is expired or revoked, before any sweep.
   ci-mint key on the test database, createTestDevice, seedMasteryGain,
   revokeTestDevice): one seeder, not two.
 - `getSpeakingCoachDesign({})` → `{ experimentId, trackingKey, name, status,
-  phase, variations, metrics, variables }` (scope `app`, test devices allowed):
+  phase, variations, metrics, variables }` (scope `device`, test devices allowed):
   `exp_speech_coach_settings_v1` read from GrowthBook's REST API with a READ-ONLY
   key (`LEARNER_GROWTHBOOK_READ_KEY` in `/etc/learner/growthbook-read.env`,
   optional `LEARNER_GROWTHBOOK_READ_URL`, default `http://127.0.0.1:3201`).

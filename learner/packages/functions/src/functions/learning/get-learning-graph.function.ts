@@ -1,5 +1,4 @@
-import { defineSessionlessFunction } from '../../runtime/define.js'
-import { pikkuFunc } from '#pikku/function'
+import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
 import { z } from 'zod'
 import { COMPUTER_SCIENCE } from '@learner/core/functions/learning/computer-science-seed.js'
 import { addLearnerState, LearningGraphSchema } from '@learner/core/functions/learning/learning-seed.js'
@@ -52,24 +51,5 @@ export const getLearningGraph = pikkuFunc({
       const assessment=current??(useExperiment?{conceptId:concept.id,assessment:item?.assessment??null,runId:item?.runId??null,status:item?.status==='pending'?'pending' as const:item?.assessment?'ready' as const:'unknown' as const,assessedAt:item?.assessedAt??null}:undefined)
       return {...concept,assessment}
     }) })
-  },
-})
-
-/**
- * The local model-facing CLI has no HTTP session. Keep that transport-specific
- * entry point separate from the authenticated dashboard RPC so the CLI can
- * query the same canonical seed without weakening the app's auth boundary.
- */
-// Stays shared: nothing calls it, and a native function nothing reaches fails codegen (PKU563); an owner finding (candidate for deletion).
-export const getLearningGraphCli = defineSessionlessFunction({
-  title: 'Get Learning Graph (CLI)',
-  description: 'Read the current learning curriculum and concept graph from the local CLI.',
-  readonly: true,
-  input: GetLearningGraphInput,
-  output: LearningGraphSchema,
-  func: async ({ learningCurriculumStore }, input) => {
-    assertLearningLocalMvpEnabled()
-    return await learningCurriculumStore.getGraph(input.curriculumId ?? COMPUTER_SCIENCE.curriculum.id)
-      ?? COMPUTER_SCIENCE
   },
 })

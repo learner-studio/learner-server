@@ -1,4 +1,5 @@
-import { defineSessionlessFunction } from '../../../runtime/define.js'
+import { pikkuSessionlessFunc } from '#pikku/function'
+import { unwindError } from '../../../lib/unwind-error.js'
 import { z } from 'zod'
 import { markIndexDirty } from '@learner/core/lib/learning/learning-index-admission.js'
 
@@ -18,23 +19,27 @@ export const LearningCliVectorE2ESummary = z.object({
   cliCompletedAt: z.string().nullable(), archivedAt: z.string().nullable(), indexedAt: z.string().nullable(), cleanedAt: z.string().nullable(),
   timings: z.record(z.string(), z.unknown()), cleanupCounts: z.record(z.string(), z.unknown()), error: z.string().nullable(),
 })
-export const FailLearningCliVectorE2EInput = z.object({ error: z.object({ message: z.string() }) })
-export const FailLearningCliVectorE2EOutput = z.object({ cleaned: z.boolean() })
 
-export const prepareLearningCliVectorE2EStep = defineSessionlessFunction({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
+export const prepareLearningCliVectorE2EStep = pikkuSessionlessFunc({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
   func: ({ learningCliVectorE2E }, input) => {
     if (!input.workflowRunId) throw new Error('Durable workflow identity required')
     return learningCliVectorE2E.prepare(input, input.workflowRunId)
   },
+  // The workflow's failure handler: a failed run fails and cleans its fixture (lib/unwind-error.ts).
+  compensate: async ({ learningCliVectorE2E }, { runId }, { workflow }) => {
+    if (!await learningCliVectorE2E.inspectOrNull(runId)) return { cleaned: false }
+    await learningCliVectorE2E.failAndClean(runId, new Error(await unwindError({ workflow })))
+    return { cleaned: true }
+  },
 })
-export const callLearningCliVectorE2EStep = defineSessionlessFunction({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
+export const callLearningCliVectorE2EStep = pikkuSessionlessFunc({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
   workflowQueued: true, workflowTimeout: '3m', workflowRetries: 0,
   func: ({ learningCliVectorE2E }, input) => learningCliVectorE2E.call(input),
 })
-export const captureLearningCliVectorE2EStep = defineSessionlessFunction({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
+export const captureLearningCliVectorE2EStep = pikkuSessionlessFunc({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
   func: ({ learningCliVectorE2E }, input) => learningCliVectorE2E.capture(input),
 })
-export const notifyLearningCliVectorE2EIndexStep = defineSessionlessFunction({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
+export const notifyLearningCliVectorE2EIndexStep = pikkuSessionlessFunc({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
   func: async ({ learningCliVectorE2E }, input, { rpc }) => {
     try {
       await markIndexDirty(input.runId)
@@ -46,29 +51,16 @@ export const notifyLearningCliVectorE2EIndexStep = defineSessionlessFunction({ i
     }
   },
 })
-export const waitLearningCliVectorE2EIndexStep = defineSessionlessFunction({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
+export const waitLearningCliVectorE2EIndexStep = pikkuSessionlessFunc({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
   workflowQueued: true, workflowTimeout: '4m', workflowRetries: 0,
   func: ({ learningCliVectorE2E }, input) => learningCliVectorE2E.waitIndexed(input),
 })
-export const verifyLearningCliVectorE2EStep = defineSessionlessFunction({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
+export const verifyLearningCliVectorE2EStep = pikkuSessionlessFunc({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
   func: ({ learningCliVectorE2E }, input) => learningCliVectorE2E.verify(input),
 })
-export const cleanupLearningCliVectorE2EStep = defineSessionlessFunction({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
+export const cleanupLearningCliVectorE2EStep = pikkuSessionlessFunc({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
   func: ({ learningCliVectorE2E }, { runId }) => learningCliVectorE2E.cleanup(runId),
 })
-export const proveLearningCliVectorE2ECleanStep = defineSessionlessFunction({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
+export const proveLearningCliVectorE2ECleanStep = pikkuSessionlessFunc({ input: LearningCliVectorE2EInput, output: LearningCliVectorE2ESummary,
   func: ({ learningCliVectorE2E }, { runId }) => learningCliVectorE2E.proveClean(runId),
-})
-export const failLearningCliVectorE2EStep = defineSessionlessFunction({
-  input: FailLearningCliVectorE2EInput, output: FailLearningCliVectorE2EOutput,
-  func: async ({ learningCliVectorE2E, workflowRunService }, { error }, { workflowStep }) => {
-    if (!workflowStep?.runId) throw new Error('CLI vector E2E compensation requires a workflow run')
-    const run = await workflowRunService.getRun(workflowStep.runId)
-    if (!run || run.workflow !== 'learningCliVectorE2EWorkflow') throw new Error('CLI vector E2E compensation received the wrong workflow run')
-    const input = LearningCliVectorE2EInput.parse(run.input)
-    const receipt = await learningCliVectorE2E.inspectOrNull(input.runId)
-    if (!receipt) return { cleaned: false }
-    await learningCliVectorE2E.failAndClean(input.runId, new Error(error.message))
-    return { cleaned: true }
-  },
 })

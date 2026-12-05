@@ -1,5 +1,5 @@
+import type { SingletonServices as WiredServices } from '../../application-types.js'
 import { pikkuSessionlessFunc } from '#pikku/function'
-import { defineSessionlessFunction, type WiredServices } from '../../runtime/define.js'
 import { z } from 'zod'
 
 import {
@@ -259,12 +259,13 @@ export const OutlineCurriculumOutput = z.object({
 })
 
 // Still shared: as a native step its output type drops the zod defaults, and the proposal workflow returns it.
-export const outlineCurriculumStep = defineSessionlessFunction({
+export const outlineCurriculumStep = pikkuSessionlessFunc({
   title: 'Transcribe published material into an outline for approval',
   input: OutlineCurriculumInput,
   output: OutlineCurriculumOutput,
-  func: async ({ logger, llmService, learningCurriculumGenerationStore, markdownReader }: GenerationServices, { runId, objective, plan, candidates }) =>
-    recordingFailure(learningCurriculumGenerationStore, runId, async () => {
+  func: async ({ logger, llmService, learningCurriculumGenerationStore, markdownReader }: GenerationServices, raw) => {
+    const { runId, objective, plan, candidates } = OutlineCurriculumInput.parse(raw)
+    return recordingFailure(learningCurriculumGenerationStore, runId, async () => {
       // Judge relevance from titles and summaries BEFORE anything is rendered.
       // The first live run proved the model can tell an unrelated course from a
       // relevant one and had no way to say so: `CurriculumOutline` requires at
@@ -321,7 +322,8 @@ export const outlineCurriculumStep = defineSessionlessFunction({
       })
       logger.info(`[curriculum] ${runId}: outline of ${outline.modules.length} module(s) awaiting approval`)
       return { outline, sources }
-    }),
+    })
+  },
 })
 
 // ---------------------------------------------------------------- step 4

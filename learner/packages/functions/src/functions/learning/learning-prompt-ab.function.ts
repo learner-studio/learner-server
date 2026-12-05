@@ -1,6 +1,6 @@
-import {defineSessionlessFunction} from '../../runtime/define.js'
 import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
-import {priorRun,startWorkflowOnce} from '../../runtime/start-once.js'
+import type {PikkuWorkflowService} from '@pikku/core/workflow'
+import {priorRun} from '../../runtime/start-once.js'
 import {z} from 'zod'
 import {metaDbQuery as q,metaDbWithClient} from '@learner/core/lib/db-metadata/_shared.js'
 import {assertLearningLocalMvpEnabled} from '@learner/core/lib/runtime-flags.js'
@@ -33,7 +33,7 @@ export const startLearningPromptAb = pikkuFunc({title:'Freeze Consolidator v2 pa
           'packages/core/src/services/learning-concept-assessment.ts',
           'packages/functions/src/functions/learning/learning-prompt-ab.function.ts',
           'packages/functions/src/wirings/learning-prompt-ab.workflow.ts',
-          'packages/functions/src/wiring/queues.ts',
+          'packages/functions/src/wirings/queues.wiring.ts',
           'packages/harness/src/langfuse-export.ts',
         ]
         const codeFiles=Object.fromEntries(await Promise.all(files.map(async path=>[path,await Bun.file(path).text()])))
@@ -132,10 +132,12 @@ export const waitLearningPromptAbJobStep = pikkuSessionlessFunc({input:PromptAbJ
     try{await job.waitForCompletion(21600000);return {status:'completed'}}catch(error){if(await job.status()==='failed')return {status:'failed'};throw error}
   },
 })
-// Stays shared: startWorkflowOnce({ child: true }) has no native form yet (recipe section 9).
-export const learningPromptAbQueue=defineSessionlessFunction({input:PromptAbItem,output:PromptAbResult,
+export const learningPromptAbQueue=pikkuSessionlessFunc({input:PromptAbItem,output:PromptAbResult,
   func:async({workflowService,locks},data,{rpc})=>locks.withLock('learning-prompt-ab-child',data.jobKey,async()=>{
-    const id=(await startWorkflowOnce(workflowService,rpc,'learningPromptAbItemWorkflow',data,'jobKey',{type:'internal'},{child:true})).workflowRunId
+    // The job's durable child, once per jobKey (runtime/start-once.ts).
+    const workflows:PikkuWorkflowService=workflowService,prior=await priorRun('learningPromptAbItemWorkflow',data,'jobKey')
+    const id=prior?.workflow_run_id??(await workflows.startWorkflow('learningPromptAbItemWorkflow',data,{type:'internal'},rpc,{inline:true})).runId
+    if(prior&&prior.status!=='completed')await workflows.runWorkflowJob(id,rpc)
     if((await workflowService.getRun(id))?.status!=='completed')throw new Error('Paired assessment child not completed; inspect original receipt')
     return {runId:data.runId,status:'completed'}
   }),

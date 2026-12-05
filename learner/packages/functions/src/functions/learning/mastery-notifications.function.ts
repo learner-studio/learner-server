@@ -1,5 +1,5 @@
+import type { SingletonServices as Services } from '../../application-types.js'
 import { pikkuFunc } from '#pikku/function'
-import { defineFunction } from '../../runtime/define.js'
 import { ForbiddenError } from '@learner/core/runtime/errors.js'
 import type { Session } from '@learner/core/runtime/index.js'
 import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
@@ -11,20 +11,19 @@ import { sql } from 'kysely'
 import { z } from 'zod'
 import { Empty } from './learning-worker-runtime.function.js'
 import { deviceClientId } from '../../auth.js'
-import type { Services } from '../../runtime/define.js'
 import { TEST_DEVICE_GAIN_RULE } from './test-devices.function.js'
 
 /**
  * Whose mastery a caller reads (docs/specs/mastery-notifications.md S2). An admin
  * reads their own, and so does a CI test device (only its seeded readings, never the
- * learner's). A device key (scope `app`) signs in as its own device user,
+ * learner's). A device key (scope `device`) signs in as its own device user,
  * which has no readings, so it reads the learner's: on a single-learner install
  * that is the first LEARNER_ADMIN_EMAILS account (lowercased, so matched on lower(email), as
  * auth.ts compares it). Anyone else is refused.
  */
 export async function masteryLearnerFor({ config, kysely }: Pick<Services, 'config' | 'kysely'>, session: Session): Promise<string> {
-  if (session.scopes.includes('admin') || session.scopes.includes('test-device')) return session.userId
-  if (!session.scopes.includes('app') || !deviceClientId(session)) throw new ForbiddenError('Missing scope: admin or app')
+  if (session.scopes.includes('admin') || session.scopes.includes('device:test')) return session.userId
+  if (!session.scopes.includes('device') || !deviceClientId(session)) throw new ForbiddenError('Missing scope: admin or device')
   const email = config.adminEmails[0]
   const learner = email ? await kysely.selectFrom('user').select('id').where(sql`lower(email)`, '=', email).executeTakeFirst() : undefined
   if (!learner) throw new ForbiddenError('No learner account on this server (LEARNER_ADMIN_EMAILS)')
@@ -38,34 +37,34 @@ export async function masteryLearnerFor({ config, kysely }: Pick<Services, 'conf
  * again where the learner is chosen. Anyone else is refused, as in `masteryLearnerFor`.
  */
 export async function hookLearnerFor(services: Pick<Services, 'config' | 'kysely'>, session: Session): Promise<string> {
-  if (session.scopes.includes('test-device')) throw new ForbiddenError('A test-device credential cannot call the Learning hook')
+  if (session.scopes.includes('device:test')) throw new ForbiddenError('A test-device credential cannot call the Learning hook')
   return masteryLearnerFor(services, session)
 }
 
-// The three confined functions stay shared: Pikku's runtime meta does not carry `tags`, so a native one cannot admit a test device.
-export const getMasteryNotifications = defineFunction({
+// The three functions a test device may call besides its own: `device:test:mastery`, which device, test device and admin sessions all hold (wirings/scopes.wiring.ts).
+export const getMasteryNotifications = pikkuFunc({
   title: 'Mastery gains and first clear readings since a time, newest first',
   description: 'Positive only: first high-confidence readings and gains of at least +10 over the best earlier medium/high reading. Device key or admin session.',
-  expose: true, readonly: true, confined: ['test-device'],
+  expose: true, readonly: true, scopes: ['device:test:mastery'],
   input: GetMasteryNotificationsInput, output: GetMasteryNotificationsOutput,
-  func: async (services, { since, limit }, { session }) => {
-    const userId = await masteryLearnerFor(services, session)
+  func: async ({ config, kysely }, { since, limit }, { session }) => {
+    const userId = await masteryLearnerFor({ config, kysely }, session)
     // A test device's synthetic history is read with its declared calibration; the rule itself is unchanged.
-    const rule = session.scopes.includes('test-device') ? TEST_DEVICE_GAIN_RULE : undefined
+    const rule = session.scopes.includes('device:test') ? TEST_DEVICE_GAIN_RULE : undefined
     return { notifications: await masteryNotifications(metaDbQuery, userId, { since, limit }, rule) }
   },
 })
 
-export const getBaselineStatus = defineFunction({
+export const getBaselineStatus = pikkuFunc({
   title: 'How far the learning and Speaking Coach baselines are, and the pace toward them',
   description: 'Learning: concepts tracking (one high or two medium readings) out of those the learner was exposed to. Coach: current-version speech turns per arm against the sample size the experiment needs.',
-  expose: true, readonly: true, confined: ['test-device'],
+  expose: true, readonly: true, scopes: ['device:test:mastery'],
   input: Empty, output: BaselineStatus,
-  func: async (services, _data, { session }) => {
-    const userId = await masteryLearnerFor(services, session)
+  func: async ({ config, kysely, learnerDesktopHabits }, _data, { session }) => {
+    const userId = await masteryLearnerFor({ config, kysely }, session)
     const learning = await learningBaseline(metaDbQuery, userId)
     // The coach half is the real learner's habits database: never a test device's.
-    const coach = services.config.habitsDatabaseUrl && !session.scopes.includes('test-device') ? coachBaseline(await services.learnerDesktopHabits().coachArmCounts()) : null
+    const coach = config.habitsDatabaseUrl && !session.scopes.includes('device:test') ? coachBaseline(await learnerDesktopHabits().coachArmCounts()) : null
     return {
       learning: { have: learning.have, need: learning.need, pacePerDay: learning.pacePerDay, daysLeft: learning.daysLeft },
       coach,
@@ -73,12 +72,12 @@ export const getBaselineStatus = defineFunction({
   },
 })
 
-export const recordNotificationFeedback = defineFunction({
+export const recordNotificationFeedback = pikkuFunc({
   title: 'What the learner did with a mastery notification (opened, nice, not right, ignored)',
   description: 'Idempotent per (run, action). recorded is false for a run that is not one of the learner\'s live readings.',
-  expose: true, confined: ['test-device'],
+  expose: true, scopes: ['device:test:mastery'],
   input: RecordNotificationFeedbackInput, output: RecordNotificationFeedbackOutput,
-  func: async (services, data, { session }) => saveNotificationFeedback(metaDbQuery, await masteryLearnerFor(services, session), data),
+  func: async ({ config, kysely }, data, { session }) => saveNotificationFeedback(metaDbQuery, await masteryLearnerFor({ config, kysely }, session), data),
 })
 
 export const getMasteryProgress = pikkuFunc({

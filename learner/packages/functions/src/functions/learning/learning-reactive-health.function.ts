@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { pikkuFunc, pikkuSessionlessFunc, pikkuVoidFunc } from '#pikku/function'
-import { defineSessionlessFunction } from '../../runtime/define.js'
 import { priorRun } from '../../runtime/start-once.js'
 import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
 import { assertLearningLocalMvpEnabled } from '@learner/core/lib/runtime-flags.js'
@@ -38,12 +37,13 @@ export const measureLearningReactiveHealthStep = pikkuSessionlessFunc({
 })
 
 /** Fails (and so fails its workflow run, with the reason) when any owner's grading has stalled. */
-// Still shared: its input has nested defaults, which Pikku's JSON-schema validation does not apply.
-export const assertLearningReactiveMovingStep = defineSessionlessFunction({
+// Its input has nested defaults, which Pikku's JSON-schema validation does not apply, so the body parses it.
+export const assertLearningReactiveMovingStep = pikkuSessionlessFunc({
   title: 'Fail when reactive grading has stalled', input: StallCheckMeasured, output: StallCheckResult,
-  func: async ({ logger }, { owners }) => {
+  func: async ({ logger }, raw) => {
+    const { owners } = StallCheckMeasured.parse(raw)
     const messages = owners.flatMap(o => o.messages.map(m => `${o.userId}: ${m}`))
-    const status = owners.some(o => o.status === 'error') ? 'error' : owners.some(o => o.status === 'warning') ? 'warning' : 'ok'
+    const status: 'error' | 'warning' | 'ok' = owners.some(o => o.status === 'error') ? 'error' : owners.some(o => o.status === 'warning') ? 'warning' : 'ok'
     if (status === 'error') {
       logger.error({ event: 'learning-reactive-stalled', messages })
       throw new Error(`${STALL_VERDICT_PREFIX}${messages.join(' | ')}`)
@@ -91,7 +91,7 @@ export const reconcileLearningIndexVectorsStep = pikkuSessionlessFunc({
 
 export const LearningReactiveOwnerInput = z.object({ userId: z.string() })
 // Still shared: as a native step its output type drops the zod defaults, and the recovery workflow returns it.
-export const planLearningReactiveRecoveryStep = defineSessionlessFunction({
+export const planLearningReactiveRecoveryStep = pikkuSessionlessFunc({
   title: 'Count blocked concepts, which are releasable (no paid call reserved), and the paid calls recovery would make', input: LearningReactiveOwnerInput, output: ReactiveRecoveryPlan,
   func: async (_services, { userId }) => planReactiveRecovery(userId),
 })

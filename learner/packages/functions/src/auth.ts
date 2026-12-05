@@ -41,7 +41,7 @@ export type Auth = ReturnType<typeof createAuth>
 /**
  * A desktop client signs in as its own device user, `<clientId>@devices.learner.invalid`.
  * The `.invalid` TLD can never complete a Google sign-in, so only
- * `mint-api-key.ts --device` creates one. A device user holds the `app` scope
+ * `mint-api-key.ts --device` creates one. A device user holds the `device` scope
  * and nothing else, and its clientId is fixed by its email.
  */
 export const DEVICE_EMAIL_DOMAIN = 'devices.learner.invalid'
@@ -60,8 +60,9 @@ export function deviceClientId(session: Pick<Session, 'email'> | undefined): str
 export const CI_MINT_EMAIL = 'ci-mint@ci.learner.invalid'
 
 /**
- * The session for a user: identity, plus `admin` for an admin email, `ci-mint` for the CI minter,
- * `app` for a device user and `app` + `test-device` for a live test device. A test device whose
+ * The session for a user: identity, plus its scopes (wirings/scopes.wiring.ts): `admin` (and
+ * `device:test:mastery`, the mastery feed a device reads) for an admin email, `ci-mint` for the CI
+ * minter, `device` for a device user and `device:test` for a live test device. A test device whose
  * row is expired or revoked has no session at all, whether or not the sweep has run.
  */
 export async function sessionForUser(kysely: Kysely<DB>, config: Pick<AuthConfig, 'adminEmails'>, userId: string): Promise<Session | undefined> {
@@ -71,8 +72,8 @@ export async function sessionForUser(kysely: Kysely<DB>, config: Pick<AuthConfig
   // after its purge (createTestDevice mints without creating, mint-api-key and pairDesktop refuse ci- ids): no session either.
   if (!user || user.test === false || (user.test === null && deviceClientId(user)?.startsWith('ci-'))) return undefined
   const email = user.email.toLowerCase()
-  const scopes = config.adminEmails.includes(email) ? ['admin'] : email === CI_MINT_EMAIL ? ['ci-mint']
-    : deviceClientId(user) ? (user.test ? ['app', 'test-device'] : ['app']) : []
+  const scopes = config.adminEmails.includes(email) ? ['admin', 'device:test:mastery'] : email === CI_MINT_EMAIL ? ['ci-mint']
+    : deviceClientId(user) ? [user.test ? 'device:test' : 'device'] : []
   return { userId: user.id, email: user.email, scopes }
 }
 

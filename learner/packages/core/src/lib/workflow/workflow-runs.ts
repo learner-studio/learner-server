@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { WorkflowRun, WorkflowRunService } from '../../runtime/types.js'
 import type { WorkflowService } from '../../runtime/types.js'
 
@@ -5,6 +6,8 @@ import type { WorkflowService } from '../../runtime/types.js'
  * `compensation_failed` when an undo itself failed. */
 export const TERMINAL_WORKFLOW_STATUSES: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled', 'compensated', 'compensation_failed'])
 const WORKFLOW_STATUSES = ['running', 'suspended', 'completed', 'failed', 'cancelled', 'compensated', 'compensation_failed'] as const
+/** A run's status as an output field: every status a run can hold, `compensating` included. */
+export const WorkflowRunStatus = z.enum([...WORKFLOW_STATUSES, 'compensating'])
 export const isTerminalStatus = (status: string) => TERMINAL_WORKFLOW_STATUSES.has(status)
 /** The terminal statuses of a run that ended without completing: every one but `completed`. */
 export const STOPPED_WORKFLOW_STATUSES: readonly string[] = ['failed', 'cancelled', 'compensated', 'compensation_failed']

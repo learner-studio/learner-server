@@ -68,7 +68,7 @@ export async function submitLiveTurnFeedback(services: LiveTurnServices, userId:
   }
   const started = Date.now()
   let settings: LearningPolicySettings | undefined
-  const base = { datasetTag: 'dev1' as const, foundationFirst: row.foundation_first, policyRevision: 'task-teaching-v2' as const, requestId: input.turnId }
+  const base = { datasetTag: 'dev1' as const, foundationFirst: row.foundation_first, policyRevision: 'task-teaching-v2' as const, requestId: input.turnId, alerts: [] as string[], alertKey: null }
   try {
     let decision: TurnDecision | null = row.injected === null ? null : row
     let experimentId: string | null = null

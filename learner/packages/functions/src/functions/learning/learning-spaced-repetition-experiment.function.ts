@@ -1,5 +1,4 @@
-import { defineSessionlessFunction } from '../../runtime/define.js'
-import { pikkuSessionlessFunc } from '#pikku/function'
+import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
 import { z } from 'zod'
 import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
 import { LIVE_CATALOG_VERSION } from '@learner/core/lib/learning/learning-live-feedback.js'
@@ -25,15 +24,16 @@ export const prepareSpacedRepetitionExperimentStep = pikkuSessionlessFunc({
 
 /** One prompt end to end: seed its fixture user, open the turn, submit the matches through the live
  * submit path under the case's policy, read the stored decision back. Re-running reseeds from scratch. */
-export const runSpacedRepetitionCaseStep = defineSessionlessFunction({
+export const runSpacedRepetitionCaseStep = pikkuSessionlessFunc({
   input: SpacedRepetitionCaseRef, output: SpacedRepetitionResult,
-  func: async (services, { runId, caseId }) => {
+  func: async ({ config, kysely, learningVectorTurns, learningCurriculumStore, logger }, { runId, caseId }) => {
+    const services = { config, kysely, learningVectorTurns, learningCurriculumStore, logger }
     const c = caseById(caseId)
-    const graphs = await services.learningCurriculumStore.listGraphs()
+    const graphs = await learningCurriculumStore.listGraphs()
     const { userId } = await seedSpacedRepetitionCase(runId, c, graphs, new Date())
     const session = { userId, scopes: ['admin'] }
     const turnId = experimentTurnId(runId, caseId)
-    await beginLearningFeedbackTurn.func(services, { sessionId: EXPERIMENT_SESSION, turnId, message: c.message, foundationFirst: true, catalogVersion: LIVE_CATALOG_VERSION }, { session } as never)
+    await beginLearningFeedbackTurn.func(services as never, { sessionId: EXPERIMENT_SESSION, turnId, message: c.message, foundationFirst: true, catalogVersion: LIVE_CATALOG_VERSION }, { session } as never)
     const started = Date.now()
     const submitted = await submitLiveTurnFeedback(services, userId, { sessionId: EXPERIMENT_SESSION, turnId, catalogVersion: LIVE_CATALOG_VERSION, matches: c.matches as never, taughtConceptIds: [] }, async () => casePolicy(c), new Set())
     const stored = (await metaDbQuery<{ review_concept_id: string | null }>('SELECT review_concept_id FROM learning_live_feedback_turns WHERE user_id=$1 AND session_id=$2 AND turn_id=$3', [userId, EXPERIMENT_SESSION, turnId])).rows[0]
@@ -54,4 +54,15 @@ export const exportSpacedRepetitionExperimentStep = pikkuSessionlessFunc({
 export const verifySpacedRepetitionExportStep = pikkuSessionlessFunc({
   input: SpacedRepetitionVerifyInput, output: SpacedRepetitionAny,
   func: async (_services, { runId, expected }) => verifySpacedRepetitionExport(runId, expected),
+})
+
+export const SpacedRepetitionStarted = z.object({ workflowRunId: z.string() })
+
+/** The operator's start for the experiment (it was started only by its test before ALL-41). It seeds and then
+ * removes fixture users, so run it against learner_test. */
+export const startSpacedRepetitionExperiment = pikkuFunc({
+  title: 'Start the spaced-repetition experiment', expose: true, scopes: ['admin'],
+  input: SpacedRepetitionRun, output: SpacedRepetitionStarted,
+  func: async (_services, input, { session, rpc }) =>
+    ({ workflowRunId: (await rpc.startWorkflow('learningSpacedRepetitionExperimentWorkflow', input, { wire: { type: 'http', pikkuUserId: session.userId } })).runId }),
 })

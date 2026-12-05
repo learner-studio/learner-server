@@ -1,9 +1,8 @@
-import { pikkuFunc } from "#pikku/function";
-import { defineFunction } from "../../runtime/define.js";
+import { pikkuFunc } from '#pikku/function'
 import { NotFoundError } from "@learner/core/runtime/errors.js";
 import { z } from "zod";
 import { sql } from "kysely";
-import { getRunUserId } from "@learner/core/lib/workflow/workflow-runs.js";
+import { WorkflowRunStatus, getRunUserId } from "@learner/core/lib/workflow/workflow-runs.js";
 import { LosslessArchiveProofOutput } from "../workflows/learning/lossless-archive-proof-steps.function.js";
 
 export const StartLearningLosslessArchiveProofInput = z.object({});
@@ -14,7 +13,7 @@ export const GetLearningLosslessArchiveProofInput = z.object({
   runId: z.string().uuid(),
 });
 export const GetLearningLosslessArchiveProofOutput = z.object({
-  status: z.enum(["running", "suspended", "completed", "failed", "cancelled"]),
+  status: WorkflowRunStatus,
   result: LosslessArchiveProofOutput.nullable(),
 });
 export const GetLearningLosslessArchiveProofHistoryInput = z.object({});
@@ -37,7 +36,7 @@ export const startLearningLosslessArchiveProof = pikkuFunc({
     ),
 });
 
-export const getLearningLosslessArchiveProof = defineFunction({
+export const getLearningLosslessArchiveProof = pikkuFunc({
   title: "Read isolated lossless archive proof",
   expose: true,
   readonly: true,

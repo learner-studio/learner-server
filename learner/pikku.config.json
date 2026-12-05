@@ -12,7 +12,7 @@
   },
   "scaffold": {
     "pikkuDir": "packages/functions/src/scaffold",
-    "rpc": false,
+    "rpc": true,
     "scenarios": false,
     "workflow": false,
     "agent": false,

@@ -1,9 +1,8 @@
 import { learningAdmissionPaused } from '@learner/core/lib/learning/learning-worker-runtime.js'
 import { pikkuFunc } from '#pikku/function'
-import { defineFunction } from '../../runtime/define.js'
 import { NotFoundError } from '@learner/core/runtime/errors.js'
 import { z } from 'zod'
-import { isRunActive } from '@learner/core/lib/workflow/workflow-runs.js'
+import { WorkflowRunStatus, isRunActive } from '@learner/core/lib/workflow/workflow-runs.js'
 import {
   LosslessArchiveBatchResult, LosslessArchiveRunInput, LosslessArchiveStartInput, LosslessArchiveStatusOutput,
 } from '@learner/core/lib/learning/lossless-archive-schemas.js'
@@ -11,7 +10,7 @@ import {
 export const StartLearningLosslessArchiveInput = LosslessArchiveStartInput
 export const EmptyLosslessArchiveInput = z.object({})
 export const GetLearningLosslessArchiveSweepOutput = z.object({
-  status: z.enum(['running', 'suspended', 'completed', 'failed', 'cancelled']),
+  status: WorkflowRunStatus,
   result: LosslessArchiveBatchResult.nullable(),
 })
 export const VerifyLearningLosslessArchiveVersionInput = z.object({ versionId: z.string().uuid() })
@@ -40,7 +39,7 @@ export const startLearningLosslessArchiveSweep = pikkuFunc({
   },
 })
 
-export const getLearningLosslessArchiveSweep = defineFunction({
+export const getLearningLosslessArchiveSweep = pikkuFunc({
   title: 'Inspect a lossless CLI archive run', expose: true, readonly: true, scopes: ['admin'],
   input: LosslessArchiveRunInput, output: GetLearningLosslessArchiveSweepOutput,
   func: async ({ workflowRunService }, { runId }) => {

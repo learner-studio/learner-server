@@ -30,7 +30,7 @@ const CODE_FILES=[
   'packages/llm/src/services/typesafe-decision-service.ts',
   'packages/functions/src/functions/learning/learning-mastery-model-comparison.function.ts',
   'packages/functions/src/wirings/learning-mastery-model-comparison.workflow.ts',
-  'packages/functions/src/wiring/queues.ts',
+  'packages/functions/src/wirings/queues.wiring.ts',
 ]
 
 export const startLearningMasteryModelComparison=pikkuFunc({title:'Freeze a mastery model comparison (Claude reference, Flash, Jev) and start it',expose:true,scopes:['admin'],input:MasteryAbStart,output:MasteryAbAny,

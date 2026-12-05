@@ -1,50 +1,20 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { FUNCTION } from '@learner/functions/runtime/define.js'
-import { buildRegistry } from '@learner/functions/functions/registry.js'
-import { QUEUES, SCHEDULES } from '@learner/functions/wiring/queues.js'
-import { ROUTES } from '@learner/functions/http/routes.js'
 
 const ROOT = join(import.meta.dir, '..')
 const read = (path: string) => readFileSync(join(ROOT, path), 'utf8')
-const registry = buildRegistry()
 // A step call `workflow.do('<label>', '<function>', ...)`; the workflows the inspector built a graph for (read per test).
 const STEP = /\.do\(\s*'[^']*'\s*,\s*'(\w+)'/g
 const META = join(ROOT, '.pikku/workflow/meta')
 const workflowMetas = () => readdirSync(META).filter((f) => !f.includes('-verbose'))
 const workflowNames = () => new Set(workflowMetas().map((f) => f.replace(/\.gen\.json$/, '')))
-// Every workflow body: the copies of shared ones (src/generated/workflows) and the Pikku-native ones elsewhere in src.
+// Every workflow body in src.
 const SRC = join(ROOT, 'src')
-const workflowBodies = () => [
-  ...readdirSync(join(ROOT, 'src/generated/workflows')).map((f) => read(`src/generated/workflows/${f}`)),
-  ...[...new Bun.Glob('**/*.ts').scanSync({ cwd: SRC })].filter((f) => !f.endsWith('.test.ts') && !f.includes('generated/'))
-    .map((f) => readFileSync(join(SRC, f), 'utf8')).filter((source) => /=\s*pikkuWorkflowFunc\(/.test(source)),
-]
+const workflowBodies = () => [...new Bun.Glob('**/*.ts').scanSync({ cwd: SRC })].filter((f) => !f.endsWith('.test.ts'))
+  .map((f) => readFileSync(join(SRC, f), 'utf8')).filter((source) => /=\s*pikkuWorkflowFunc\(/.test(source))
 
-describe('generated wiring', () => {
-  test('is up to date with the shared definitions', async () => {
-    const proc = Bun.spawn(['bun', 'scripts/gen-wiring.ts', '--check'], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' })
-    const [err, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited])
-    expect(err).toBe('')
-    expect(code).toBe(0)
-  })
-
-  test('wraps every shared function exactly once, keeping its exposure', () => {
-    const source = read('src/generated/functions.gen.ts')
-    for (const [name, def] of registry) {
-      if (def[FUNCTION] === 'workflow') continue
-      const line = source.split('\n').filter((l) => l.startsWith(`export const ${name} = `))
-      expect(line).toHaveLength(1)
-      expect(line[0]!.includes('expose: true')).toBe(Boolean(def.meta.expose))
-    }
-  })
-
-  test('the framework inspector registered every shared function', () => {
-    const registered = JSON.parse(read('.pikku/function/pikku-functions-meta.gen.json'))
-    expect([...registry.keys()].filter((name) => !(name in registered))).toEqual([])
-  })
-
+describe('workflow wiring', () => {
   // 2026-11-11: `x = (await workflow.do(..., 'step', ...)).field` became a `set` node holding the call
   // as text. Codegen stayed clean, the step was never registered, and the live run failed with
   // "Function not found". Every step call must be a graph node and a registered function.
@@ -92,39 +62,26 @@ describe('generated wiring', () => {
     const started = new Set<string>()
     for (const dir of [SRC]) {
       for (const file of new Bun.Glob('**/*.ts').scanSync({ cwd: dir })) {
-        if (file.endsWith('.test.ts') || file.includes('generated/')) continue
+        if (file.endsWith('.test.ts')) continue
         const source = readFileSync(join(dir, file), 'utf8')
-        // startWorkflow('<name>', ...) and startWorkflowOnce(service, rpc, '<name>', ...)
-        for (const [, name] of source.matchAll(/startWorkflow(?:Once)?\(\s*(?:[\w.!]+\s*,\s*){0,2}'(\w+)'/g)) started.add(name!)
+        // rpc.startWorkflow('<name>', ...) and workflows.startWorkflow('<name>', ...)
+        for (const [, name] of source.matchAll(/startWorkflow\(\s*'(\w+)'/g)) started.add(name!)
       }
     }
     expect(started.size).toBeGreaterThan(10)
     expect([...started].filter((name) => !workflows.has(name))).toEqual([])
   })
 
-  // The framework dropped step `onError`; a workflow's handler is the compensate of its FIRST step (gen-wiring.ts),
-  // which the newest-first unwind runs last and once. Elsewhere a compensate would run the handler again.
-  // The meta list is the guard that no failure handler is lost: converting a workflow or its first step to Pikku-native
-  // never shrinks it (the native first step carries `compensate` itself; only the wrapper lines below move).
-  test('a shared onError handler compensates its workflow\'s first step only, and no body keeps onError', () => {
+  // The framework dropped step `onError`; a workflow's failure handler is the compensate of its FIRST step
+  // (lib/unwind-error.ts), which the newest-first unwind runs last and once. Elsewhere a compensate would run it again.
+  test('a failure handler is the compensate of its workflow\'s first step only, and no body keeps onError', () => {
     const meta = JSON.parse(read('.pikku/function/pikku-functions-meta.gen.json')) as Record<string, { compensate?: boolean }>
     expect(Object.keys(meta).filter((name) => meta[name]!.compensate).sort()).toEqual(['preflightLearningHindsightNativePilot', 'prepareLearningCliVectorE2EStep'])
-    const source = read('src/generated/functions.gen.ts')
-    expect(source).toMatch(/preflightLearningHindsightNativePilot = .*compensateWith\('failLearningHindsightNativePilot'/)
-    expect(source).toMatch(/prepareLearningCliVectorE2EStep = .*compensateWith\('failLearningCliVectorE2EStep'/)
     expect(workflowBodies().filter((source) => source.includes('onError'))).toEqual([])
   })
 
-  test('wires every route, queue and schedule of the shared tables', () => {
-    expect(read('src/wirings/generated/http.gen.ts').match(/^wireHTTP\(/gm)).toHaveLength(ROUTES.length)
-    expect(read('src/wirings/generated/queues.gen.ts').match(/^wireQueueWorker\(/gm)).toHaveLength(QUEUES.length)
-    expect(read('src/wirings/generated/schedules.gen.ts').match(/^wireScheduler\(/gm)).toHaveLength(SCHEDULES.length)
-  })
-
   test('workflow bodies call their steps by literal name, with no casts', () => {
-    const workflows = [...registry].filter(([, def]) => def[FUNCTION] === 'workflow').map(([name]) => name)
     const bodies = workflowBodies().join('\n')
-    for (const name of workflows) expect(bodies).toMatch(new RegExp(`export const ${name}\\s*=\\s*pikkuWorkflowFunc\\(`))
     // Every step call names its function with a string literal (or is an inline step body).
     const calls = [...bodies.matchAll(/\.do\(\s*(?:'[^']*'|"[^"]*"|`[^`]*`)\s*,\s*([^,)]+)/g)].map((m) => m[1]!.trim())
     expect(calls.length).toBe(bodies.match(/\.do\(/g)!.length)

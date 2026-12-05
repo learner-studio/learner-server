@@ -160,7 +160,7 @@ export function withCliTelemetry<T>(
 
 /**
  * The context of the nearest `withCliTelemetry` scope, or `{}`. Under the Pikku runtime that is the call scope of the
- * outermost function (functions/src/runtime/adapt.ts): `jobId` is the workflow run of the step being executed.
+ * outermost function (functions/src/middleware/learner.middleware.ts, learnerCallScope): `jobId` is the workflow run of the step being executed.
  */
 export const currentCliContext = (): CliTelemetryContext => (observerRegistry.getCurrentCliScope()?.context ?? {}) as CliTelemetryContext;
 

@@ -190,8 +190,7 @@ advertised API URL (`LEARNER_PUBLIC_API_URL`; loopback means same-machine).
   the tables into the `learner` DB can come later.
 - New functions follow the existing pattern
   (`packages/functions/src/functions/learning/*.function.ts`, `expose: true`,
-  `scopes: ['app']`), are added to `packages/contract/src/rpc.ts`, and are
-  followed by a run of `bun scripts/gen-registry.ts`.
+  `scopes: ['device']`), and are added to `packages/contract/src/rpc.ts`.
 - Add an alert when no heartbeat has arrived for 24 h while capture is
   expected to be on. Use `lastVaultExportAt` to report "no exports" separately
   from "sync broken".

@@ -1,6 +1,6 @@
+import { pikkuFunc } from '#pikku/function'
 import { CompleteAgyLearningTurnInput, CompleteAgyLearningTurnOutput } from '@learner/contract'
 import { saveAgyCompletion } from '@learner/core/lib/learning/learning-agy-completion.js'
-import { defineFunction } from '../../runtime/define.js'
 import { assertLearningLocalMvpEnabled } from '@learner/core/lib/runtime-flags.js'
 import {
   BeginLearningFeedbackTurnInput,BeginLearningFeedbackTurnOutput,SubmitLearningTurnFeedbackInput,SubmitLearningTurnFeedbackOutput,
@@ -12,19 +12,20 @@ import { beginLiveTurn, submitLiveTurnFeedback } from '@learner/core/lib/learnin
 import { hookLearnerFor } from './mastery-notifications.function.js'
 import { readReactiveGradingAlerts, withGradingAlerts } from '@learner/core/lib/learning/learning-reactive-health.js'
 
-export const getLearningFeedbackCatalog=defineFunction({
+export const getLearningFeedbackCatalog=pikkuFunc({
   title:'Get the versioned live Learning concept catalog',expose:true,readonly:true,
   input:LearningFeedbackCatalogInput,output:LearningFeedbackCatalogOutput,
-  func:async(services,_input,{session})=>{await hookLearnerFor(services,session);assertLearningLocalMvpEnabled();return {catalogVersion:LIVE_CATALOG_VERSION,catalog:LIVE_CATALOG}},
+  func:async({config,kysely},raw,{session})=>{
+    LearningFeedbackCatalogInput.parse(raw);await hookLearnerFor({config,kysely},session);assertLearningLocalMvpEnabled();return {catalogVersion:LIVE_CATALOG_VERSION,catalog:LIVE_CATALOG}},
 })
 
-export const beginLearningFeedbackTurn=defineFunction({
+export const beginLearningFeedbackTurn=pikkuFunc({
   title:'Initialize provisional Learning feedback for a human turn',expose:true,
   input:BeginLearningFeedbackTurnInput,output:BeginLearningFeedbackTurnOutput,
-  func:async (services,input,{session})=>{
-    const userId=await hookLearnerFor(services,session)
+  func:async ({config,kysely,logger},raw,{session})=>{
+    const input = BeginLearningFeedbackTurnInput.parse(raw)
+    const userId=await hookLearnerFor({config,kysely},session)
     assertLearningLocalMvpEnabled()
-    const {logger}=services
     // The reactive grading alarm reaches the person on their next prompt; a failed read never blocks the turn.
     return withGradingAlerts(beginLiveTurn(userId,BeginLearningFeedbackTurnInput.parse(input)),
       ()=>readReactiveGradingAlerts(userId,process.env.LEARNER_SCHEDULES_ENABLED==='true'),
@@ -33,23 +34,24 @@ export const beginLearningFeedbackTurn=defineFunction({
 })
 
 /** One atomic provisional write; retrying only repeats the read, never changes mastery. */
-export const submitLearningTurnFeedback=defineFunction({
+export const submitLearningTurnFeedback=pikkuFunc({
   title:'Submit provisional human evidence and retrieve non-repeating guidance',expose:true,
   input:SubmitLearningTurnFeedbackInput,output:SubmitLearningTurnFeedbackOutput,
-  func:async (services,input,{session})=>{
-    const userId=await hookLearnerFor(services,session)
+  func:async ({config,kysely,learningVectorTurns,learningCurriculumStore,logger},input,{session})=>{
+    const userId=await hookLearnerFor({config,kysely},session)
     assertLearningLocalMvpEnabled()
-    return submitLiveTurnFeedback(services,userId,SubmitLearningTurnFeedbackInput.parse(input),loadLearningPolicy)
+    return submitLiveTurnFeedback({learningVectorTurns,learningCurriculumStore,logger},userId,SubmitLearningTurnFeedbackInput.parse(input),loadLearningPolicy)
   },
 })
 
 /** One authenticated, replay-safe witness for the last native assistant step. */
-export const completeAgyLearningTurn = defineFunction({
+export const completeAgyLearningTurn = pikkuFunc({
   title: 'Record a completed interactive AGY turn', expose: true,
   input: CompleteAgyLearningTurnInput, output: CompleteAgyLearningTurnOutput,
-  func: async (services, input, { session }) => {
-    await hookLearnerFor(services, session)
+  func: async ({ config, kysely }, raw, { session }) => {
+    const input = CompleteAgyLearningTurnInput.parse(raw)
+    await hookLearnerFor({ config, kysely }, session)
     assertLearningLocalMvpEnabled()
-    return { recorded: await saveAgyCompletion(services.kysely, input) }
+    return { recorded: await saveAgyCompletion(kysely, input) }
   },
 })

@@ -1,4 +1,4 @@
-import { defineFunction } from '../../runtime/define.js'
+import { pikkuFunc } from '#pikku/function'
 import { assertLearningLocalMvpEnabled } from '@learner/core/lib/runtime-flags.js'
 import { resolveRetrievalLookup } from '@learner/core/lib/learning/learning-playground-retrieval.js'
 import { isHeldOut } from '@learner/core/lib/learning/learning-concept-holdout.js'
@@ -8,13 +8,13 @@ import { hookLearnerFor } from './mastery-notifications.function.js'
 import { LearningHookContextInput, LearningHookContextOutput } from '@learner/core/lib/learning/learning-hook-context.js'
 
 /** Lookup only: no classifier, responder, consolidation or mastery writes. */
-export const getLearningHookContext = defineFunction({
+export const getLearningHookContext = pikkuFunc({
   title:'Get source-backed Learning context for a CLI turn',expose:true,readonly:true,
   input:LearningHookContextInput,output:LearningHookContextOutput,
-  func:async (services,input,{session}) => {
-    const userId=await hookLearnerFor(services,session)
+  func:async ({config,kysely,learningSemanticIndex,learningVectorTurns,learningCurriculumStore,logger},raw,{session}) => {
+    const input = LearningHookContextInput.parse(raw)
+    const userId=await hookLearnerFor({config,kysely},session)
     assertLearningLocalMvpEnabled()
-    const {learningSemanticIndex,learningVectorTurns,learningCurriculumStore,logger}=services
     // The reactive grading alarm reaches a hook without live feedback too (round-4 S5); a failed read never blocks the turn.
     return withGradingAlerts(lookupContext(),
       ()=>readReactiveGradingAlerts(userId,process.env.LEARNER_SCHEDULES_ENABLED==='true'),

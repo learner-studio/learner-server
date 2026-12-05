@@ -10,6 +10,7 @@ export const learningPlaygroundWorkflow = pikkuWorkflowFunc({
     const lookup = await workflow.do('Learning lookup', 'lookupLearningPlaygroundStep', data, { retries: 0 })
     const responseResult = await workflow.do('CLI response', 'respondLearningPlaygroundStep', { ...data, lookup }, { retries: 3, retryDelay: '5s' })
     await workflow.do('Background normalization', 'normalizeLearningPlaygroundStep', { ...data, lookup, responseResult }, { retries: 2, retryDelay: '1s' })
-    return responseResult
+    // A step's result is typed from its JSON schema, where a default makes a field optional; parse fills them.
+    return LearningPlaygroundResponseOutput.parse(responseResult)
   },
 })
