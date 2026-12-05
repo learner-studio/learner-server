@@ -4,7 +4,7 @@
 # Picks, for every staged *.ts / *.tsx file:
 #   - the file itself, if it is a test (foo.test.ts)
 #   - its co-located test (foo.ts -> foo.test.ts), if one exists
-# and runs only those, through scripts/run-tests.ts (one process per file).
+# and runs only those, through learner/scripts/run-tests.ts (one process per file).
 # Nothing staged with a test beside it -> exits at once, no tests run.
 #
 # Deliberately NOT here, because each costs more than this hook's budget:
@@ -15,7 +15,7 @@
 # It reads the working tree, not the index: a staged file with further
 # unstaged edits is tested as it is on disk. CI is the clean-checkout check.
 #
-# Skip once: git commit --no-verify     Details: docs/checks.md
+# Skip once: git commit --no-verify     Details: learner/docs/checks.md
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -23,7 +23,7 @@ cd "$(git rev-parse --show-toplevel)"
 tests=()
 while IFS= read -r f; do
   case "$f" in
-    integrations/*) continue ;;                      # run-tests.ts excludes these too
+    learner/integrations/*) continue ;;                      # run-tests.ts excludes these too
     *.test.ts|*.test.tsx) t="$f" ;;
     *.ts|*.tsx) t="${f%.*}.test.${f##*.}" ;;
     *) continue ;;
@@ -39,4 +39,4 @@ if [ ${#tests[@]} -eq 0 ]; then exit 0; fi
 if [ -r /etc/learner/db.env ]; then set -- --env-file=/etc/learner/db.env; else set --; fi
 
 echo "[pre-commit] ${#tests[@]} co-located test file(s)"
-exec bun "$@" scripts/run-tests.ts "${tests[@]}"
+exec bun "$@" learner/scripts/run-tests.ts "${tests[@]}"

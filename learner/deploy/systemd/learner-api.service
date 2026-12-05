@@ -1,0 +1,52 @@
+# Installed copy: /etc/systemd/system/learner-api.service. Edit here, then
+#   install -m 644 deploy/systemd/learner-api.service /etc/systemd/system/ && systemctl daemon-reload
+[Unit]
+Description=Learner API (RPC, REST, auth, web app) on 127.0.0.1:3010
+After=network.target postgresql.service learner-hindsight.service
+Wants=postgresql.service learner-hindsight.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=/root/learner/learner
+Environment=HOME=/root
+Environment=PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LEARNER_RUNTIME=pikku
+# The API serves RPCs and enqueues; the worker does the heavy queries.
+Environment=LEARNER_POOL_MAX=5
+Environment=LEARNER_BOSS_POOL_MAX=3
+EnvironmentFile=/etc/learner/db.env
+EnvironmentFile=/etc/learner/learner.env
+EnvironmentFile=/etc/learner/langfuse.env
+EnvironmentFile=/etc/learner/typesafe.env
+# Both units share /run/learner (runtime role files, the admission pause file);
+# preserved so stopping one unit never deletes the other's state.
+RuntimeDirectory=learner
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+LogsDirectory=learner
+# Codegen once, serialized: the two units start together and would otherwise
+# both write the generated wiring. runtime.ts takes /run/learner/prepare.lock
+# itself (here and on every hot reload) -- never wrap this line in flock: the
+# inner flock would wait on its own parent forever (2026-11-11 deploy deadlock).
+# tests/runtime-supervise.test.ts runs this exact line.
+ExecStartPre=/usr/bin/bun scripts/runtime.ts prepare
+# Dev box: hot reload. runtime.ts restarts the server after prepare + migrate on a
+# source change, and exits non-zero when the server dies or fails to load, so
+# Restart=on-failure brings the unit back; durable workflows resume their steps.
+ExecStart=/usr/bin/bun scripts/runtime.ts dev
+Restart=on-failure
+RestartSec=5
+CPUQuota=100%
+CPUWeight=25
+MemoryHigh=1536M
+MemoryMax=2G
+TasksMax=256
+KillMode=control-group
+TimeoutStopSec=60
+StandardOutput=append:/var/log/learner/api.log
+StandardError=append:/var/log/learner/api.log
+
+[Install]
+WantedBy=multi-user.target

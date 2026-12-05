@@ -4,10 +4,12 @@ dist-proxied/
 *.log
 .env
 .env.*
-apps/web/test-results/
-apps/web/playwright-report/
+studio/apps/web/test-results/
+studio/apps/web/playwright-report/
 .claude/
 /install-out/
+/learner/install-out/
 
-# Pikku writes to <config dir>/.pikku unless given -o; the runtime's tree is packages/runtime-pikku/.pikku
+# Pikku writes to <config dir>/.pikku unless given -o; the runtime's tree is learner/packages/runtime-pikku/.pikku
 /.pikku/
+/learner/.pikku/
