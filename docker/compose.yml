@@ -1,0 +1,118 @@
+# learner and studio as if on two machines. Release mode runs the images docker/release.sh pushed to the
+# registry (LEARNER_REGISTRY, LEARNER_TAG; default the dev box's Gitea, latest). Development stays on the
+# host, not here. Nothing on the host is used: no /etc/learner files, no host database, one host port.
+#
+#   docker/release.sh && docker compose -f docker/compose.yml up -d                release: images from the registry
+#   open http://127.0.0.1:3048
+#   docker compose -f docker/compose.yml down -v                                    stop, delete all data
+#
+# "Two machines": each project has its own network and its own database. The one route between them is
+# studio -> learner-api over `link`, the stand-in for the internet. Studio cannot reach learner's database;
+# learner cannot reach studio's. The browser reaches only nginx, which reaches only studio.
+#
+# Off, because they need outside services or keys: schedules, LLM-backed assessment, GrowthBook, Hindsight,
+# Langfuse, Google sign-in.
+name: learner-test
+
+x-learner: &learner
+  image: ${LEARNER_REGISTRY:-127.0.0.1:3300/learner}/learner:${LEARNER_TAG:-latest}
+  pull_policy: always
+  environment: &learner-env
+    DATABASE_URL: postgres://learner:learner@learner-db:5432/learner
+    LEARNER_HOST: 0.0.0.0
+    LEARNER_PORT: "3010"
+    LEARNER_BASE_URL: http://127.0.0.1:3048
+    LEARNER_AUTH_SECRET: test-stack-only-this-is-not-a-real-secret-0000
+    LEARNER_ADMIN_EMAILS: test@learner.invalid
+    LEARNER_SCHEDULES_ENABLED: "false"
+    LEARNER_TRANSCRIPT_UPLOAD_ROOT: /data/uploads
+    # The dev box's feature flags that need nothing outside this stack (ALL-38 moves them to Pikku flags).
+    LEARNING_LOCAL_MVP_ENABLED: "true"
+    LEARNING_EXPOSURE_ENABLED: "true"
+    LEARNING_EXPOSURE_DRAIN_ENABLED: "true"
+    LEARNING_LOSSLESS_ARCHIVE_ENABLED: "true"
+  networks: [learner]
+  restart: unless-stopped
+
+x-db: &db
+  image: postgres:17
+  restart: unless-stopped
+  # Over TCP: during its first-boot setup Postgres answers on its socket only, then restarts.
+  healthcheck: { test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER"'], interval: 2s, retries: 30 }
+
+services:
+  # ---- learner's machine ----
+  learner-db:
+    <<: *db
+    environment: { POSTGRES_USER: learner, POSTGRES_PASSWORD: learner, POSTGRES_DB: learner }
+    volumes: [learner-pgdata:/var/lib/postgresql/data]
+    networks: [learner]
+
+  # Runs the codegen and the migrations, then serves. On `link` too: studio's one way in.
+  learner-api:
+    <<: *learner
+    command: [bun, learner/scripts/runtime.ts, api]
+    volumes: [learner-uploads:/data]
+    networks: [learner, link]
+    depends_on: { learner-db: { condition: service_healthy } }
+    healthcheck:
+      test: [CMD, bun, -e, "fetch('http://127.0.0.1:3010/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 3s
+      retries: 200
+
+  # After the API, so the migrations have run.
+  learner-worker:
+    <<: *learner
+    command: [bun, learner/scripts/runtime.ts, worker]
+    volumes: [learner-uploads:/data]
+    depends_on: { learner-api: { condition: service_healthy } }
+
+  # One-shot: the test user and its key. The key file is the hand-off an operator would paste into studio.
+  learner-seed:
+    <<: *learner
+    command: [sh, /seed.sh]
+    volumes: [keys:/keys, ./seed.sh:/seed.sh:ro]
+    depends_on: { learner-api: { condition: service_healthy } }
+    restart: "no"
+
+  # ---- studio's machine ----
+  studio-db:
+    <<: *db
+    environment: { POSTGRES_USER: studio, POSTGRES_PASSWORD: studio, POSTGRES_DB: studio }
+    volumes: [studio-pgdata:/var/lib/postgresql/data]
+    networks: [studio]
+
+  studio:
+    image: ${LEARNER_REGISTRY:-127.0.0.1:3300/learner}/studio-web:${LEARNER_TAG:-latest}
+    pull_policy: always
+    environment:
+      LEARNER_URL: http://learner-api:3010
+      # Studio's own database. Unused until studio is a Pikku project with its own sign-in (ALL-35).
+      STUDIO_DATABASE_URL: postgres://studio:studio@studio-db:5432/studio
+    networks: [studio, link]
+    restart: unless-stopped
+    depends_on:
+      studio-db: { condition: service_healthy }
+      learner-api: { condition: service_healthy }
+
+  nginx:
+    image: nginx:1.29-alpine
+    command: [sh, /web-proxy.sh]
+    environment: { STUDIO_UPSTREAM: "studio:4173" }
+    volumes: [keys:/keys:ro, ./web-proxy.sh:/web-proxy.sh:ro]
+    ports: ["127.0.0.1:3048:80"]
+    networks: [studio]
+    depends_on:
+      studio: { condition: service_started }
+      learner-seed: { condition: service_completed_successfully }
+
+networks:
+  learner:
+  studio:
+  link:
+
+volumes:
+  learner-pgdata:
+  learner-uploads:
+  studio-pgdata:
+  keys:

@@ -1,0 +1,12 @@
+**/node_modules
+**/.pikku
+**/dist
+**/dist-proxied
+.git
+.claude
+.tmp
+studio/menu-bar-app
+studio/menu-bar-app-objc
+studio/Tests
+studio/UITests
+studio/third_party
