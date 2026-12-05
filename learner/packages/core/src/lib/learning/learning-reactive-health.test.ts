@@ -240,7 +240,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive grading health reads t
   const bounds = (stuckSince: Date | null, lastServed: Date | null) => ({ stuckSince, lastServed, revision: 'rev-1', assessmentEnabled: true })
   const active = ({ unservedSince, unservedActiveMinutes }: { unservedSince: Date | null; unservedActiveMinutes: number }) => ({ unservedSince, unservedActiveMinutes })
   const tables = ['learning_reactive_settings', 'learning_vector_arrivals', 'learning_reactive_routes', 'learning_reactive_route_holds', 'learning_reactive_admission', 'learning_reactive_targets',
-    'learning_vector_turn_experiments', 'learner_workflow_runs', 'learner_workflow_steps', 'learning_llm_attempt_leases', 'learning_concept_assessment_runs']
+    'learning_vector_turn_experiments', 'workflow_runs', 'workflow_step', 'learning_llm_attempt_leases', 'learning_concept_assessment_runs']
   beforeAll(async () => {
     await client.connect()
     for (const table of tables) await q(`CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING DEFAULTS)`)
@@ -259,12 +259,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive grading health reads t
     q(`INSERT INTO learning_reactive_admission(user_id,session_id,requested_generation,captured_generation,attempts,last_notified_at,last_failure,last_finished_at,waiting_since,last_failed_at,unpaid_failures)
       VALUES($1,$2,2,1,$3,$4,$5,$6,$7,$8,$9)`, [user, session, attempts, notified, failure, finished, waitingSince, failedAt, unpaid])
   const run = (status: string, created: Date, error: string | null = null, id = randomUUID()) =>
-    q(`INSERT INTO learner_workflow_runs(workflow_run_id,workflow,status,input,error,created_at,updated_at) VALUES($1,'learningReactiveStallCheckWorkflow',$2,'{}',$3,$4,$4)`, [id, status, error, created]).then(() => id)
+    q(`INSERT INTO workflow_runs(workflow_run_id,workflow,status,input,error,created_at,updated_at) VALUES($1,'learningReactiveStallCheckWorkflow',$2,'{}',$3,$4,$4)`, [id, status, error, created]).then(() => id)
   /** A finished stall check whose measure step recorded this owner's health as it reads now (what the reminder reads). */
   const measure = async (at = ago(0.1), status = 'succeeded') => {
     const health = await readReactiveGradingHealth(user, q, clock)
     const id = await run('completed', at)
-    await q(`INSERT INTO learner_workflow_steps(workflow_run_id,step_name,status,result) VALUES($1,$2,$3,$4)`, [id, REACTIVE_MEASURE_STEP, status, JSON.stringify({ owners: [{ userId: user, ...health }] })])
+    await q(`INSERT INTO workflow_step(workflow_step_id,workflow_run_id,step_name,status,result) VALUES(gen_random_uuid()::text,$1,$2,$3,$4)`, [id, REACTIVE_MEASURE_STEP, status, JSON.stringify({ owners: [{ userId: user, ...health }] })])
   }
   /**
    * A learner session: one arrival every `every` min (default 10) from `fromH` to `toH` hours ago, routed as it
@@ -545,7 +545,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive grading health reads t
     expect(shown.key).toBe(`stuck:${old.toISOString()}`)
     // A newer check whose measure step failed (no result) does not hide it: the last SUCCEEDED measurement is read.
     const crashed = await run('completed', ago(0.08))
-    await q(`INSERT INTO learner_workflow_steps(workflow_run_id,step_name,status,result) VALUES($1,$2,'failed',NULL)`, [crashed, REACTIVE_MEASURE_STEP])
+    await q(`INSERT INTO workflow_step(workflow_step_id,workflow_run_id,step_name,status,result) VALUES(gen_random_uuid()::text,$1,$2,'failed',NULL)`, [crashed, REACTIVE_MEASURE_STEP])
     expect((await readReactiveGradingAlerts(user, true, q, clock)).key).toBe(`stuck:${old.toISOString()}`)
     expect(shown.alerts[0]).toStartWith(`Reactive grading has needed an operator since ${old.toISOString()} (3.0 d; other concepts may still be graded): 2 concepts blocked after a paid call`)
     // While this owner is red, the alarm speaks instead.
@@ -571,7 +571,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive grading health reads t
   test('the scheduler reclaims a stall-check run idle past the bound and starts a fresh one; a live one is left alone', async () => {
     const cancelled: string[] = [], started: string[] = []
     const start = async () => { const id = await run('running', clock); started.push(id); return id }
-    const cancel = async (id: string) => { cancelled.push(id); await q("UPDATE pg_temp.learner_workflow_runs SET status='cancelled' WHERE workflow_run_id=$1", [id]) }
+    const cancel = async (id: string) => { cancelled.push(id); await q("UPDATE pg_temp.workflow_runs SET status='cancelled' WHERE workflow_run_id=$1", [id]) }
     const stuck = await run('running', new Date(clock.getTime() - STALL_CHECK_RECLAIM_IDLE_MS - 60_000))
     const first = await ensureStallCheckRun(start, cancel, q, clock)
     expect(first).toEqual({ started: started[0]!, live: null, reclaimed: [stuck] })
@@ -579,8 +579,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive grading health reads t
     const second = await ensureStallCheckRun(start, cancel, q, clock)
     expect(second).toEqual({ started: null, live: started[0]!, reclaimed: [] })
     // A step touched recently keeps an old run live.
-    await q("UPDATE pg_temp.learner_workflow_runs SET updated_at=$1 WHERE workflow_run_id=$2", [new Date(clock.getTime() - STALL_CHECK_RECLAIM_IDLE_MS - 60_000), started[0]])
-    await q(`INSERT INTO learner_workflow_steps(workflow_run_id,step_name,status,updated_at) VALUES($1,'s','running',$2)`, [started[0], clock])
+    await q("UPDATE pg_temp.workflow_runs SET updated_at=$1 WHERE workflow_run_id=$2", [new Date(clock.getTime() - STALL_CHECK_RECLAIM_IDLE_MS - 60_000), started[0]])
+    await q(`INSERT INTO workflow_step(workflow_step_id,workflow_run_id,step_name,status,updated_at) VALUES(gen_random_uuid()::text,$1,'s','running',$2)`, [started[0], clock])
     expect((await ensureStallCheckRun(start, cancel, q, clock)).live).toBe(started[0]!)
   })
 
@@ -616,7 +616,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive grading health reads t
     const crash = (h: number) => run('failed', ago(h), JSON.stringify({ message: 'connection terminated due to statement timeout' }))
     const recoveryJustApplied = async () => {
       const session = randomUUID(), lastRun = randomUUID()
-      await q(`INSERT INTO learner_workflow_runs(workflow_run_id,workflow,status,input,created_at,updated_at) VALUES($1,'learningReactiveConceptWorkflow','failed',$2,$3,$3)`, [lastRun, JSON.stringify({ dispatchId: randomUUID() }), ago(29)])
+      await q(`INSERT INTO workflow_runs(workflow_run_id,workflow,status,input,created_at,updated_at) VALUES($1,'learningReactiveConceptWorkflow','failed',$2,$3,$3)`, [lastRun, JSON.stringify({ dispatchId: randomUUID() }), ago(29)])
       await admit(session, ago(30), { attempts: 3, failure: `Assessment workflow ended failed ${UNPAID_FAILURE_MARKER} (attempt 3 of 3)`, finished: ago(30), waitingSince: ago(30), failedAt: ago(29), unpaid: REACTIVE_STUCK_UNPAID_FAILURES })
       await q('UPDATE pg_temp.learning_reactive_admission SET last_run_id=$1 WHERE session_id=$2', [lastRun, session])
       expect(await releaseUnpaidReactiveSessions(user, [session], q)).toEqual({ released: 1 })
@@ -758,10 +758,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive grading health reads t
       expect(told.key).toBe('nomatch')
       expect(told.alerts).toEqual([expect.stringMatching(/^Reactive grading: Routing matched no concept: 55 arrivals routed in the last 24 h, none to a concept/)])
       // An old measurement is not read (as for the stuck reminder), and a matcher that matches is never told.
-      await q('TRUNCATE pg_temp.learner_workflow_runs,pg_temp.learner_workflow_steps')
+      await q('TRUNCATE pg_temp.workflow_runs,pg_temp.workflow_step')
       await measure(ago(REACTIVE_STALL_CHECK_WATCHDOG_MINUTES / 60 + 0.01))
       expect((await readReactiveGradingAlerts(user, false, q, clock)).key).toBeNull()
-      await q('TRUNCATE pg_temp.learner_workflow_runs,pg_temp.learner_workflow_steps')
+      await q('TRUNCATE pg_temp.workflow_runs,pg_temp.workflow_step')
       await session(1, 0.5)
       await measure()
       expect(await readReactiveGradingAlerts(user, false, q, clock)).toEqual({ alerts: [], key: null })
@@ -848,7 +848,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive grading health reads t
     test('Z34 (round 7): the reminder reads a measurement whose run began exactly at the window start, and not one a millisecond older', async () => {
       await blocked(3, 200)
       await measure(ago(0.5))
-      const began = (await q<{ created_at: Date }>('SELECT created_at FROM learner_workflow_runs')).rows[0]!.created_at
+      const began = (await q<{ created_at: Date }>('SELECT created_at FROM workflow_runs')).rows[0]!.created_at
       expect(await readLatestMeasurement(user, q, began)).not.toBeNull()
       expect(await readLatestMeasurement(user, q, new Date(began.getTime() + 1))).toBeNull()
     })
@@ -877,7 +877,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive grading health reads t
     })
     test('N15. schedules off: a measurement older than the watchdog window is not read, so items cleared since are not reminded (round-5 S2)', async () => {
       await blocked(3, 200)
-      const measuredAt = async (h: number) => { await q('TRUNCATE pg_temp.learner_workflow_runs,pg_temp.learner_workflow_steps'); await measure(ago(h)) }
+      const measuredAt = async (h: number) => { await q('TRUNCATE pg_temp.workflow_runs,pg_temp.workflow_step'); await measure(ago(h)) }
       await measuredAt(REACTIVE_STALL_CHECK_WATCHDOG_MINUTES / 60 - 0.01)
       expect((await readReactiveGradingAlerts(user, false, q, clock)).key).toBe(`stuck:${ago(200).toISOString()}`)
       await measuredAt(REACTIVE_STALL_CHECK_WATCHDOG_MINUTES / 60 + 0.01)

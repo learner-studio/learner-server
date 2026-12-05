@@ -39,7 +39,7 @@ export async function planReactiveRecovery(userId: string, q: MetaPgQueryFn = de
   const blocked = (await q<{ session_id: string; dispatch_id: string | null; paid: number | null }>(`SELECT a.session_id,r.input::jsonb->>'dispatchId' AS dispatch_id,
       (SELECT count(*)::int FROM learning_vector_turn_assessments v JOIN learning_concept_assessment_attempts t USING(run_id)
         WHERE v.experiment_id::text=r.input::jsonb->>'dispatchId') AS paid
-    FROM learning_reactive_admission a LEFT JOIN learner_workflow_runs r ON r.workflow_run_id=a.last_run_id::text
+    FROM learning_reactive_admission a LEFT JOIN workflow_runs r ON r.workflow_run_id=a.last_run_id::text
     WHERE a.user_id=$1 AND a.requested_generation>a.captured_generation AND a.attempts>=3 AND a.dispatch_id IS NULL ORDER BY a.session_id`, [userId])).rows
   const waiting = Number((await q<{ n: string }>('SELECT count(*) AS n FROM learning_reactive_admission WHERE user_id=$1 AND requested_generation>captured_generation AND attempts<3', [userId])).rows[0]?.n ?? 0)
   // Parts per settled live pass over the last 30 days: one paid call each, cache and dedupe hits aside.
@@ -64,7 +64,7 @@ export async function releaseUnpaidReactiveSessions(userId: string, sessionIds: 
   if (!sessionIds.length) return { released: 0 }
   const result = await q(`UPDATE learning_reactive_admission SET attempts=0,last_failure=NULL,last_failed_at=NULL,unpaid_failures=0,waiting_since=now()
     WHERE user_id=$1 AND session_id=ANY($2::uuid[]) AND attempts>=3 AND dispatch_id IS NULL
-      AND EXISTS(SELECT 1 FROM learner_workflow_runs r WHERE r.workflow_run_id=learning_reactive_admission.last_run_id::text
+      AND EXISTS(SELECT 1 FROM workflow_runs r WHERE r.workflow_run_id=learning_reactive_admission.last_run_id::text
         AND NOT EXISTS(SELECT 1 FROM learning_vector_turn_assessments v JOIN learning_concept_assessment_attempts t USING(run_id)
           WHERE v.experiment_id::text=r.input::jsonb->>'dispatchId'))`, [userId, [...sessionIds]])
   return { released: result.rowCount ?? 0 }

@@ -91,7 +91,7 @@ export const startLearningMasteryModelComparison=pikkuFunc({title:'Freeze a mast
       }
       // A failed or cancelled run restarts, and `refinalize` replays a completed one: every step is idempotent
       // and paid calls are reserved once. A run still in flight is never doubled.
-      const previous=(await q<{status:string}>("SELECT status FROM learner_workflow_runs WHERE workflow='learningMasteryModelComparisonWorkflow' AND input::jsonb->>'runId'=$1",[data.runId])).rows.map(r=>r.status)
+      const previous=(await q<{status:string}>("SELECT status FROM workflow_runs WHERE workflow='learningMasteryModelComparisonWorkflow' AND input::jsonb->>'runId'=$1",[data.runId])).rows.map(r=>r.status)
       const live=previous.some(s=>!['failed','cancelled','completed'].includes(s)),done=previous.includes('completed')
       // Pollers must not read the previous summary as the refinalized one.
       if(!live&&done&&data.refinalize)await q("UPDATE learning_consolidator_prompt_experiments SET status='refinalizing' WHERE run_id=$1",[data.runId])

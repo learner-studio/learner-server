@@ -46,5 +46,5 @@ CREATE TABLE learning_reactive_admission (LIKE learning_active_archive_sessions 
 ALTER TABLE learning_reactive_admission ADD PRIMARY KEY(user_id,session_id);
 ALTER TABLE learning_reactive_admission ADD UNIQUE(active_slot);
 CREATE TABLE learning_reactive_notifications (LIKE learning_active_archive_notifications INCLUDING ALL);
-CREATE UNIQUE INDEX learning_reactive_dispatch_identity ON learner_workflow_runs ((input::jsonb->>'dispatchId'))
+CREATE UNIQUE INDEX learning_reactive_dispatch_identity ON workflow_runs ((input::jsonb->>'dispatchId'))
   WHERE workflow='learningReactiveConceptWorkflow';

@@ -24,25 +24,25 @@ describe.skipIf(!url)('the step claim never starts a second child (learner_claim
   async function row(step: { status: string; leaseMs?: number; retry?: boolean }, child?: { status: string; output?: unknown }) {
     const { db } = await runtime.booted
     const parent = randomUUID(), childId = child ? randomUUID() : null
-    await db.query(`INSERT INTO learner_workflow_runs(workflow_run_id, workflow, status, input) VALUES($1, 'learningSimWaveWorkflow', 'running', '{}')`, [parent])
-    if (child) await db.query(`INSERT INTO learner_workflow_runs(workflow_run_id, workflow, status, input, output, created_at) VALUES($1, $2, $3, '{}', $4, now() - interval '1 minute')`,
+    await db.query(`INSERT INTO workflow_runs(workflow_run_id, workflow, status, input) VALUES($1, 'learningSimWaveWorkflow', 'running', '{}')`, [parent])
+    if (child) await db.query(`INSERT INTO workflow_runs(workflow_run_id, workflow, status, input, output, created_at) VALUES($1, $2, $3, '{}', $4, now() - interval '1 minute')`,
       [childId, CHILD, child.status, child.output === undefined ? null : JSON.stringify(child.output)])
-    const { stepId } = (await db.query<{ stepId: string }>(`INSERT INTO learner_workflow_steps(workflow_run_id, step_name, rpc_name, data, status, retries, current_attempt, child_run_id, lease_expires_at)
-      VALUES($1, $2, $3, '{}', $4, 2, $5, $6, $7) RETURNING workflow_step_id AS "stepId"`, [parent, STEP, childId ? CHILD : 'simActionStep', step.status, step.retry ? 2 : 1, childId, step.leaseMs ? Date.now() + step.leaseMs : null])).rows[0]!
+    const { stepId } = (await db.query<{ stepId: string }>(`INSERT INTO workflow_step(workflow_step_id, workflow_run_id, step_name, rpc_name, data, status, retries, current_attempt, child_run_id, lease_expires_at)
+      VALUES(gen_random_uuid()::text, $1, $2, $3, '{}', $4, 2, $5, $6, $7) RETURNING workflow_step_id AS "stepId"`, [parent, STEP, childId ? CHILD : 'simActionStep', step.status, step.retry ? 2 : 1, childId, step.leaseMs ? Date.now() + step.leaseMs : null])).rows[0]!
     // A retry is a new attempt, begun after its predecessor's child (createRetryAttempt / reclaimStepAttempt history).
-    if (step.retry) await db.query(`INSERT INTO learner_workflow_step_history(history_id, workflow_step_id, status, attempt, created_at) VALUES($1, $2, $3, 2, now())`, [randomUUID(), stepId, step.status])
+    if (step.retry) await db.query(`INSERT INTO workflow_step_history(history_id, workflow_step_id, status, attempt, created_at) VALUES($1, $2, $3, 2, now())`, [randomUUID(), stepId, step.status])
     // A child names its parent step in its wire, as the framework's child step writes it.
-    if (child) await db.query(`UPDATE learner_workflow_runs SET wire = $2 WHERE workflow_run_id = $1`, [childId, JSON.stringify({ type: 'workflow', parentRunId: parent, parentStepId: stepId })])
+    if (child) await db.query(`UPDATE workflow_runs SET wire = $2 WHERE workflow_run_id = $1`, [childId, JSON.stringify({ type: 'workflow', parentRunId: parent, parentStepId: stepId })])
     fixtures.push(parent)
     return parent
   }
   // Hand-made parents have no real input: once a case is done they are cancelled, so a later recovery pass leaves them.
   const fixtures: string[] = []
   afterEach(async () => {
-    if (fixtures.length) await (await runtime.booted).db.query(`UPDATE learner_workflow_runs SET status = 'cancelled' WHERE workflow_run_id = ANY($1::text[]) AND status = 'running'`, [fixtures.splice(0)])
+    if (fixtures.length) await (await runtime.booted).db.query(`UPDATE workflow_runs SET status = 'cancelled' WHERE workflow_run_id = ANY($1::text[]) AND status = 'running'`, [fixtures.splice(0)])
   })
   const state = async (parent: string) => (await (await runtime.booted).db.query<{ status: string; attempt: number; result: string | null }>(
-    `SELECT status, current_attempt AS attempt, result FROM learner_workflow_steps WHERE workflow_run_id = $1`, [parent])).rows[0]!
+    `SELECT status, current_attempt AS attempt, result FROM workflow_step WHERE workflow_run_id = $1`, [parent])).rows[0]!
   type Claim = (runId: string, stepName: string, rpcName: string, leaseMs: number) => Promise<unknown>
   const ours = async (parent: string, rpc = CHILD) => ((await runtime.booted).workflowService as unknown as { claimStepForExecution: Claim }).claimStepForExecution(parent, STEP, rpc, 60_000)
   // The framework's own claim, kept by the patch as `claimStepAttempt` (patches/@pikku%2Fkysely@0.13.48.patch).
@@ -104,9 +104,9 @@ describe.skipIf(!url)('the step claim never starts a second child (learner_claim
     const WAVE = 'Run one wave'
     const block = () => ({ runId: randomUUID(), index: 0, blocks: 1, waves: [{ learners: [] }] })
     const waveStep = async (parent: string) => (await (await runtime.booted).db.query<{ id: string; child: string | null }>(
-      `SELECT workflow_step_id AS id, child_run_id AS child FROM learner_workflow_steps WHERE workflow_run_id = $1 AND step_name = $2`, [parent, WAVE])).rows[0]!
+      `SELECT workflow_step_id AS id, child_run_id AS child FROM workflow_step WHERE workflow_run_id = $1 AND step_name = $2`, [parent, WAVE])).rows[0]!
     const waveRuns = async (stepId: string) => Number((await (await runtime.booted).db.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM learner_workflow_runs WHERE workflow = 'learningSimWaveWorkflow' AND wire::jsonb->>'parentStepId' = $1`, [stepId])).rows[0]!.n)
+      `SELECT count(*)::int AS n FROM workflow_runs WHERE workflow = 'learningSimWaveWorkflow' AND wire::jsonb->>'parentStepId' = $1`, [stepId])).rows[0]!.n)
     /**
      * Run a block to completion, then put its rows back into the state a failure between the two writes leaves.
      * `unrecorded`: killed before `setStepChildRunId` (the lease lapsed, no child recorded). `wireless`: the child's
@@ -118,16 +118,16 @@ describe.skipIf(!url)('the step claim never starts a second child (learner_claim
       const parent = await runtime.start('learningSimBlockWorkflow', block())
       expect((await runtime.awaitRun(parent, 60_000))?.status).toBe('completed')
       const step = await waveStep(parent)
-      await db.query(`UPDATE learner_workflow_runs SET status = 'running', output = NULL WHERE workflow_run_id = $1`, [parent])
-      await db.query(`UPDATE learner_workflow_steps SET status = $2, result = NULL, lease_expires_at = $3, child_run_id = $4, current_attempt = $5 WHERE workflow_step_id = $1`,
+      await db.query(`UPDATE workflow_runs SET status = 'running', output = NULL WHERE workflow_run_id = $1`, [parent])
+      await db.query(`UPDATE workflow_step SET status = $2, result = NULL, lease_expires_at = $3, child_run_id = $4, current_attempt = $5 WHERE workflow_step_id = $1`,
         [step.id, stepStatus, o.lease !== undefined ? Date.now() + o.lease : o.unrecorded ? Date.now() - 1000 : null, o.unrecorded ? null : step.child, o.retry ? 2 : 1])
-      await db.query(`UPDATE learner_workflow_runs SET status = $2${o.wireless ? `, wire = (wire::jsonb - 'parentStepId')::text` : ''}${o.retry ? `, created_at = created_at - interval '1 minute'` : ''} WHERE workflow_run_id = $1`, [step.child, child])
-      if (o.retry && !o.noHistory) await db.query(`INSERT INTO learner_workflow_step_history(history_id, workflow_step_id, status, attempt, created_at) VALUES($1, $2, 'running', 2, now() - interval '30 seconds')`, [randomUUID(), step.id])
+      await db.query(`UPDATE workflow_runs SET status = $2${o.wireless ? `, wire = (wire::jsonb - 'parentStepId')::text` : ''}${o.retry ? `, created_at = created_at - interval '1 minute'` : ''} WHERE workflow_run_id = $1`, [step.child, child])
+      if (o.retry && !o.noHistory) await db.query(`INSERT INTO workflow_step_history(history_id, workflow_step_id, status, attempt, created_at) VALUES($1, $2, 'running', 2, now() - interval '30 seconds')`, [randomUUID(), step.id])
       fixtures.push(parent)
       return { parent, step: step.id, child: step.child! }
     }
     const state2 = async (parent: string) => (await (await runtime.booted).db.query<{ run: string; step: string }>(
-      `SELECT r.status AS run, s.status AS step FROM learner_workflow_runs r JOIN learner_workflow_steps s ON s.workflow_run_id = r.workflow_run_id AND s.step_name = $2 WHERE r.workflow_run_id = $1`, [parent, WAVE])).rows[0]!
+      `SELECT r.status AS run, s.status AS step FROM workflow_runs r JOIN workflow_step s ON s.workflow_run_id = r.workflow_run_id AND s.step_name = $2 WHERE r.workflow_run_id = $1`, [parent, WAVE])).rows[0]!
     const svc = async () => (await runtime.booted).workflowService as PgKyselyWorkflowService
 
     // A failed or cancelled wave fails its block: "Run one wave" has no retries.
@@ -150,8 +150,8 @@ describe.skipIf(!url)('the step claim never starts a second child (learner_claim
       const { parent, step, child } = await interrupted('running', 'failed', { retry: true, lease: -1000, noHistory })
       // The retry's own child, started (and completed) by the killed worker; created after the attempt began.
       const second = randomUUID()
-      await db.query(`INSERT INTO learner_workflow_runs(workflow_run_id, workflow, status, input, output, wire)
-        SELECT $2, workflow, 'completed', input, $3, wire FROM learner_workflow_runs WHERE workflow_run_id = $1`, [child, second, JSON.stringify({ learners: 0 })])
+      await db.query(`INSERT INTO workflow_runs(workflow_run_id, workflow, status, input, output, wire)
+        SELECT $2, workflow, 'completed', input, $3, wire FROM workflow_runs WHERE workflow_run_id = $1`, [child, second, JSON.stringify({ learners: 0 })])
       await (await svc()).recoverWorkflows({ startup: true })
       expect((await runtime.awaitRun(parent, 60_000))?.status).toBe('completed')
       expect(await waveRuns(step)).toBe(noHistory ? 3 : 2)

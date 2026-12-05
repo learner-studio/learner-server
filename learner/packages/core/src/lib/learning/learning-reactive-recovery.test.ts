@@ -27,18 +27,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive recovery plan and rele
   beforeAll(async () => {
     await client.connect()
     for (const table of ['learning_reactive_settings', 'learning_reactive_admission', 'learning_reactive_route_holds', 'learning_semantic_index_chunks']) await q(`CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING DEFAULTS)`)
-    await q('CREATE TEMP TABLE learner_workflow_runs(workflow_run_id text PRIMARY KEY,input text NOT NULL)')
+    await q('CREATE TEMP TABLE workflow_runs(workflow_run_id text PRIMARY KEY,input text NOT NULL)')
     await q('CREATE TEMP TABLE learning_vector_turn_assessments(experiment_id uuid NOT NULL,run_id text NOT NULL)')
     await q('CREATE TEMP TABLE learning_concept_assessment_attempts(run_id text NOT NULL)')
     await q('CREATE TEMP TABLE learning_vector_turn_experiments(run_id uuid,user_id text,config jsonb,status text,created_at timestamptz DEFAULT now())')
   })
   afterAll(async () => { await client.end() })
   beforeEach(async () => {
-    await q('TRUNCATE pg_temp.learning_reactive_settings,pg_temp.learning_reactive_admission,pg_temp.learning_reactive_route_holds,pg_temp.learner_workflow_runs,pg_temp.learning_vector_turn_assessments,pg_temp.learning_concept_assessment_attempts,pg_temp.learning_vector_turn_experiments,pg_temp.learning_semantic_index_chunks')
+    await q('TRUNCATE pg_temp.learning_reactive_settings,pg_temp.learning_reactive_admission,pg_temp.learning_reactive_route_holds,pg_temp.workflow_runs,pg_temp.learning_vector_turn_assessments,pg_temp.learning_concept_assessment_attempts,pg_temp.learning_vector_turn_experiments,pg_temp.learning_semantic_index_chunks')
     await q(`INSERT INTO learning_reactive_settings(user_id,enabled,config,revision) VALUES($1,true,'{"enabled":true,"assessmentEnabled":true,"concurrency":4}','rev')`, [user])
     const blocked = async (session: string, dispatchId: string | null) => {
       const run = dispatchId ? randomUUID() : null
-      if (run) await q('INSERT INTO learner_workflow_runs VALUES($1,$2)', [run, JSON.stringify({ dispatchId })])
+      if (run) await q('INSERT INTO workflow_runs VALUES($1,$2)', [run, JSON.stringify({ dispatchId })])
       await q(`INSERT INTO learning_reactive_admission(user_id,session_id,requested_generation,captured_generation,attempts,last_run_id,last_failure) VALUES($1,$2,2,1,3,$3,'x')`, [user, session, run])
     }
     await blocked(ids.unpaid, dispatch.unpaid)

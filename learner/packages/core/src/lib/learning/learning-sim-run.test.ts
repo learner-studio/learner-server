@@ -454,8 +454,8 @@ test('simIterationCheck: declared runs, a resume replays its decision, prior run
     expect(await listed(id(1), [])).toEqual([id(1)])
     expect(await listed(id(4), [id(1)])).toEqual([id(1), id(4)])
     // RC2, the status read itself: a completed experiment run wins; any run not ended is live; only ended ones is stopped.
-    await pg.exec(`CREATE TABLE learner_workflow_runs (workflow_run_id text PRIMARY KEY, workflow text NOT NULL, status text NOT NULL, input text NOT NULL)`)
-    const wf = (w: string, runId: string, status: string, workflow = 'learningSimExperimentWorkflow') => pg.query('INSERT INTO learner_workflow_runs VALUES($1,$2,$3,$4)', [w, workflow, status, JSON.stringify({ runId })])
+    await pg.exec(`CREATE TABLE workflow_runs (workflow_run_id text PRIMARY KEY, workflow text NOT NULL, status text NOT NULL, input text NOT NULL)`)
+    const wf = (w: string, runId: string, status: string, workflow = 'learningSimExperimentWorkflow') => pg.query('INSERT INTO workflow_runs VALUES($1,$2,$3,$4)', [w, workflow, status, JSON.stringify({ runId })])
     await wf('w1', id(1), 'failed'); await wf('w2', id(1), 'completed'); await wf('w3', id(5), 'failed'); await wf('w4', id(5), 'running'); await wf('w5', id(6), 'cancelled'); await wf('w6', id(6), 'failed')
     await wf('w7', id(7), 'completed', 'learningSimBlockWorkflow')
     expect(await Promise.all([1, 5, 6, 7].map((k) => simRunStatus(id(k), query)))).toEqual(['completed', 'live', 'stopped', 'none'])

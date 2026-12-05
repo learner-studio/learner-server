@@ -158,7 +158,7 @@ export class LearningLosslessArchiveSyncService {
       await sql`UPDATE learning_archive_runs archive
         SET status='failed', completed_at=NOW(), updated_at=NOW(),
             summary='Workflow failed before publication; committed bytes retained'
-        FROM public.learner_workflow_runs workflow
+        FROM public.workflow_runs workflow
         WHERE archive.status='running' AND archive.run_id::text=workflow.workflow_run_id::text
           AND workflow.status IN ('failed','cancelled')`.execute(trx)
       // Claims are owned by the durable workflow run ID. Only a terminal
@@ -170,7 +170,7 @@ export class LearningLosslessArchiveSyncService {
             fencing_token=fencing_token + 1,
             discovery_state=CASE WHEN discovery_state='capturing' THEN 'discovered' ELSE discovery_state END,
             updated_at=NOW()
-        FROM public.learner_workflow_runs workflow
+        FROM public.workflow_runs workflow
         WHERE source.lease_token IS NOT NULL
           AND source.lease_owner::text=workflow.workflow_run_id::text
           AND workflow.status IN ('failed','cancelled','completed')`.execute(trx)

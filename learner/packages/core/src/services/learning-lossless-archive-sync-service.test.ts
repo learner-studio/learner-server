@@ -206,7 +206,7 @@ describePostgres('LearningLosslessArchiveSyncService production capture path', (
       SELECT source_id AS "sourceId", generation FROM learning_archive_sources WHERE relative_path = ${basename(transcriptPath)} AND root_path=${fixtureRoot}
     `.execute(kysely)
     const activeWorkflowId = randomUUID()
-    await sql`INSERT INTO learner_workflow_runs (workflow_run_id,workflow,status,input)
+    await sql`INSERT INTO workflow_runs (workflow_run_id,workflow,status,input)
       VALUES (${activeWorkflowId},'learningLosslessArchiveWorkflow','running','{}')`.execute(kysely)
     const held = await archive.claimSource({
       sourceId: source.rows[0]!.sourceId, generation: source.rows[0]!.generation,
@@ -272,7 +272,7 @@ describePostgres('LearningLosslessArchiveSyncService production capture path', (
       ownerId: orphanRunId, leaseMs: 120_000,
     })
     expect(orphanClaim).not.toBeNull()
-    await sql`INSERT INTO learner_workflow_runs (workflow_run_id,workflow,status,input)
+    await sql`INSERT INTO workflow_runs (workflow_run_id,workflow,status,input)
       VALUES (${orphanRunId},'learningLosslessArchiveWorkflow','failed','{}')`.execute(kysely)
 
     const recoverySync = new LearningLosslessArchiveSyncService(kysely, archive, {
@@ -331,7 +331,7 @@ describePostgres('LearningLosslessArchiveSyncService production capture path', (
       planned: [], discovered: 0, inventoryGaps: 0, providers: {}, results: [], attempts: 0, inventoryGapDetails: [],
       retainedMarker: 'keep-me',
     } })
-    await sql`INSERT INTO learner_workflow_runs (workflow_run_id,workflow,status,input)
+    await sql`INSERT INTO workflow_runs (workflow_run_id,workflow,status,input)
       VALUES (${runId},'learningLosslessArchiveWorkflow','failed','{}')`.execute(kysely)
     await sync.discover(runId, 'backfill')
     const stored = await archive.getRun(runId)

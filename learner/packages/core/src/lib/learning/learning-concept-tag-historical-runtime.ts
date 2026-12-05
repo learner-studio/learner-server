@@ -49,7 +49,7 @@ export async function prepareHistorical(runId:string,userId:string,selection:unk
 }
 export async function executeHistoricalItem(row:TagStoredRun,caseId:string,arm:TagArm,service:TypeSafeDecisionService){
  const h=row.manifest.historical,c=row.manifest.cases.find(c=>c.id===caseId)!,item=row.items.find(i=>i.case_id===caseId&&i.arm===arm)!
- const child=(await q("SELECT workflow_run_id FROM learner_workflow_runs WHERE workflow='learningConceptTagExperimentItemWorkflow' AND input::jsonb->>'runId'=$1 AND input::jsonb->>'caseId'=$2 AND input::jsonb->>'arm'=$3 ORDER BY created_at DESC LIMIT 1",[row.run_id,caseId,arm])).rows[0]
+ const child=(await q("SELECT workflow_run_id FROM workflow_runs WHERE workflow='learningConceptTagExperimentItemWorkflow' AND input::jsonb->>'runId'=$1 AND input::jsonb->>'caseId'=$2 AND input::jsonb->>'arm'=$3 ORDER BY created_at DESC LIMIT 1",[row.run_id,caseId,arm])).rows[0]
  if(child)await q('UPDATE learning_concept_tag_items SET workflow_run_id=$4 WHERE run_id=$1 AND case_id=$2 AND arm=$3',[row.run_id,caseId,arm,child.workflow_run_id])
  if(item.receipt&&(!item.receipt.chunkJournal||item.receipt.complete))return item.receipt
  if(row.status==='cancelled')throw new Error('Cancelled before dispatch')

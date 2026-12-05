@@ -41,7 +41,6 @@ import { LangfuseTelemetryDestination, registerTelemetryOutbox } from '@learner/
 import { AdvisoryLockService } from './runtime/locks.js'
 import { FirecrawlMarkdownReader, type MarkdownReader } from './runtime/markdown-reader.js'
 import { PgBossCancellation } from './runtime/queue-cancellation.js'
-import { WorkflowTablesPlugin } from './runtime/workflow-tables.js'
 import { sessionForUser } from './auth.js'
 import type { SingletonServices } from './application-types.js'
 
@@ -117,7 +116,7 @@ export const createSingletonServices = pikkuServices(async (config, existing) =>
   const factory = new PgBossServiceFactory(boss)
   await factory.init()
   const queueService = new PgBossQueueService(boss)
-  const workflowDb = (existing.kysely as unknown as Kysely<KyselyPikkuDB>).withPlugin(new WorkflowTablesPlugin())
+  const workflowDb = existing.kysely as unknown as Kysely<KyselyPikkuDB>
   const leaseService = new PgKyselyLeaseService(workflowDb)
   await leaseService.init()
   const workflowService = new PgKyselyWorkflowService(workflowDb, { leaseService, queueConcurrency: Number(env.LEARNER_WORKFLOW_CONCURRENCY ?? 8) })

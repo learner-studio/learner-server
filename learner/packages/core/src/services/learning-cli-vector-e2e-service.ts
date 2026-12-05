@@ -249,7 +249,7 @@ export class LearningCliVectorE2EService {
             AND lease_token IS NOT NULL AND lease_expires_at>NOW()) AS "archiveBusy",
           EXISTS(SELECT 1 FROM learning_exposure_work WHERE work_key=${`cli-source:${row.sourceId}`}
             AND token IS NOT NULL AND token<>${runId}::uuid AND lease_until>NOW()) AS "exposureBusy",
-          EXISTS(SELECT 1 FROM learner_workflow_runs WHERE workflow='learningSemanticIndexWorkflow'
+          EXISTS(SELECT 1 FROM workflow_runs WHERE workflow='learningSemanticIndexWorkflow'
             AND status NOT IN ('completed','failed','cancelled','canceled')) AS "indexBusy"`.execute(this.db)
         const current = state.rows[0]!
         if (current.archiveBusy || current.exposureBusy || current.indexBusy) return false

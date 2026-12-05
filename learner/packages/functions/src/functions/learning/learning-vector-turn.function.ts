@@ -33,7 +33,7 @@ export const resumeLearningVectorExperiment = pikkuFunc({expose:true,scopes:['ad
     if(data.concurrency>max) throw new Error('Requested concurrency exceeds the configured operator ceiling')
     await locks.withLock('learning-vector-experiment',data.runId,async()=>{
       const state=await learningVectorTurns.inspect(data.runId,session.userId)
-      const previous=await metaDbQuery(`SELECT workflow_run_id FROM learner_workflow_runs WHERE workflow='learningVectorTurnWorkflow' AND input::jsonb->>'runId'=$1 AND input::jsonb->>'executionRequestId'=$2`,[data.runId,data.requestId])
+      const previous=await metaDbQuery(`SELECT workflow_run_id FROM workflow_runs WHERE workflow='learningVectorTurnWorkflow' AND input::jsonb->>'runId'=$1 AND input::jsonb->>'executionRequestId'=$2`,[data.runId,data.requestId])
       if(previous.rowCount) {
         if(state.metadata?.executionChanges?.find(change=>change.requestId===data.requestId)?.concurrency!==data.concurrency) throw new Error('Continuation request ID reused with different concurrency')
         return
@@ -46,7 +46,7 @@ export const resumeLearningVectorExperiment = pikkuFunc({expose:true,scopes:['ad
 export const prepareLearningVectorExperimentStep = pikkuSessionlessFunc({input:VectorRunInput,output:VectorPlan,func:async({learningVectorTurns},{runId})=>learningVectorTurns.prepare(runId)})
 export const prepareLearningVectorAssessmentStep = pikkuSessionlessFunc({input:VectorPartInput,output:VectorRunInput,func:async({learningVectorTurns},{runId,conceptId,part,parentWorkflowId})=>{
   if(parentWorkflowId) {
-    const parent=(await metaDbQuery<{status:string}>('SELECT status FROM learner_workflow_runs WHERE workflow_run_id=$1',[parentWorkflowId])).rows[0]
+    const parent=(await metaDbQuery<{status:string}>('SELECT status FROM workflow_runs WHERE workflow_run_id=$1',[parentWorkflowId])).rows[0]
     if(!parent||isTerminalStatus(parent.status)) throw new Error('Parent stopped; no new concept part will be dispatched')
   }
   return learningVectorTurns.preparePart(runId,conceptId,part)

@@ -20,7 +20,7 @@ bun --env-file=/etc/learner/db.env scripts/verify-copy.ts > /var/tmp/learner-cop
 head -1 /var/tmp/learner-copy/verify-$ts.md
 
 # copied runs the pikku runtime will never resume (it did not start them)
-(cd /var/tmp && runuser -u postgres -- psql -d learner -Atc "update learner_workflow_runs set status='cancelled', updated_at=now() where status not in ('completed','failed','cancelled') and graph_hash is null returning workflow_run_id" | wc -l | sed 's/^/cancelled copied non-terminal runs: /')
+(cd /var/tmp && runuser -u postgres -- psql -d learner -Atc "update workflow_runs set status='cancelled', updated_at=now() where status not in ('completed','failed','cancelled') and graph_hash is null returning workflow_run_id" | wc -l | sed 's/^/cancelled copied non-terminal runs: /')
 
 # start paused: the worker unit recreates /run/learner/learning-admission-paused while this flag exists
 touch /etc/learner/admission-paused

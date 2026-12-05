@@ -24,7 +24,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
    WorkflowRunService), with subclasses in `runtime-pikku/src/transport.ts` translating between the two shapes.
    · Hurt: two contracts for one service; every Pikku change needs a translation update.
    · Gate: flag a project type that re-declares a Pikku core service interface under the same name.
-   · Status: fixed in the ALL-41 step 4 commit: core imports `WorkflowRun`/`WorkflowRunService`/`WorkflowService`
+   · Status: fixed in 8bcc867: core imports `WorkflowRun`/`WorkflowRunService`/`WorkflowService`
      from `@pikku/core/workflow` and `QueueService` from `@pikku/core/queue`; services are plain
      `PgKyselyWorkflowService`/`PgKyselyWorkflowRunService`/`PgBossQueueService`; the owner is read as
      `wire.pikkuUserId`. The one behaviour a subclass added (parent run from the calling step) is a core patch, #22.
@@ -32,7 +32,11 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
    directly.
    · Hurt: hides Pikku's schema behind a rewrite; Pikku tooling and docs no longer match the database.
    · Gate: `pikku db check` reports framework tables missing under their own names.
-   · Status: being removed (ALL-41).
+   · Status: fixed in the ALL-41 step 5 commit: `pikku db generate` wrote `0047-pikku-runtime.sql` (Pikku's
+     workflow, session, secret, deployment and scope tables); `0048_workflow_state_to_pikku.sql` moves every
+     `learner_workflow_*` row onto them (idempotent; an old wire's `userId` gains `pikkuUserId`), keeps learner's two
+     extra lookups as indexes, and drops the old tables; the plugin, the four `tables.ts` declarations and every
+     `learner_workflow_*` query are gone. The source-migration fixtures are back to the original names.
 4. **Pikku bug workarounds as service subclasses** instead of patches with upstream reports
    (runWorkflowJob serialisation, findStalledRunIds, claimStepForExecution).
    · Hurt: the fix is invisible to Pikku and survives after upstream fixes it.
@@ -82,7 +86,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     instead of the injected instance; Pikku warns "createSingletonServices returned its own kysely" at every boot.
     · Hurt: two plugin chains over one pool; the framework's coercion plugin is dropped for learner queries.
     · Gate: the warning exists; make it an error outside `allowShadowedServices`.
-    · Status: fixed in the ALL-41 step 4 commit: `databaseOf` takes the injected (CamelCase) instance as the handle's
+    · Status: fixed in 8bcc867: `databaseOf` takes the injected (CamelCase) instance as the handle's
       `kysely`, so the services return the runtime's own object.
 
 ## Tests and tooling
@@ -135,6 +139,6 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     `LearnerWorkflowService.startWorkflow` override re-added `parentRunId` from learner's own call scope.
     · Hurt: a second source for a fact the framework already holds (`wire.workflowStep`), invisible upstream.
     · Gate: none in Pikku; repo rule as #4.
-    · Status: fixed in the ALL-41 step 4 commit: `patches/@pikku%2Fcore@0.12.166.patch` (rpc-runner merges the parent
+    · Status: fixed in 8bcc867: `patches/@pikku%2Fcore@0.12.166.patch` (rpc-runner merges the parent
       into an explicit wire), upstream draft `learner/docs/upstream/pikku-rpc-start-workflow-parent.md`; proof:
       restart-recovery "names that step's run as its parent" fails without the patch.

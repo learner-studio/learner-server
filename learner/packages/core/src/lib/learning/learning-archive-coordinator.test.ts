@@ -18,7 +18,7 @@ suite('archive admission durability and race boundaries',()=>{
   const session=randomUUID()
   const start=async(data:{userId:string;sessionId:string;dispatchId:string})=>{
     const runId=randomUUID()
-    await q('INSERT INTO learner_workflow_runs(workflow_run_id,workflow,input,status) VALUES($1,$2,$3,$4)',[runId,'learningCoalescedArchiveWorkflow',JSON.stringify(data),'running'])
+    await q('INSERT INTO workflow_runs(workflow_run_id,workflow,input,status) VALUES($1,$2,$3,$4)',[runId,'learningCoalescedArchiveWorkflow',JSON.stringify(data),'running'])
     return runId
   }
   const pass=async()=>{
@@ -27,8 +27,8 @@ suite('archive admission durability and race boundaries',()=>{
   }
   beforeAll(async()=>{
     await client.connect()
-    await q('CREATE TEMP TABLE learner_workflow_runs(workflow_run_id uuid PRIMARY KEY,workflow text,input text,status text,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now())')
-    await q('CREATE TEMP TABLE learner_workflow_steps(workflow_run_id uuid,updated_at timestamptz DEFAULT now())')
+    await q('CREATE TEMP TABLE workflow_runs(workflow_run_id uuid PRIMARY KEY,workflow text,input text,status text,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now())')
+    await q('CREATE TEMP TABLE workflow_step(workflow_run_id uuid,updated_at timestamptz DEFAULT now())')
     const migration=await Bun.file(new URL('../../../test/fixtures/source-migrations/0166-learning-active-archive-coalescing.sql',import.meta.url)).text()
     await client.query(migration.replaceAll('CREATE TABLE','CREATE TEMP TABLE'))
     const indexMigration=await Bun.file(new URL('../../../test/fixtures/source-migrations/0167-learning-index-admission.sql',import.meta.url)).text()
@@ -45,11 +45,11 @@ suite('archive admission durability and race boundaries',()=>{
     await q('CREATE TEMP TABLE learning_concept_assessment_receipts(run_id text NOT NULL,receipt jsonb NOT NULL)')
   })
   afterAll(async()=>{await client.end()})
-  beforeEach(async()=>{await q('TRUNCATE pg_temp.learning_reactive_admission,pg_temp.learning_reactive_notifications,pg_temp.learning_index_admission,pg_temp.learning_index_notifications,pg_temp.learning_active_archive_sessions,pg_temp.learning_active_archive_notifications,pg_temp.learner_workflow_runs,pg_temp.learner_workflow_steps,pg_temp.learning_vector_turn_assessments,pg_temp.learning_concept_assessment_attempts,pg_temp.learning_concept_assessment_receipts')})
+  beforeEach(async()=>{await q('TRUNCATE pg_temp.learning_reactive_admission,pg_temp.learning_reactive_notifications,pg_temp.learning_index_admission,pg_temp.learning_index_notifications,pg_temp.learning_active_archive_sessions,pg_temp.learning_active_archive_notifications,pg_temp.workflow_runs,pg_temp.workflow_step,pg_temp.learning_vector_turn_assessments,pg_temp.learning_concept_assessment_attempts,pg_temp.learning_concept_assessment_receipts')})
   test('assessment reuses generation fences and never blindly retries a terminal paid pass',async()=>{
     const reactive=createLearningCoalescer('assessment')
     const begin=async(data:{userId:string;sessionId:string;dispatchId:string})=>{
-      const id=randomUUID();await q('INSERT INTO learner_workflow_runs(workflow_run_id,workflow,input,status) VALUES($1,$2,$3,$4)',[id,'learningReactiveConceptWorkflow',JSON.stringify(data),'running']);return id
+      const id=randomUUID();await q('INSERT INTO workflow_runs(workflow_run_id,workflow,input,status) VALUES($1,$2,$3,$4)',[id,'learningReactiveConceptWorkflow',JSON.stringify(data),'running']);return id
     }
     const id=randomUUID()
     await reactive.markArchiveDirty(user,session,id,q)
@@ -69,7 +69,7 @@ suite('archive admission durability and race boundaries',()=>{
     const paidRun=randomUUID(),paidDispatch=(await q('SELECT dispatch_id FROM learning_reactive_admission')).rows[0].dispatch_id
     await q('INSERT INTO learning_vector_turn_assessments VALUES($1,$2)',[paidDispatch,paidRun])
     await q('INSERT INTO learning_concept_assessment_attempts VALUES($1)',[paidRun])
-    await q("UPDATE learner_workflow_runs SET status='failed' WHERE workflow_run_id=$1",[next.runId])
+    await q("UPDATE workflow_runs SET status='failed' WHERE workflow_run_id=$1",[next.runId])
     expect((await reactive.dispatchArchiveSessions(begin,q)).started).toBe(0)
     await reactive.markArchiveDirty(user,session,randomUUID(),q)
     expect((await reactive.dispatchArchiveSessions(begin,q)).started).toBe(0)
@@ -77,7 +77,7 @@ suite('archive admission durability and race boundaries',()=>{
     expect(blocked.state).toBe('blocked')
     expect(blocked.capturedGeneration).toBe(1)
     expect(blocked.lastRunId).toBe(next.runId)
-    expect((await q('SELECT * FROM learner_workflow_runs')).rowCount).toBe(2)
+    expect((await q('SELECT * FROM workflow_runs')).rowCount).toBe(2)
     // The operator's retry of a reviewed paid failure restarts the wait: the old waiting_since would read as
     // days-old waiting work before the first pass settles (round-3 R3-N2).
     await q("UPDATE learning_reactive_admission SET attempts=3,waiting_since=now()-interval '30 hours'")
@@ -91,7 +91,7 @@ suite('archive admission durability and race boundaries',()=>{
     // Review S4: an outage longer than a fixed retry budget must not strand them either; such a failure costs nothing.
     const reactive=createLearningCoalescer('assessment')
     const begin=async(data:{userId:string;sessionId:string;dispatchId:string})=>{
-      const id=randomUUID();await q('INSERT INTO learner_workflow_runs(workflow_run_id,workflow,input,status) VALUES($1,$2,$3,$4)',[id,'learningReactiveConceptWorkflow',JSON.stringify(data),'running']);return id
+      const id=randomUUID();await q('INSERT INTO workflow_runs(workflow_run_id,workflow,input,status) VALUES($1,$2,$3,$4)',[id,'learningReactiveConceptWorkflow',JSON.stringify(data),'running']);return id
     }
     const failing=randomUUID(),sibling=randomUUID()
     await reactive.markArchiveDirty(user,failing,randomUUID(),q)
@@ -104,7 +104,7 @@ suite('archive admission durability and race boundaries',()=>{
       const failure=i+1
       const state=await reactive.archiveSessionStatus(user,failing,q)
       expect(state.attempts).toBe(1)
-      await q("UPDATE learner_workflow_runs SET status='failed' WHERE workflow_run_id=$1",[state.runId])
+      await q("UPDATE workflow_runs SET status='failed' WHERE workflow_run_id=$1",[state.runId])
       expect((await reactive.dispatchArchiveSessions(begin,q)).started).toBe(0)
       const failed=(await q('SELECT * FROM learning_reactive_admission WHERE session_id=$1',[failing])).rows[0]
       expect(failed.last_failure).toBe(`Assessment workflow ended failed ${UNPAID_FAILURE_MARKER} (failure ${failure}; retried after ${wait} min)`)
@@ -127,7 +127,7 @@ suite('archive admission durability and race boundaries',()=>{
     expect(after.runId).toBe(siblingRun)
     expect(after.attempts).toBe(1)
     expect(after.lastFailure).toBeNull()
-    expect((await q("SELECT count(*)::int n FROM learner_workflow_runs WHERE input::jsonb->>'sessionId'=$1",[sibling])).rows[0].n).toBe(1)
+    expect((await q("SELECT count(*)::int n FROM workflow_runs WHERE input::jsonb->>'sessionId'=$1",[sibling])).rows[0].n).toBe(1)
   })
   test('a pass counts as paid when a part reserved a model call or ended uncertain on an unknown holder; a zero-cost known failure does not (round 7)',async()=>{
     // An unknown holder may have been paid and its outcome is unknown: send it to the breaker for review, never
@@ -162,7 +162,7 @@ suite('archive admission durability and race boundaries',()=>{
     await q('TRUNCATE pg_temp.learning_concept_assessment_runs,pg_temp.learning_llm_attempt_leases')
     const reactive=createLearningCoalescer('assessment')
     const begin=async(data:{userId:string;sessionId:string;dispatchId:string})=>{
-      const id=randomUUID();await q('INSERT INTO learner_workflow_runs(workflow_run_id,workflow,input,status) VALUES($1,$2,$3,$4)',[id,'learningReactiveConceptWorkflow',JSON.stringify(data),'running']);return id
+      const id=randomUUID();await q('INSERT INTO workflow_runs(workflow_run_id,workflow,input,status) VALUES($1,$2,$3,$4)',[id,'learningReactiveConceptWorkflow',JSON.stringify(data),'running']);return id
     }
     /** A pass whose one part reserved a call that never got a receipt (the 2026-11-11 restart casualty), then failed. */
     const casualty=async(sessionId:string,backend:string,takeovers?:number)=>{
@@ -174,7 +174,7 @@ suite('archive admission durability and race boundaries',()=>{
       await q(`INSERT INTO learning_concept_assessment_runs VALUES($1,$2,'c','h',$3::jsonb)`,[part,user,JSON.stringify({model:{backend}})])
       await q('INSERT INTO learning_concept_assessment_attempts(run_id,scope_key) VALUES($1,$2)',[part,`scope-${part}`])
       if(takeovers!==undefined)await q('INSERT INTO learning_llm_attempt_leases VALUES($1,$2)',[`assessment:${part}`,takeovers])
-      await q("UPDATE learner_workflow_runs SET status='failed' WHERE workflow_run_id=$1",[state.run_id])
+      await q("UPDATE workflow_runs SET status='failed' WHERE workflow_run_id=$1",[state.run_id])
       return state
     }
     const row=async(sessionId:string)=>(await q('SELECT attempts,unpaid_failures,last_failure,dispatch_id FROM learning_reactive_admission WHERE session_id=$1',[sessionId])).rows[0]
@@ -191,7 +191,7 @@ suite('archive admission durability and race boundaries',()=>{
   test('waiting_since is when a concept FIRST became waiting: later arrivals keep it, a settled pass restarts or clears it (review S7)',async()=>{
     const reactive=createLearningCoalescer('assessment')
     const begin=async(data:{userId:string;sessionId:string;dispatchId:string})=>{
-      const id=randomUUID();await q('INSERT INTO learner_workflow_runs(workflow_run_id,workflow,input,status) VALUES($1,$2,$3,$4)',[id,'learningReactiveConceptWorkflow',JSON.stringify(data),'running']);return id
+      const id=randomUUID();await q('INSERT INTO workflow_runs(workflow_run_id,workflow,input,status) VALUES($1,$2,$3,$4)',[id,'learningReactiveConceptWorkflow',JSON.stringify(data),'running']);return id
     }
     const concept=randomUUID()
     const row=async()=>(await q('SELECT * FROM learning_reactive_admission WHERE session_id=$1',[concept])).rows[0]
@@ -219,7 +219,7 @@ suite('archive admission durability and race boundaries',()=>{
   test('assessment concurrency is bounded and parameterized without changing archive slots',async()=>{
     const reactive=createLearningCoalescer('assessment')
     const begin=async(data:{userId:string;sessionId:string;dispatchId:string})=>{
-      const id=randomUUID();await q('INSERT INTO learner_workflow_runs(workflow_run_id,workflow,input,status) VALUES($1,$2,$3,$4)',[id,'learningReactiveConceptWorkflow',JSON.stringify(data),'running']);return id
+      const id=randomUUID();await q('INSERT INTO workflow_runs(workflow_run_id,workflow,input,status) VALUES($1,$2,$3,$4)',[id,'learningReactiveConceptWorkflow',JSON.stringify(data),'running']);return id
     }
     for(let i=0;i<12;i++) await reactive.markArchiveDirty(user,randomUUID(),randomUUID(),q)
     expect((await reactive.dispatchArchiveSessions(begin,q,2)).started).toBe(2)
@@ -230,7 +230,7 @@ suite('archive admission durability and race boundaries',()=>{
     expect((await q('SELECT * FROM learning_reactive_admission WHERE active_slot IS NOT NULL')).rowCount).toBe(9)
     const row=(await q('SELECT * FROM learning_reactive_admission WHERE active_slot=1')).rows[0]
     const pass=await reactive.claimArchivePass({userId:user,sessionId:row.session_id,dispatchId:row.dispatch_id,runId:row.run_id},q)
-    await q('UPDATE learner_workflow_runs SET status=$2 WHERE workflow_run_id=$1',[row.run_id,'completed'])
+    await q('UPDATE workflow_runs SET status=$2 WHERE workflow_run_id=$1',[row.run_id,'completed'])
     await reactive.settleArchivePass(pass,q)
     expect((await reactive.dispatchArchiveSessions(begin,q,9)).started).toBe(1)
     expect((await q('SELECT * FROM learning_active_archive_sessions')).rowCount).toBe(0)
@@ -238,7 +238,7 @@ suite('archive admission durability and race boundaries',()=>{
   })
   test('index lane reuses coalescing with one slot and a fenced follow-up',async()=>{
     const begin=async(data:{userId:string;sessionId:string;dispatchId:string})=>{
-      const id=randomUUID();await q('INSERT INTO learner_workflow_runs(workflow_run_id,workflow,input,status) VALUES($1,$2,$3,$4)',[id,'learningSemanticIndexWorkflow',JSON.stringify(data),'running']);return id
+      const id=randomUUID();await q('INSERT INTO workflow_runs(workflow_run_id,workflow,input,status) VALUES($1,$2,$3,$4)',[id,'learningSemanticIndexWorkflow',JSON.stringify(data),'running']);return id
     }
     const notification=randomUUID()
     await index.markArchiveDirty(user,session,notification,q)
@@ -267,7 +267,7 @@ suite('archive admission durability and race boundaries',()=>{
     expect((await dispatchArchiveSessions(start,q)).started).toBe(0)
     expect((await archiveSessionStatus(user,session,q)).requestedGeneration).toBe(100)
     expect((await pass()).generation).toBe(100)
-    expect((await q('SELECT * FROM learner_workflow_runs')).rowCount).toBe(1)
+    expect((await q('SELECT * FROM workflow_runs')).rowCount).toBe(1)
   })
   test('notifications during capture require one follow-up and old settlement cannot clear it',async()=>{
     await markArchiveDirty(user,session,randomUUID(),q);await dispatchArchiveSessions(start,q)
@@ -299,7 +299,7 @@ suite('archive admission durability and race boundaries',()=>{
     await markArchiveDirty(user,session,randomUUID(),q)
     await expect(dispatchArchiveSessions(async data=>{await start(data);throw new Error('lost response')},q)).rejects.toThrow('lost response')
     expect((await dispatchArchiveSessions(start,q)).started).toBe(0)
-    expect((await q('SELECT * FROM learner_workflow_runs')).rowCount).toBe(1)
+    expect((await q('SELECT * FROM workflow_runs')).rowCount).toBe(1)
     expect((await archiveSessionStatus(user,session,q)).runId).not.toBeNull()
   })
   test('reuses reserved identity when start failed before committing',async()=>{
@@ -314,7 +314,7 @@ suite('archive admission durability and race boundaries',()=>{
     await markArchiveDirty(user,session,randomUUID(),q)
     for(let i=0;i<3;i++) {
       await dispatchArchiveSessions(start,q)
-      await q("UPDATE learner_workflow_runs SET status='failed'")
+      await q("UPDATE workflow_runs SET status='failed'")
     }
     await markArchiveDirty(user,session,randomUUID(),q)
     expect((await dispatchArchiveSessions(start,q)).started).toBe(0)
@@ -326,13 +326,13 @@ suite('archive admission durability and race boundaries',()=>{
   test('slow run is reported but never stolen; identities are owner/session fenced',async()=>{
     const notification=randomUUID()
     await markArchiveDirty(user,session,notification,q);await dispatchArchiveSessions(start,q)
-    await q("UPDATE learner_workflow_runs SET updated_at=now()-interval '1 hour'")
+    await q("UPDATE workflow_runs SET updated_at=now()-interval '1 hour'")
     expect((await archiveSessionStatus(user,session,q)).state).toBe('stalled')
     expect((await dispatchArchiveSessions(start,q)).started).toBe(0)
     await expect(markArchiveDirty('other',session,notification,q)).rejects.toThrow('identity conflict')
     await expect(claimArchivePass({...await pass(),runId:randomUUID()},q)).rejects.toThrow('fence')
     expect((await archiveSessionStatus('other',session,q)).requestedGeneration).toBe(0)
-    await q('INSERT INTO learner_workflow_steps(workflow_run_id) VALUES($1)',[(await pass()).runId])
+    await q('INSERT INTO workflow_step(workflow_run_id) VALUES($1)',[(await pass()).runId])
     expect((await archiveSessionStatus(user,session,q)).state).toBe('running')
   })
   test('a run idle past the reclaim bound is cancelled and re-dispatched, but only by a dispatcher that CAN cancel',async()=>{
@@ -341,36 +341,36 @@ suite('archive admission durability and race boundaries',()=>{
     // live and this session's archive never captured again. The status view
     // already called it `stalled` — reporting and reclaiming disagreed.
     const cancelled:string[]=[]
-    const cancel=async(runId:string)=>{cancelled.push(runId);await q("UPDATE learner_workflow_runs SET status='cancelled' WHERE workflow_run_id=$1",[runId])}
+    const cancel=async(runId:string)=>{cancelled.push(runId);await q("UPDATE workflow_runs SET status='cancelled' WHERE workflow_run_id=$1",[runId])}
     await markArchiveDirty(user,session,randomUUID(),q);await dispatchArchiveSessions(start,q)
     const wedged=(await pass()).runId
     // Two minutes idle: `stalled` for display (30s), but well inside anything a
     // live capture has ever taken (p99 26s, max step 23s) — NOT reclaimed.
-    await q("UPDATE learner_workflow_runs SET updated_at=now()-interval '2 minutes'")
+    await q("UPDATE workflow_runs SET updated_at=now()-interval '2 minutes'")
     expect((await archiveSessionStatus(user,session,q)).state).toBe('stalled')
     expect((await dispatchArchiveSessions(start,q,ARCHIVE_CAPTURE_CONCURRENCY,{cancel})).started).toBe(0)
     expect(cancelled).toEqual([])
     // A step touched recently keeps a run live even when the run row is old:
     // freshness is the newest of run and step, the same reading status uses.
-    await q("UPDATE learner_workflow_runs SET updated_at=now()-interval '1 hour'")
-    await q("INSERT INTO learner_workflow_steps(workflow_run_id,updated_at) VALUES($1,now()-interval '1 minute')",[wedged])
+    await q("UPDATE workflow_runs SET updated_at=now()-interval '1 hour'")
+    await q("INSERT INTO workflow_step(workflow_run_id,updated_at) VALUES($1,now()-interval '1 minute')",[wedged])
     expect((await dispatchArchiveSessions(start,q,ARCHIVE_CAPTURE_CONCURRENCY,{cancel})).started).toBe(0)
     expect(cancelled).toEqual([])
     // Past the bound with nothing fresher: cancelled, then the ordinary
     // terminal path clears the dispatch and starts a new capture in one pass.
-    await q('DELETE FROM learner_workflow_steps')
+    await q('DELETE FROM workflow_step')
     expect((await dispatchArchiveSessions(start,q,ARCHIVE_CAPTURE_CONCURRENCY,{cancel})).started).toBe(1)
     expect(cancelled).toEqual([wedged])
     const after=await pass()
     expect(after.runId).not.toBe(wedged)
-    expect((await q("SELECT status FROM learner_workflow_runs WHERE workflow_run_id=$1",[wedged])).rows[0].status).toBe('cancelled')
+    expect((await q("SELECT status FROM workflow_runs WHERE workflow_run_id=$1",[wedged])).rows[0].status).toBe('cancelled')
     const row=(await q('SELECT last_failure,attempts FROM learning_active_archive_sessions')).rows[0]
     expect(row.last_failure).toContain('stalled')
     expect(row.attempts).toBe(2)
   })
   test('without a cancel capability a wedged run is still never stolen (the invariant test 176 pins)',async()=>{
     await markArchiveDirty(user,session,randomUUID(),q);await dispatchArchiveSessions(start,q)
-    await q("UPDATE learner_workflow_runs SET updated_at=now()-interval '7 days'")
+    await q("UPDATE workflow_runs SET updated_at=now()-interval '7 days'")
     expect((await dispatchArchiveSessions(start,q)).started).toBe(0)
     expect((await archiveSessionStatus(user,session,q)).state).toBe('stalled')
   })
@@ -378,7 +378,7 @@ suite('archive admission durability and race boundaries',()=>{
     await markArchiveDirty(user,session,randomUUID(),q);await dispatchArchiveSessions(start,q)
     const current=await pass()
     for(const status of ['suspended','future-nonterminal-state']) {
-      await q('UPDATE learner_workflow_runs SET status=$1',[status])
+      await q('UPDATE workflow_runs SET status=$1',[status])
       expect((await dispatchArchiveSessions(start,q)).started).toBe(0)
       expect((await pass()).dispatchId).toBe(current.dispatchId)
     }
@@ -387,13 +387,13 @@ suite('archive admission durability and race boundaries',()=>{
     const data={userId:user,sessionId:session,dispatchId:randomUUID()}
     await start(data)
     await expect(start(data)).rejects.toThrow('duplicate key')
-    expect((await q('SELECT * FROM learner_workflow_runs')).rowCount).toBe(1)
+    expect((await q('SELECT * FROM workflow_runs')).rowCount).toBe(1)
   })
   test('interleaved dispatchers without the advisory lock cannot exceed database slots',async()=>{
     for(let i=0;i<8;i++) await markArchiveDirty(user,randomUUID(),randomUUID(),q)
     await Promise.allSettled(Array.from({length:8},()=>dispatchArchiveSessions(start,q)))
     await dispatchArchiveSessions(start,q)
     expect((await q('SELECT * FROM learning_active_archive_sessions WHERE active_slot IS NOT NULL')).rowCount).toBe(3)
-    expect((await q('SELECT * FROM learner_workflow_runs')).rowCount).toBe(3)
+    expect((await q('SELECT * FROM workflow_runs')).rowCount).toBe(3)
   })
 })

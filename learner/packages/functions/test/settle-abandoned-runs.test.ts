@@ -25,7 +25,7 @@ describe.skipIf(!url)('abandoned runs are settled, live ones block (learner_sett
   const dead = randomUUID(), live = randomUUID()
   afterAll(async () => {
     const { db, backgroundJobs } = await booted
-    await db.query('DELETE FROM learner_workflow_runs WHERE workflow_run_id = ANY($1)', [[dead, live]])
+    await db.query('DELETE FROM workflow_runs WHERE workflow_run_id = ANY($1)', [[dead, live]])
     await backgroundJobs.stop()
     await db.close()
   })
@@ -33,10 +33,10 @@ describe.skipIf(!url)('abandoned runs are settled, live ones block (learner_sett
   test('a dead run is failed and drops out; a run whose step moved keeps blocking', async () => {
     const services = await booted
     const old = new Date(Date.now() - STALE_RUNNING_RUN_MS - 60_000)
-    await services.db.query(`INSERT INTO learner_workflow_runs (workflow_run_id, workflow, status, input, created_at, updated_at)
+    await services.db.query(`INSERT INTO workflow_runs (workflow_run_id, workflow, status, input, created_at, updated_at)
       VALUES ($1, $3, 'running', '{}', $4, $4), ($2, $3, 'running', '{}', $4, $4)`, [dead, live, WORKFLOW, old])
-    await services.db.query(`INSERT INTO learner_workflow_steps (workflow_run_id, step_name, status, created_at, updated_at)
-      VALUES ($1, 'one', 'running', $3, $3), ($2, 'one', 'running', $3, now())`, [dead, live, old])
+    await services.db.query(`INSERT INTO workflow_step (workflow_step_id, workflow_run_id, step_name, status, created_at, updated_at)
+      VALUES (gen_random_uuid()::text, $1, 'one', 'running', $3, $3), (gen_random_uuid()::text, $2, 'one', 'running', $3, now())`, [dead, live, old])
 
     const runs = (await listUnsettledRuns(services.workflowRunService, WORKFLOW)).filter((r) => r.id === dead || r.id === live)
     expect(runs).toHaveLength(2)

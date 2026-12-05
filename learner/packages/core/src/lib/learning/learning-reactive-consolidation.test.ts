@@ -81,7 +81,7 @@ suite('reactive transactional arrivals on real PostgreSQL',()=>{
   beforeAll(async()=>{
     await client.connect()
     await client.query('CREATE TEMP TABLE learning_semantic_index_messages(message_id text PRIMARY KEY,current_canonical boolean NOT NULL,status text NOT NULL)')
-    await client.query('CREATE TEMP TABLE learner_workflow_runs(workflow text,input jsonb)')
+    await client.query('CREATE TEMP TABLE workflow_runs(workflow text,input jsonb)')
     await client.query('CREATE TEMP TABLE learning_active_archive_sessions (LIKE public.learning_active_archive_sessions INCLUDING ALL)')
     await client.query('CREATE TEMP TABLE learning_active_archive_notifications (LIKE public.learning_active_archive_notifications INCLUDING ALL)')
     for(const file of ['0171-learning-reactive-consolidation.sql','0172-learning-reactive-arrival-identity.sql']) {

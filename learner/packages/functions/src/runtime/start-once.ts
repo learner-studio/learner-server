@@ -9,5 +9,5 @@ import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
  * both.
  */
 export const priorRun = async (workflow: string, input: Record<string, unknown>, key: string, again: readonly string[] = []) =>
-  (await metaDbQuery<{ workflow_run_id: string; status: string }>(`SELECT workflow_run_id, status FROM learner_workflow_runs WHERE workflow=$1
+  (await metaDbQuery<{ workflow_run_id: string; status: string }>(`SELECT workflow_run_id, status FROM workflow_runs WHERE workflow=$1
     AND input::jsonb->>$2=$3 AND NOT (status = ANY($4::text[])) ORDER BY created_at LIMIT 1`, [workflow, key, String(input[key]), [...again]])).rows[0]

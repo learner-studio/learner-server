@@ -247,7 +247,7 @@ export function simDeclaration(found: readonly string[], after: readonly string[
  * step ran), `live` when one has not ended, `stopped` when every one ended without completing, `none` when it has none. */
 export type SimRunStatus = 'completed' | 'live' | 'stopped' | 'none'
 export async function simRunStatus(runId: string, query = q): Promise<SimRunStatus> {
-  const rows = (await query<{ status: string }>(`SELECT status FROM learner_workflow_runs WHERE workflow='learningSimExperimentWorkflow' AND input::jsonb->>'runId'=$1`, [runId])).rows
+  const rows = (await query<{ status: string }>(`SELECT status FROM workflow_runs WHERE workflow='learningSimExperimentWorkflow' AND input::jsonb->>'runId'=$1`, [runId])).rows
   if (rows.some((r) => r.status === 'completed')) return 'completed'
   if (rows.some((r) => !STOPPED_WORKFLOW_STATUSES.includes(r.status))) return 'live'
   return rows.length ? 'stopped' : 'none'
@@ -361,7 +361,7 @@ export async function pinSimRun(input: SimExperimentInput, workflowRunId: string
     const iteration = await simIterationCheck(input)
     if (iteration) throw new Error(`Refusing run ${input.runId}: ${iteration}`)
   }
-  const other = (await q<{ id: string }>(`SELECT workflow_run_id AS id FROM learner_workflow_runs WHERE workflow='learningSimExperimentWorkflow' AND input::jsonb->>'runId'=$1
+  const other = (await q<{ id: string }>(`SELECT workflow_run_id AS id FROM workflow_runs WHERE workflow='learningSimExperimentWorkflow' AND input::jsonb->>'runId'=$1
     AND workflow_run_id<>$2 AND status <> ALL($3::text[]) LIMIT 1`, [input.runId, workflowRunId, [...STOPPED_WORKFLOW_STATUSES]])).rows[0]
   if (other) throw new Error(`Refusing run ${input.runId}: experiment run ${other.id} of it is live or completed`)
   for (const c of input.configs) await pinSimLearner(c)
@@ -407,7 +407,7 @@ export async function takeSimLook(runId: string, index: number, test?: SimTestWi
 /** Each learner's latest workflow status in this run, by learner id. */
 export async function simLearnerStatuses(runId: string, query = q): Promise<Record<string, string>> {
   return Object.fromEntries((await query<{ learner_id: string; status: string }>(`SELECT DISTINCT ON (input::jsonb->>'learnerId') input::jsonb->>'learnerId' AS learner_id, status
-    FROM learner_workflow_runs WHERE workflow='learningSimLearnerWorkflow' AND input::jsonb->>'runId'=$1 ORDER BY input::jsonb->>'learnerId', created_at DESC`, [runId])).rows.map((r) => [r.learner_id, r.status]))
+    FROM workflow_runs WHERE workflow='learningSimLearnerWorkflow' AND input::jsonb->>'runId'=$1 ORDER BY input::jsonb->>'learnerId', created_at DESC`, [runId])).rows.map((r) => [r.learner_id, r.status]))
 }
 /** Pairs (by index, from 0) whose primary learners have all ended: the most the report may read. */
 function endedPairs(data: SimLearnerData[], status: Record<string, string>) {

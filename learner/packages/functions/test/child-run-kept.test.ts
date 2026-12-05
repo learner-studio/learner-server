@@ -36,7 +36,7 @@ describe.skipIf(!url)('a failed parent keeps its completed child runs (learner_c
     const parent = await runtime.awaitRun(await runtime.start('learningSimLearnerWorkflow', config), 120_000)
     expect(parent?.status).toBe('failed')
     const rows = (await services.db.query<{ step: string; child: string | null }>(
-      'SELECT step_name AS step, child_run_id AS child FROM learner_workflow_steps WHERE workflow_run_id = $1', [parent!.id])).rows
+      'SELECT step_name AS step, child_run_id AS child FROM workflow_step WHERE workflow_run_id = $1', [parent!.id])).rows
     const child = await services.workflowRunService.getRun(rows.find((r) => r.child)!.child!)
     expect({ workflow: child?.workflow, status: child?.status, output: child?.output })
       .toEqual({ workflow: 'learningSimSessionWorkflow', status: 'completed', output: { session: 1, grades: 0 } })

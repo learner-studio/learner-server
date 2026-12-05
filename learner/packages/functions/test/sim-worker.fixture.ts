@@ -31,5 +31,5 @@ const services = await runWorker({ prepare: (raw) => {
   if (process.env.SIM_TEST) s.simTest = JSON.parse(process.env.SIM_TEST)
 } })
 const start = JSON.parse(process.env.SIM_START!) as { workflow: string; input: { runId: string } }
-const prior = (await services.db.query(`SELECT 1 FROM learner_workflow_runs WHERE workflow=$1 AND input::jsonb->>'runId'=$2`, [start.workflow, start.input.runId])).rows.length
+const prior = (await services.db.query(`SELECT 1 FROM workflow_runs WHERE workflow=$1 AND input::jsonb->>'runId'=$2`, [start.workflow, start.input.runId])).rows.length
 if (!prior) console.log(`STARTED ${(await services.workflowService.startWorkflow(start.workflow, start.input, { type: 'internal' }, rpcService.getContextRPCService(services, {}, false))).runId}`)

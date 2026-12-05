@@ -73,7 +73,7 @@ export const startLearningIncrementalGradingExperiment = pikkuFunc({ title: 'Sta
           arms: await resolveArms(request.arms, session.userId), models: INCREMENTAL_GRADING_MODELS, concurrency: INCREMENTAL_GRADING_CONCURRENCY, labelStatus: request.golden === 'blind' ? BLIND_LABEL_STATUS : LABEL_STATUS, goldenCandidate: request.golden === 'blind' ? 'none (blind grade)' : GOLDEN_CANDIDATE, items: [], skipped: [] }
         await q('INSERT INTO learning_consolidator_prompt_experiments(run_id,user_id,seed,manifest,status) VALUES($1,$2,$3,$4::jsonb,$5)', [runId, session.userId, request.seed, JSON.stringify(manifest), 'created'])
       }
-      const previous = (await q<{ status: string }>("SELECT status FROM learner_workflow_runs WHERE workflow='learningIncrementalGradingWorkflow' AND input::jsonb->>'runId'=$1", [runId])).rows.map(r => r.status)
+      const previous = (await q<{ status: string }>("SELECT status FROM workflow_runs WHERE workflow='learningIncrementalGradingWorkflow' AND input::jsonb->>'runId'=$1", [runId])).rows.map(r => r.status)
       const live = previous.some(s => !['failed', 'cancelled', 'completed'].includes(s)), done = previous.includes('completed')
       if (!live && done && data.refinalize) await q("UPDATE learning_consolidator_prompt_experiments SET status='refinalizing' WHERE run_id=$1", [runId])
       if (!live && (!done || data.refinalize)) await rpc.startWorkflow('learningIncrementalGradingWorkflow', { runId }, { wire: { type: 'http', pikkuUserId: session.userId } })

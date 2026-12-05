@@ -29,9 +29,9 @@ const NON_TERMINAL_WORKFLOW_STATUSES = WORKFLOW_STATUSES.filter(
  * module owner, so the actor who triggered it gets `{found: false}`.
  *
  * `run.updatedAt` is NOT a progress heartbeat, though this comment once claimed
- * it was. `KyselyWorkflowService` writes `learner_workflow_runs` on exactly three
+ * it was. `KyselyWorkflowService` writes `workflow_runs` on exactly three
  * occasions — insert, status change, and `setState` — while every step write
- * touches `learner_workflow_steps` only, and no workflow here calls `setState`. Measured
+ * touches `workflow_step` only, and no workflow here calls `setState`. Measured
  * 2026-08-18: a run with 11 succeeded steps spanning 76s had
  * `updated_at - created_at = 0`, as did all 43 in-flight runs, while all 6,150
  * settled ones had advanced it (settling IS a status change). So a bare run-row

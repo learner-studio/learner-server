@@ -32,7 +32,7 @@ nginx -t && systemctl reload nginx
 
 # no copied run may be left non-terminal: the pikku runtime does not resume
 # runs it did not start (graph_hash is null on every copied run)
-cd /var/tmp && runuser -u postgres -- psql -d learner -c "update learner_workflow_runs set status='cancelled', updated_at=now() where status not in ('completed','failed','cancelled') and graph_hash is null"
+cd /var/tmp && runuser -u postgres -- psql -d learner -c "update workflow_runs set status='cancelled', updated_at=now() where status not in ('completed','failed','cancelled') and graph_hash is null"
 
 systemctl enable --now learner-api learner-worker
 ```
@@ -88,7 +88,7 @@ bun build /root/learner/learner/scripts/copy-learning-data.ts --target=bun --out
 chown postgres /var/tmp/learner-copy/copy.js
 cd /var/tmp/learner-copy && runuser -u postgres -- env COPY_SOURCE_DB=biztools_pikku bun copy.js --reset > copy.log 2>&1
 cd /root/learner && bun --env-file=/etc/learner/db.env scripts/verify-copy.ts   # exits 1 on any mismatch
-cd /var/tmp && runuser -u postgres -- psql -d learner -c "update learner_workflow_runs set status='cancelled', updated_at=now() where status not in ('completed','failed','cancelled') and graph_hash is null"
+cd /var/tmp && runuser -u postgres -- psql -d learner -c "update workflow_runs set status='cancelled', updated_at=now() where status not in ('completed','failed','cancelled') and graph_hash is null"
 systemctl start learner-api learner-worker
 ```
 

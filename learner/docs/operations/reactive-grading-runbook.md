@@ -174,7 +174,7 @@ curl -s -X POST http://127.0.0.1:3010/rpc/getLearningGradingHealth -H 'content-t
 
 # Stall-check runs and their failing step:
 psql "$DATABASE_URL" -c "SELECT r.workflow_run_id,r.status,r.created_at,s.step_name,s.status,s.error::jsonb->>'message' AS reason
-  FROM learner_workflow_runs r LEFT JOIN learner_workflow_steps s USING(workflow_run_id)
+  FROM workflow_runs r LEFT JOIN workflow_step s USING(workflow_run_id)
   WHERE r.workflow='learningReactiveStallCheckWorkflow' ORDER BY r.created_at DESC,s.created_at LIMIT 10"
 ```
 
@@ -212,7 +212,7 @@ Always dry-run first and read `plan.estimatedPaidCalls`:
 REQ=$(cat /proc/sys/kernel/random/uuid)
 curl -s -X POST http://127.0.0.1:3010/rpc/recoverLearningReactiveGrading -H 'content-type: application/json' -H "x-api-key: $KEY" \
   -d "{\"data\":{\"requestId\":\"$REQ\",\"apply\":false}}" | jq        # → {workflowRunId}
-psql "$DATABASE_URL" -c "SELECT status,output FROM learner_workflow_runs WHERE workflow_run_id='<workflowRunId>'"
+psql "$DATABASE_URL" -c "SELECT status,output FROM workflow_runs WHERE workflow_run_id='<workflowRunId>'"
 # Then, with a NEW requestId, "apply":true.
 ```
 
@@ -252,7 +252,7 @@ needed. For a large set:
    ```sql
    SELECT r.created_at::date, rc.receipt->>'status' st,
           left(regexp_replace(coalesce(rc.receipt->>'error',''),'[0-9a-f-]{36}','<id>','g'),100) err, count(*)
-   FROM learning_reactive_admission a JOIN learner_workflow_runs r ON r.workflow_run_id=a.last_run_id::text
+   FROM learning_reactive_admission a JOIN workflow_runs r ON r.workflow_run_id=a.last_run_id::text
    JOIN learning_vector_turn_assessments v ON v.experiment_id=(r.input::jsonb->>'dispatchId')::uuid
    LEFT JOIN learning_concept_assessment_receipts rc USING(run_id)
    WHERE a.attempts>=3 AND a.last_failure LIKE '%review original paid receipts%' GROUP BY 1,2,3 ORDER BY 1,4 DESC;
@@ -394,7 +394,7 @@ With it, the next worker adopts the call's result instead.
 
 Learner runs on Pikku. Every stage above is a Pikku workflow whose steps are
 named, durable RPC steps; a failed step carries its reason in
-`learner_workflow_steps.error`. The workflows are defined in
+`workflow_step.error`. The workflows are defined in
 `packages/functions/src/wirings/*.workflow.ts` as `pikkuWorkflowFunc`, and `pikku all` turns them
 into the step graph.
 

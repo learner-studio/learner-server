@@ -24,7 +24,7 @@ integration('isolated PostgreSQL semantic index transport recovery', () => {
     for (const migration of ['0154-lossless-cli-archive.sql','0155-learning-exposure.sql','0161-learning-semantic-index.sql']) {
       await sql.raw(await readFile(new URL(`../../test/fixtures/source-migrations/${migration}`, import.meta.url), 'utf8')).execute(db)
     }
-    await sql`CREATE TABLE IF NOT EXISTS public.learner_workflow_runs(workflow_run_id text PRIMARY KEY,status text)`.execute(db)
+    await sql`CREATE TABLE IF NOT EXISTS public.workflow_runs(workflow_run_id text PRIMARY KEY,status text)`.execute(db)
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input)
       if (!url.startsWith('http://127.0.0.1:18925/')) throw new Error('Unexpected HTTP target in isolated test')

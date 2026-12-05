@@ -47,7 +47,7 @@ export const startLearningConceptTagExperiment = pikkuFunc({title:'Prepare/start
  }})
 export const getLearningConceptTagExperiment = pikkuFunc({expose:true,readonly:true,scopes:['admin'],input:ConceptTagRun,output:ConceptTagAny,func:async({},data,{session})=>{
  const row=await tagRun(data.runId);if(row.user_id!==session.userId)throw new Error('Not experiment owner')
- const workflows=(await q("SELECT workflow_run_id,workflow,status,error FROM learner_workflow_runs WHERE input::jsonb->>'runId'=$1 ORDER BY created_at",[data.runId])).rows
+ const workflows=(await q("SELECT workflow_run_id,workflow,status,error FROM workflow_runs WHERE input::jsonb->>'runId'=$1 ORDER BY created_at",[data.runId])).rows
  return {...await readTagReadiness(row),runId:data.runId,status:row.status,manifest:row.manifest,conceptCount:row.manifest.concepts.length,summary:row.summary,items:row.items,workflows}
 }})
 export const cancelLearningConceptTagExperiment = pikkuFunc({expose:true,scopes:['admin'],input:ConceptTagRun,output:ConceptTagAny,func:async({},data,{session})=>{

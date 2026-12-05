@@ -69,7 +69,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
     if (/^learner_sim_test_[a-z0-9]{8}$/.test(await assertSimDatabase())) {
       await services.db.query(`TRUNCATE learning_concept_assessment_runs, learning_llm_attempt_leases, learning_llm_attempt_reclaims,
         learning_sim_calls, learning_sim_messages, learning_sim_looks, learning_sim_learners,
-        learner_workflow_runs, learner_workflow_steps, learner_workflow_step_history CASCADE`)
+        workflow_runs, workflow_step, workflow_step_history CASCADE`)
       if ((await services.db.query(`SELECT to_regclass('learner_pikku_boss_test_sim.job') AS t`)).rows[0]?.t) await services.db.query('TRUNCATE learner_pikku_boss_test_sim.job')
     }
     // Gradings of the Learner arms run the product assessment workflow at k = 2 (one prior-blind replicate each),
@@ -212,7 +212,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
       // What a worker does (worker.ts): Pikku's workflow recovery, a startup pass and then one every 30 s. The step the
       // SIGTERM left still holds its lease at the startup pass; a later pass reclaims it once the lease lapses.
       services.workflowService.startRecovery()
-      const ids = ((await services.db.query(`SELECT workflow_run_id FROM learner_workflow_runs WHERE workflow='learningSimLearnerWorkflow' AND input::jsonb->>'runId'=$1`, [c.runId])).rows as Array<{ workflow_run_id: string }>).map((r) => r.workflow_run_id)
+      const ids = ((await services.db.query(`SELECT workflow_run_id FROM workflow_runs WHERE workflow='learningSimLearnerWorkflow' AND input::jsonb->>'runId'=$1`, [c.runId])).rows as Array<{ workflow_run_id: string }>).map((r) => r.workflow_run_id)
       expect(ids).toHaveLength(1)
       const run = await settle(ids[0]!, 200_000)
       expect(run.status).toBe('completed')
@@ -231,7 +231,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
       // Every settled grading recorded once (main + replicate), each by exactly one product workflow run.
       const assessments = (await services.db.query(`SELECT run_id::text AS id FROM learning_concept_assessment_runs WHERE request_id LIKE $1`, [`sim:${c.runId}:%`])).rows as Array<{ id: string }>
       expect(n.grader).toBe(2 * assessments.length)
-      const flows = (await services.db.query(`SELECT input::jsonb->>'runId' AS run, count(*)::int n FROM learner_workflow_runs WHERE workflow='learningConceptAssessmentWorkflow' AND input::jsonb->>'runId' = ANY($1::text[]) GROUP BY 1`, [assessments.map((a) => a.id)])).rows as Array<{ n: number }>
+      const flows = (await services.db.query(`SELECT input::jsonb->>'runId' AS run, count(*)::int n FROM workflow_runs WHERE workflow='learningConceptAssessmentWorkflow' AND input::jsonb->>'runId' = ANY($1::text[]) GROUP BY 1`, [assessments.map((a) => a.id)])).rows as Array<{ n: number }>
       expect(flows.length).toBe(assessments.length)
       expect(flows.every((f) => f.n === 1)).toBe(true)
       // The probe grading killed after its product workflow settled: both probes (session 2 and the end) graded once
@@ -279,7 +279,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
     const judgeRows = async () => (await services.db.query<{ call_key: string; attempts: number; output: { text?: string; invocations?: number } }>(
       `SELECT call_key, attempts, output FROM learning_sim_calls WHERE run_id=$1 AND learner_id=$2 ORDER BY call_key`, [rid, SIM_JUDGE_LEARNER])).rows
     const lookEntry = async (k: number) => ((await services.db.query<{ entry: string }>('SELECT entry::text AS entry FROM learning_sim_looks WHERE run_id=$1 AND look=$2', [rid, k])).rows[0]?.entry)
-    const experiment = async () => (await services.db.query<{ status: string; output: { integrityOk: boolean; markdown: string } }>(`SELECT status, output::jsonb AS output FROM learner_workflow_runs
+    const experiment = async () => (await services.db.query<{ status: string; output: { integrityOk: boolean; markdown: string } }>(`SELECT status, output::jsonb AS output FROM workflow_runs
       WHERE workflow='learningSimExperimentWorkflow' AND input::jsonb->>'runId'=$1`, [rid])).rows
     const block1 = configs.filter((c) => c.pair! < 2).map((c) => c.learnerId), block2 = configs.filter((c) => c.pair! >= 2 && c.pair! < 4).map((c) => c.learnerId)
     const workers: ReturnType<typeof simWorker>[] = []
@@ -321,7 +321,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
       expect(await lookEntry(1)).toBe(look1)
       expect(JSON.parse((await lookEntry(2))!).learners).toEqual([...block1, ...block2].sort())
       expect((await services.db.query(`SELECT look FROM learning_sim_looks WHERE run_id=$1 ORDER BY look`, [rid])).rows).toEqual([{ look: 1 }, { look: 2 }, { look: 3 }])
-      const learnerRuns = (await services.db.query(`SELECT input::jsonb->>'learnerId' AS id, count(*)::int n, bool_and(status='completed') done FROM learner_workflow_runs
+      const learnerRuns = (await services.db.query(`SELECT input::jsonb->>'learnerId' AS id, count(*)::int n, bool_and(status='completed') done FROM workflow_runs
         WHERE workflow='learningSimLearnerWorkflow' AND input::jsonb->>'runId'=$1 GROUP BY 1 ORDER BY 1`, [rid])).rows
       // One run per learner: a sibling settling replays the wave, and a waiting child step must not start a second
       // child (the claim rule in patches/@pikku%2Fkysely; without it 6 of 12 learners ran 2-4 times).
@@ -334,7 +334,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
       expect((await services.db.query(`SELECT DISTINCT config->'run' AS run FROM learning_sim_learners WHERE run_id=$1`, [rid])).rows).toEqual([{ run: configs[0]!.run }])
       // The run is pinned: another experiment run of it is refused, and so is a different design.
       await expect(pinSimRun(input, 'another-run', { looks: [2, 4, 6] })).rejects.toThrow('is live or completed')
-      await services.db.query(`UPDATE learner_workflow_runs SET status='failed' WHERE workflow='learningSimExperimentWorkflow' AND input::jsonb->>'runId'=$1`, [rid])
+      await services.db.query(`UPDATE workflow_runs SET status='failed' WHERE workflow='learningSimExperimentWorkflow' AND input::jsonb->>'runId'=$1`, [rid])
       await expect(pinSimRun({ ...input, configs: configs.map((c) => ({ ...c, turns: 3 })) }, 'another-run', { looks: [2, 4, 6] })).rejects.toThrow('with a different configuration')
     } finally {
       // A worker left running by a timeout would hold the role fence and stall the next run.
@@ -448,7 +448,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
     expect(graded.every((g) => g.learner_id === configs[3]!.learnerId && g.call_key.startsWith('s1:'))).toBe(true)
     const main = graded.filter((g) => !/:r\d+$/.test(g.call_key)).map((g) => (JSON.parse(g.text) as { assessmentRunId: string }).assessmentRunId)
     expect(graded.filter((g) => g.call_key.endsWith(':r2')).length).toBe(main.length)
-    const flows = (await services.db.query(`SELECT count(*)::int n, min(status) status FROM learner_workflow_runs
+    const flows = (await services.db.query(`SELECT count(*)::int n, min(status) status FROM workflow_runs
       WHERE workflow='learningConceptAssessmentWorkflow' AND input::jsonb->>'runId' = ANY($1::text[]) GROUP BY input::jsonb->>'runId'`, [main])).rows as Array<{ n: number; status: string }>
     expect(flows.length).toBe(main.length)
     expect(flows.every((r) => r.n === 1 && r.status === 'completed')).toBe(true)
@@ -567,7 +567,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
     for (const c of configs) expect((await settle((await services.workflowService.startWorkflow('learningSimLearnerWorkflow', c, { type: 'internal' }, rpc)).runId, 250_000)).status).toBe('completed')
     expect(await count()).toEqual(before)
     expect(await notebookRows()).toEqual(notebooks)
-    const flowsAfter = (await services.db.query(`SELECT count(*)::int n FROM learner_workflow_runs WHERE workflow='learningConceptAssessmentWorkflow' AND input::jsonb->>'runId' = ANY($1::text[])`, [main])).rows[0]
+    const flowsAfter = (await services.db.query(`SELECT count(*)::int n FROM workflow_runs WHERE workflow='learningConceptAssessmentWorkflow' AND input::jsonb->>'runId' = ANY($1::text[])`, [main])).rows[0]
     expect(flowsAfter).toEqual({ n: main.length })
 
     // The hard cap counts paid invocations, not call keys (S1): a call that needed a capacity retry uses 2 of the cap.

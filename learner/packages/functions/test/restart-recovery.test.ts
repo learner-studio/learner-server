@@ -165,7 +165,7 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
 
   // Pikku's workflow recovery (worker.ts startRecovery), on the model-free probe workflow: step, 5 s sleep, step.
   const steps = async (wf: string) => (await q<{ step_name: string; status: string; current_attempt: number }>(
-    'SELECT step_name, status, current_attempt FROM learner_workflow_steps WHERE workflow_run_id=$1 ORDER BY created_at', [wf])).rows
+    'SELECT step_name, status, current_attempt FROM workflow_step WHERE workflow_run_id=$1 ORDER BY created_at', [wf])).rows
   const meshJobs = (wf: string) => q<{ state: string }>(`SELECT state FROM "${bossSchema}".job WHERE name='pikku-mesh-rpc' AND data::text LIKE '%' || $1 || '%'`, [wf])
 
   test('SIGKILL after a step\'s side effect, before its checkpoint: the live worker\'s periodic recovery re-runs it, not its boot', async () => {
@@ -194,9 +194,9 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
     await until(() => first.log().includes('workflow-step-pause') && first.log().includes(wf), 30_000, 'the paused step', first)
     await stop(first, 'SIGKILL')
     // The state that kill leaves when it lands between setStepError and createRetryAttempt, its jobs gone, idle 2 min.
-    await q(`UPDATE learner_workflow_steps SET status='failed', lease_expires_at=NULL, error='{"message":"synthetic"}', updated_at=now() - interval '2 minutes'
+    await q(`UPDATE workflow_step SET status='failed', lease_expires_at=NULL, error='{"message":"synthetic"}', updated_at=now() - interval '2 minutes'
       WHERE workflow_run_id=$1 AND status='running'`, [wf])
-    await q(`UPDATE learner_workflow_runs SET updated_at=now() - interval '2 minutes' WHERE workflow_run_id=$1`, [wf])
+    await q(`UPDATE workflow_runs SET updated_at=now() - interval '2 minutes' WHERE workflow_run_id=$1`, [wf])
     await q(`DELETE FROM "${bossSchema}".job WHERE data::text LIKE '%' || $1 || '%' AND state IN ('created','retry','active')`, [wf])
     const second = startWorker({})
     expect(await finished(wf, second)).toBe('completed')
@@ -216,13 +216,13 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
     // The state Pikku leaves when the kill lands between the child's updateRunStatus('completed') and
     // onChildWorkflowCompleted's setStepResult (workflow-dsl-pass.js:48-49): the parent step `running`, lease released
     // (pikku-workflow-service.js:735-740), child_run_id set; the child settled and naming its parent. Idle 2 min, no jobs.
-    const [{ workflow_step_id: stepId }] = (await q<{ workflow_step_id: string }>(`UPDATE learner_workflow_steps SET lease_expires_at=NULL, child_run_id=$2,
+    const [{ workflow_step_id: stepId }] = (await q<{ workflow_step_id: string }>(`UPDATE workflow_step SET lease_expires_at=NULL, child_run_id=$2,
       updated_at=now() - interval '2 minutes' WHERE workflow_run_id=$1 AND status='running' RETURNING workflow_step_id`, [wf, child])).rows
     // A step's child is started inside the step's attempt, so it is created after that attempt began (the grafted
     // run predates it; the patched claim reads an older child as an earlier attempt's).
-    await q(`UPDATE learner_workflow_runs SET wire=(wire::jsonb || jsonb_build_object('parentRunId', $2::text, 'parentStepId', $3::text))::text,
+    await q(`UPDATE workflow_runs SET wire=(wire::jsonb || jsonb_build_object('parentRunId', $2::text, 'parentStepId', $3::text))::text,
       created_at=now() WHERE workflow_run_id=$1`, [child, wf, stepId])
-    await q(`UPDATE learner_workflow_runs SET updated_at=now() - interval '2 minutes' WHERE workflow_run_id=$1`, [wf])
+    await q(`UPDATE workflow_runs SET updated_at=now() - interval '2 minutes' WHERE workflow_run_id=$1`, [wf])
     await q(`DELETE FROM "${bossSchema}".job WHERE data::text LIKE '%' || $1 || '%' AND state IN ('created','retry','active')`, [wf])
     const second = startWorker({})
     expect(await finished(wf, second)).toBe('completed')

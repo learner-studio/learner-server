@@ -25,5 +25,5 @@ CREATE TABLE learning_active_archive_notifications (
 CREATE INDEX learning_active_archive_dirty ON learning_active_archive_sessions(last_notified_at)
   WHERE requested_generation > captured_generation;
 -- A lost start acknowledgement must not create a second resumable workflow.
-CREATE UNIQUE INDEX learning_archive_dispatch_identity ON learner_workflow_runs ((input::jsonb->>'dispatchId'))
+CREATE UNIQUE INDEX learning_archive_dispatch_identity ON workflow_runs ((input::jsonb->>'dispatchId'))
   WHERE workflow='learningCoalescedArchiveWorkflow';

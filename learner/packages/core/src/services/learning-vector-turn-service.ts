@@ -310,7 +310,7 @@ export class LearningVectorTurnService {
     // A completed pass has nothing left to run, and reopening it would unpublish its readings (learning_mastery_readings).
     if(row.status==='completed') throw new Error('A completed pass is published; continuation refused')
     if(!row.snapshot) throw new Error('A retained source snapshot is required for continuation')
-    const latest=(await metaDbQuery<{workflow_run_id:string;status:string}>(`SELECT workflow_run_id,status FROM learner_workflow_runs WHERE workflow='learningVectorTurnWorkflow' AND input::jsonb->>'runId'=$1 ORDER BY created_at DESC LIMIT 1`,[runId])).rows[0]
+    const latest=(await metaDbQuery<{workflow_run_id:string;status:string}>(`SELECT workflow_run_id,status FROM workflow_runs WHERE workflow='learningVectorTurnWorkflow' AND input::jsonb->>'runId'=$1 ORDER BY created_at DESC LIMIT 1`,[runId])).rows[0]
     if(!latest||!['completed','failed','cancelled'].includes(latest.status)) throw new Error('Previous parent must be terminal before continuation')
     const pending=(await metaDbQuery(`SELECT a.run_id FROM learning_concept_assessment_runs r JOIN learning_concept_assessment_attempts a USING(run_id) LEFT JOIN learning_concept_assessment_receipts t USING(run_id) WHERE r.snapshot->>'experimentId'=$1 AND t.run_id IS NULL`,[runId])).rowCount
     if(pending) throw new Error('Paid attempts still lack receipts; continuation refused')
@@ -325,7 +325,7 @@ export class LearningVectorTurnService {
   }
   async inspect(runId:string,userId?:string):Promise<import('../lib/learning/learning-vector-turn-schemas.js').VectorExperiment & {metadata:(Snapshot['metadata'] & {baseRunId:string|null;inheritedConceptIds:string[]})|null}> {
     const row=await this.row(runId,userId)
-    const workflow=(await metaDbQuery<{status:string;updated_at:Date}>(`SELECT status,updated_at FROM learner_workflow_runs WHERE workflow='learningVectorTurnWorkflow' AND input::jsonb->>'runId'=$1 ORDER BY created_at DESC LIMIT 1`,[runId])).rows[0]
+    const workflow=(await metaDbQuery<{status:string;updated_at:Date}>(`SELECT status,updated_at FROM workflow_runs WHERE workflow='learningVectorTurnWorkflow' AND input::jsonb->>'runId'=$1 ORDER BY created_at DESC LIMIT 1`,[runId])).rows[0]
     const interrupted=workflow && ['failed','cancelled','canceled'].includes(workflow.status)
     const status=interrupted?workflow.status:row.status
     const finishedAt=row.finished_at??(interrupted?workflow.updated_at:null)

@@ -217,9 +217,9 @@ const runErrorMessage = (error: string | null) => {
  * timeout) checked nothing, so it neither feeds the watchdog nor stays silent; it is `failing` (round-2 N-S1).
  */
 export async function readStallCheckState(q: MetaPgQueryFn = defaultQuery) {
-  const last = (await q<{ status: string; at: Date; error: string | null }>(`SELECT status,updated_at AS at,error FROM learner_workflow_runs
+  const last = (await q<{ status: string; at: Date; error: string | null }>(`SELECT status,updated_at AS at,error FROM workflow_runs
     WHERE workflow=$1 AND status IN ('completed','failed') ORDER BY created_at DESC LIMIT 1`, [STALL_CHECK_WORKFLOW])).rows[0]
-  const verdict = (await q<{ at: Date }>(`SELECT updated_at AS at FROM learner_workflow_runs WHERE workflow=$1
+  const verdict = (await q<{ at: Date }>(`SELECT updated_at AS at FROM workflow_runs WHERE workflow=$1
     AND (status='completed' OR (status='failed' AND (error LIKE $2 OR error LIKE $3))) ORDER BY created_at DESC LIMIT 1`, [STALL_CHECK_WORKFLOW, ...VERDICT_PATTERNS])).rows[0]
   const message = runErrorMessage(last?.error ?? null)
   const crashed = last?.status === 'failed' && !isVerdictError(last.error)
@@ -364,7 +364,7 @@ export const STALL_CHECK_RECLAIM_IDLE_MS = 10 * 60_000
  */
 export async function ensureStallCheckRun(start: () => Promise<string>, cancel: (runId: string) => Promise<void>, q: MetaPgQueryFn = defaultQuery, now = new Date()) {
   const live = (await q<{ workflow_run_id: string; touched: Date }>(`SELECT r.workflow_run_id,GREATEST(r.updated_at,COALESCE(max(s.updated_at),r.updated_at)) AS touched
-    FROM learner_workflow_runs r LEFT JOIN learner_workflow_steps s USING(workflow_run_id)
+    FROM workflow_runs r LEFT JOIN workflow_step s USING(workflow_run_id)
     WHERE r.workflow=$1 AND r.status IN ('pending','running','suspended') GROUP BY r.workflow_run_id,r.updated_at`, [STALL_CHECK_WORKFLOW])).rows
   const reclaimed: string[] = []
   for (const run of live) {
@@ -412,8 +412,8 @@ export async function readReactiveGradingAlerts(userId: string, schedulesEnabled
   const owners = (await q<{ user_id: string }>('SELECT user_id FROM learning_reactive_settings')).rows.map(o => o.user_id)
   let red = false
   if (state.lastStatus === 'failed') {
-    const began = (await q<{ at: Date | null }>(`SELECT min(updated_at) AS at FROM learner_workflow_runs WHERE workflow=$1 AND status='failed'
-      AND created_at>COALESCE((SELECT max(created_at) FROM learner_workflow_runs WHERE workflow=$1 AND status='completed'),'-infinity')`, [STALL_CHECK_WORKFLOW])).rows[0]?.at
+    const began = (await q<{ at: Date | null }>(`SELECT min(updated_at) AS at FROM workflow_runs WHERE workflow=$1 AND status='failed'
+      AND created_at>COALESCE((SELECT max(created_at) FROM workflow_runs WHERE workflow=$1 AND status='completed'),'-infinity')`, [STALL_CHECK_WORKFLOW])).rows[0]?.at
     const since = iso(began ? new Date(began) : state.lastRunAt)
     if (state.failing) {
       alerts.push(`Reactive grading stall check is failing (last run at ${iso(state.lastRunAt)}, failing since ${since}): ${state.failing}`.slice(0, ALERT_LIMIT) + footer)
@@ -460,7 +460,7 @@ export async function readReactiveGradingAlerts(userId: string, schedulesEnabled
 export const REACTIVE_MEASURE_STEP = 'Measure reactive grading progress'
 /** This owner's health as the latest stall check started at or after `since` measured it (its measure step succeeded); null when none did. */
 export async function readLatestMeasurement(userId: string, q: MetaPgQueryFn = defaultQuery, since: Date | null = null) {
-  const row = (await q<{ result: string | null }>(`SELECT s.result FROM learner_workflow_runs r JOIN learner_workflow_steps s USING(workflow_run_id)
+  const row = (await q<{ result: string | null }>(`SELECT s.result FROM workflow_runs r JOIN workflow_step s USING(workflow_run_id)
     WHERE r.workflow=$1 AND s.step_name=$2 AND s.status IN ('succeeded','completed') AND r.created_at>=COALESCE($3::timestamptz,'-infinity')
     ORDER BY r.created_at DESC LIMIT 1`, [STALL_CHECK_WORKFLOW, REACTIVE_MEASURE_STEP, since])).rows[0]
   if (!row?.result) return null

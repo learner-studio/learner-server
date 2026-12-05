@@ -27,7 +27,7 @@ describe.skipIf(!url)('deploy drain (learner_drain_test_<checkout>)', () => {
     const services = await runtime.booted
     const bossSchema = process.env.LEARNER_PIKKU_PGBOSS_SCHEMA!
     // This file's own database: a run an earlier, killed run of it left in flight would never end (its queue schema is gone).
-    await services.db.query(`DELETE FROM learner_workflow_runs WHERE status <> ALL($1::text[])`, [[...STOPPED_WORKFLOW_STATUSES, 'completed']])
+    await services.db.query(`DELETE FROM workflow_runs WHERE status <> ALL($1::text[])`, [[...STOPPED_WORKFLOW_STATUSES, 'completed']])
     const tick = `${RECURRING_TASK_PREFIX}drainTestTick`
     // A recurring task the way PgBossSchedulerService.start() registers one, on a per-second cron.
     ticker = new PgBoss({ connectionString: url!, schema: bossSchema, max: 2, cronMonitorIntervalSeconds: 1, cronWorkerIntervalSeconds: 1, supervise: false, migrate: false })

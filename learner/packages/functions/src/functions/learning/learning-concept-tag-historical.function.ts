@@ -12,7 +12,7 @@ export const startLearningHistoricalTagExperiment=pikkuFunc({title:'Compare froz
  return locks.withLock('historical-tag-start',data.runId,async()=>{
  const old=(await q('SELECT user_id,manifest,status FROM learning_concept_tag_experiments WHERE run_id=$1',[data.runId])).rows[0];if(old&&old.user_id!==session.userId)throw new Error('Not experiment owner')
  if(old){assertHistoricalIdentity(old.manifest,resolveModelCapability(data.selection,'noul').selection,data.maxPaidCalls,data.questionBatchSize,data.concurrency,data.caseIds);if(old.status==='cancelled')throw new Error('Experiment cancelled')}
- const prior=(await q("SELECT workflow_run_id,status FROM learner_workflow_runs WHERE workflow='learningHistoricalTagExperimentWorkflow' AND input::jsonb->>'runId'=$1 AND input::jsonb->>'prepareOnly'=$2",[data.runId,String(data.prepareOnly)])).rows[0]
+ const prior=(await q("SELECT workflow_run_id,status FROM workflow_runs WHERE workflow='learningHistoricalTagExperimentWorkflow' AND input::jsonb->>'runId'=$1 AND input::jsonb->>'prepareOnly'=$2",[data.runId,String(data.prepareOnly)])).rows[0]
  if(prior)return {runId:data.runId,workflowRunId:prior.workflow_run_id,status:prior.status}
  const started=await rpc.startWorkflow('learningHistoricalTagExperimentWorkflow',{...data,userId:session.userId}, { wire: { type: 'http', pikkuUserId: session.userId } })
  return {runId:data.runId,workflowRunId:started.runId,status:'started'}

@@ -47,7 +47,7 @@ export async function reservedPaidAttempts(dispatchId:string,q:MetaPgQueryFn=def
  * the same instant so they can never disagree about whether a run is stuck. */
 async function runLastTouched(runId:string,q:MetaPgQueryFn) {
   return (await q<{updated_at:Date}>(`SELECT GREATEST(r.updated_at,COALESCE(MAX(s.updated_at),r.updated_at)) AS updated_at
-    FROM learner_workflow_runs r LEFT JOIN learner_workflow_steps s USING(workflow_run_id) WHERE r.workflow_run_id=$1 GROUP BY r.updated_at`,[runId])).rows[0]?.updated_at??null
+    FROM workflow_runs r LEFT JOIN workflow_step s USING(workflow_run_id) WHERE r.workflow_run_id=$1 GROUP BY r.updated_at`,[runId])).rows[0]?.updated_at??null
 }
 // Only short admission/read/write operations hold this lock. Never hold it
 // while reading transcripts, waiting for a workflow, embedding, or calling LLMs.
@@ -137,7 +137,7 @@ async function dispatchArchiveSessions(start:Start,q:MetaPgQueryFn=defaultQuery,
   const ready:Row[]=[]
   for(const row of rows) {
     if(row.dispatch_id) {
-      const run=(await q<{workflow_run_id:string;status:string}>(`SELECT workflow_run_id,status FROM learner_workflow_runs
+      const run=(await q<{workflow_run_id:string;status:string}>(`SELECT workflow_run_id,status FROM workflow_runs
         WHERE workflow='${workflowName}' AND input::jsonb->>'dispatchId'=$1 ORDER BY created_at LIMIT 1`,[row.dispatch_id])).rows[0]
       let ended=run?`ended ${run.status}`:''
       if(run && !TERMINAL.includes(run.status)) {
@@ -227,7 +227,7 @@ async function settleArchivePass(input:z.infer<typeof ArchivePass>,q:MetaPgQuery
 async function retryArchiveSession(userId:string,sessionId:string,q:MetaPgQueryFn=defaultQuery) {
   const row=(await q<Row>(`SELECT * FROM ${stateTable} WHERE user_id=$1 AND session_id=$2`,[userId,sessionId])).rows[0]
   if(!row || row.attempts<3) throw new Error('Only an exhausted archive session may be retried')
-  const run=row.dispatch_id?(await q<{status:string}>(`SELECT status FROM learner_workflow_runs WHERE workflow='${workflowName}' AND input::jsonb->>'dispatchId'=$1`,[row.dispatch_id])).rows[0]:null
+  const run=row.dispatch_id?(await q<{status:string}>(`SELECT status FROM workflow_runs WHERE workflow='${workflowName}' AND input::jsonb->>'dispatchId'=$1`,[row.dispatch_id])).rows[0]:null
   if(run && !TERMINAL.includes(run.status)) throw new Error('Cannot retry a live archive workflow')
   if(run) await q(`UPDATE ${stateTable} SET dispatch_id=NULL,run_id=NULL,active_slot=NULL WHERE user_id=$1 AND session_id=$2 AND dispatch_id=$3`,[userId,sessionId,row.dispatch_id])
   // A retry restarts the wait: the old waiting_since would read as work stuck since before the operator acted (R3-N2).

@@ -41,7 +41,7 @@ log('counts-written', { tables: Object.keys(counts).length })
 if (process.argv.includes('--reset')) {
   const tgt = new Client({ host: '/var/run/postgresql', database: TARGET })
   await tgt.connect()
-  await tgt.query(`TRUNCATE ${[...tables.map(t => `public."${t}"`), 'learner_workflow_step_history', 'learner_workflow_steps', 'learner_workflow_runs'].join(', ')}`)
+  await tgt.query(`TRUNCATE ${[...tables.map(t => `public."${t}"`), 'workflow_step_history', 'workflow_step', 'workflow_runs'].join(', ')}`)
   await tgt.end()
   log('target-reset')
 }
@@ -56,9 +56,9 @@ const cols = 'workflow_run_id,workflow,status,input,output,error,state,wire,crea
 const scols = 'workflow_step_id,workflow_run_id,step_name,rpc_name,data,status,result,error,retries,retry_delay,current_attempt,created_at,updated_at'
 const tx = (q: string) => ['-q', '-d', SOURCE, '-c', `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET TRANSACTION SNAPSHOT '${snapshot}'; COPY (${q}) TO STDOUT; COMMIT;`]
 await pipeline(['psql', tx(`SELECT ${cols} FROM workflow_runs WHERE ${learningWorkflows()}`)],
-               ['psql', ['-q', '-v', 'ON_ERROR_STOP=1', '-d', TARGET, '-c', `COPY learner_workflow_runs(${cols}) FROM STDIN`]])
+               ['psql', ['-q', '-v', 'ON_ERROR_STOP=1', '-d', TARGET, '-c', `COPY workflow_runs(${cols}) FROM STDIN`]])
 await pipeline(['psql', tx(`SELECT ${scols.split(',').map(c => 's.' + c).join(',')} FROM workflow_step s JOIN workflow_runs r USING(workflow_run_id) WHERE ${copiedSteps}`)],
-               ['psql', ['-q', '-v', 'ON_ERROR_STOP=1', '-d', TARGET, '-c', `COPY learner_workflow_steps(${scols}) FROM STDIN`]])
+               ['psql', ['-q', '-v', 'ON_ERROR_STOP=1', '-d', TARGET, '-c', `COPY workflow_step(${scols}) FROM STDIN`]])
 log('workflows-done')
 await src.query('COMMIT'); await src.end()
 log('done')

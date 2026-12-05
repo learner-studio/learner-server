@@ -18,7 +18,7 @@ export const ArchiveCaptureOutput=z.object({status:z.string(),createdAt:z.string
 export const getLearningArchiveCapture=pikkuFunc({expose:true,readonly:true,scopes:['admin'],input:ArchiveCaptureInput,output:ArchiveCaptureOutput,
   func:async({},{runId},{session})=>{
     assertLearningLocalMvpEnabled()
-    const row=(await metaDbQuery<{status:string;created_at:Date;updated_at:Date;output:unknown}>("SELECT status,created_at,updated_at,output FROM learner_workflow_runs WHERE workflow_run_id=$1 AND workflow='learningCoalescedArchiveWorkflow' AND input::jsonb->>'userId'=$2",[runId,session.userId])).rows[0]
+    const row=(await metaDbQuery<{status:string;created_at:Date;updated_at:Date;output:unknown}>("SELECT status,created_at,updated_at,output FROM workflow_runs WHERE workflow_run_id=$1 AND workflow='learningCoalescedArchiveWorkflow' AND input::jsonb->>'userId'=$2",[runId,session.userId])).rows[0]
     if(!row) throw new Error('Archive capture not found')
     const receipt=LearningActiveArchiveReceipt.safeParse(typeof row.output==='string'?JSON.parse(row.output):row.output)
     return {status:row.status,createdAt:row.created_at.toISOString(),updatedAt:row.updated_at.toISOString(),receipt:receipt.success?receipt.data:null}

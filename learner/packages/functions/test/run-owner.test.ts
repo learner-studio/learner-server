@@ -29,7 +29,7 @@ describe.skipIf(!url)('the run a native function starts keeps its owner and wire
     await services.db.query(`INSERT INTO learning_reactive_settings(user_id,enabled,config,revision) VALUES($1,true,'{"enabled":true,"assessmentEnabled":true,"concurrency":1}','runowner-fixture')`, [userId])
     await reactiveCoalescer.markArchiveDirty(userId, reactiveIdentity(userId, 'runowner-concept'), randomUUID())
     await rpcService.getContextRPCService(services, {}, false).invoke('dispatchLearningReactiveConceptsStep', {})
-    const row = (await services.db.query(`SELECT workflow_run_id FROM learner_workflow_runs WHERE workflow='learningReactiveConceptWorkflow' AND input::jsonb->>'userId'=$1`, [userId])).rows[0] as { workflow_run_id: string }
+    const row = (await services.db.query(`SELECT workflow_run_id FROM workflow_runs WHERE workflow='learningReactiveConceptWorkflow' AND input::jsonb->>'userId'=$1`, [userId])).rows[0] as { workflow_run_id: string }
     const run = await services.workflowRunService.getRun(row.workflow_run_id)
     expect(run.wire).toMatchObject({ type: 'scheduled', pikkuUserId: userId })
     expect(getRunUserId(run)).toBe(userId)

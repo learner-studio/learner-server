@@ -342,7 +342,7 @@ describe.skipIf(!url)('drift panel workflow, framework runtime (learner_drift_te
     expect(run.status).toBe('completed')
     expect(run.output).toMatchObject({ planned: 8, completed: 7, failed: 1 })
     expect(await weekRun(week(23))).toBe(run.id)
-    await q(`UPDATE learner_workflow_runs SET status='failed' WHERE workflow='learningDriftPanelWorkflow' AND input::jsonb->>'week'=$1`, [week(23)])
+    await q(`UPDATE workflow_runs SET status='failed' WHERE workflow='learningDriftPanelWorkflow' AND input::jsonb->>'week'=$1`, [week(23)])
     expect(await weekRun(week(23))).toBeUndefined()
     const b = await rpc.startWorkflow('learningDriftPanelWorkflow', { week: week(23) })
     let again = await services.workflowRunService.getRun(b.runId)
@@ -420,7 +420,7 @@ describe.skipIf(!url)('drift panel workflow, framework runtime (learner_drift_te
   test('both start sites keep the wire the run was always stored with: scheduled with no owner, run-now owned by the admin', async () => {
     const services = await booted
     const now = weekOf(new Date())
-    const failWeek = () => q(`UPDATE learner_workflow_runs SET status='failed' WHERE workflow='learningDriftPanelWorkflow' AND input::jsonb->>'week'=$1`, [now])
+    const failWeek = () => q(`UPDATE workflow_runs SET status='failed' WHERE workflow='learningDriftPanelWorkflow' AND input::jsonb->>'week'=$1`, [now])
     await failWeek() // this DB outlives a test run: an earlier run of this week would make the tick a no-op
     await rpcService.getContextRPCService(services, {}, false).invoke('scheduledLearningDriftPanel', {})
     const scheduled = (await runtime.awaitRun((await weekRun(now))!))!

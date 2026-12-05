@@ -28,7 +28,7 @@ type Busy = { runs: { runId: string; workflow: string; status: string; createdAt
 async function busy(pool: Pool, bossSchema: string): Promise<Busy> {
   const terminal = [...STOPPED_WORKFLOW_STATUSES, 'completed']
   const runs = (await pool.query(`SELECT workflow_run_id::text AS "runId", workflow, status, created_at AS "createdAt"
-    FROM learner_workflow_runs WHERE status <> ALL($1::text[]) ORDER BY created_at`, [terminal])).rows
+    FROM workflow_runs WHERE status <> ALL($1::text[]) ORDER BY created_at`, [terminal])).rows
   // A deferred job (start_after ahead) is not running and runs on the new code after the deploy, as any queued job does.
   const jobs = (await pool.query(`SELECT name AS queue, count(*)::int AS count FROM "${bossSchema}".job
     WHERE state = 'active' OR (state IN ('created', 'retry') AND start_after <= now()) GROUP BY name ORDER BY name`)).rows

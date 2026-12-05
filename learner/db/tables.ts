@@ -11,8 +11,9 @@ import { defineTables } from '@pikku/core/db'
  * the declaration has no word for (numeric, smallint, double precision, bytea, date, arrays, identity, serial):
  * its migrations create it, and it is declared here for its types only.
  *
- * Not declared: Better Auth's tables (user, session, account, verification, apikey) and pikku_lease, which their
- * own sources declare, and learning_reactive_admission_settled_20261021, whose name has no camelCase form.
+ * Not declared: Better Auth's tables (user, session, account, verification, apikey) and Pikku's own (pikku_lease,
+ * workflow_runs, workflow_step, workflow_step_history, workflow_versions, ...), which their own sources declare,
+ * and learning_reactive_admission_settled_20261021, whose name has no camelCase form.
  */
 export const tables = defineTables({
   learnerDesktopDevices: {
@@ -47,90 +48,6 @@ export const tables = defineTables({
     },
     indexes: [
       { name: 'learner_test_devices_created_at_idx', columns: ['createdAt'] },
-    ],
-  },
-  learnerWorkflowRuns: {
-    columns: {
-      workflowRunId: { primaryKey: true, type: 'text', required: true, default: { sql: { postgres: '(gen_random_uuid())::text' } } },
-      workflow: { type: 'text', required: true },
-      status: { type: 'text', required: true },
-      input: { type: 'text', required: true },
-      output: { type: 'text' },
-      error: { type: 'text' },
-      state: { type: 'text', default: '{}' },
-      wire: { type: 'text' },
-      createdAt: { type: 'timestamp', required: true, default: { now: true } },
-      updatedAt: { type: 'timestamp', required: true, default: { now: true } },
-      leaseOwner: { type: 'text' },
-      leaseUntil: { type: 'timestamptz' },
-      inline: { type: 'boolean', default: false },
-      graphHash: { type: 'text' },
-      deterministic: { type: 'boolean', default: false },
-      plannedSteps: { type: 'text' },
-    },
-    indexes: [
-      { name: 'learner_workflow_runs_status_created', columns: ['status', 'createdAt'] },
-      { name: 'learner_workflow_runs_workflow_created', columns: ['workflow', 'createdAt'] },
-      { name: 'learner_workflow_runs_workflow_status', columns: ['workflow', 'status'] },
-    ],
-  },
-  learnerWorkflowSteps: {
-    columns: {
-      workflowStepId: { primaryKey: true, type: 'text', required: true, default: { sql: { postgres: '(gen_random_uuid())::text' } } },
-      workflowRunId: { type: 'text', required: true, references: 'learnerWorkflowRuns.workflowRunId', onDelete: 'cascade' },
-      stepName: { type: 'text', required: true },
-      rpcName: { type: 'text' },
-      data: { type: 'text' },
-      status: { type: 'text', required: true, default: 'pending' },
-      result: { type: 'text' },
-      error: { type: 'text' },
-      retries: { type: 'integer' },
-      retryDelay: { type: 'text' },
-      currentAttempt: { type: 'integer' },
-      createdAt: { type: 'timestamp', required: true, default: { now: true } },
-      updatedAt: { type: 'timestamp', required: true, default: { now: true } },
-      childRunId: { type: 'text' },
-      branchTaken: { type: 'text' },
-      fromStepName: { type: 'text' },
-      leaseExpiresAt: { type: 'bigint' },
-    },
-    unique: [
-      { columns: ['workflowRunId', 'stepName'], name: 'learner_workflow_steps_workflow_run_id_step_name_key' },
-    ],
-    indexes: [
-      { name: 'learner_workflow_steps_run_status', columns: ['workflowRunId', 'status'] },
-    ],
-  },
-  learnerWorkflowStepHistory: {
-    columns: {
-      historyId: { primaryKey: true, type: 'text', required: true },
-      workflowStepId: { type: 'text', required: true, references: 'learnerWorkflowSteps.workflowStepId', onDelete: 'cascade' },
-      status: { type: 'text', required: true },
-      result: { type: 'text' },
-      error: { type: 'text' },
-      attempt: { type: 'integer' },
-      createdAt: { type: 'timestamp', required: true, default: { now: true } },
-      runningAt: { type: 'timestamp' },
-      scheduledAt: { type: 'timestamp' },
-      succeededAt: { type: 'timestamp' },
-      failedAt: { type: 'timestamp' },
-    },
-    indexes: [
-      { name: 'learner_workflow_step_history_step', columns: ['workflowStepId', 'createdAt'] },
-    ],
-  },
-  learnerWorkflowVersions: {
-    columns: {
-      workflowName: { type: 'text', required: true },
-      graphHash: { type: 'text', required: true },
-      graph: { type: 'text', required: true },
-      source: { type: 'text', required: true },
-      status: { type: 'text', required: true, default: 'active' },
-      createdAt: { type: 'timestamp', required: true, default: { now: true } },
-    },
-    primaryKey: { columns: ['workflowName', 'graphHash'], name: 'learner_workflow_versions_pkey' },
-    indexes: [
-      { name: 'learner_workflow_versions_source_status', columns: ['source', 'status'] },
     ],
   },
   learningActiveArchiveNotifications: {

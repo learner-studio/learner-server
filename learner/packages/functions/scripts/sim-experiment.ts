@@ -42,7 +42,7 @@ const { SIM_PREREGISTRATION, loadSimRun } = await import('@learner/core/lib/lear
 const { assertSimDatabase } = await import('@learner/core/lib/learning/learning-sim-experiment.js')
 const { metaDbQuery: q } = await import('@learner/core/lib/db-metadata/_shared.js')
 type ExperimentRun = { id: string; status: string; input: unknown; output: { markdown?: string } | null }
-const experimentRuns = async () => (await q<ExperimentRun>(`SELECT workflow_run_id AS id, status, input::jsonb AS input, output::jsonb AS output FROM learner_workflow_runs
+const experimentRuns = async () => (await q<ExperimentRun>(`SELECT workflow_run_id AS id, status, input::jsonb AS input, output::jsonb AS output FROM workflow_runs
   WHERE workflow='learningSimExperimentWorkflow' AND input::jsonb->>'runId'=$1 ORDER BY created_at`, [runId])).rows
 
 if (a.health || a.report) {

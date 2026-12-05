@@ -68,37 +68,6 @@ export interface Apikey {
   updatedAt: Generated<Timestamp>;
 }
 
-export interface LearnerWorkflowRuns {
-  createdAt: Generated<Timestamp>;
-  error: string | null;
-  input: string;
-  leaseOwner: string | null;
-  leaseUntil: Timestamp | null;
-  output: string | null;
-  state: Generated<string | null>;
-  status: string;
-  updatedAt: Generated<Timestamp>;
-  wire: string | null;
-  workflow: string;
-  workflowRunId: Generated<string>;
-}
-
-export interface LearnerWorkflowSteps {
-  createdAt: Generated<Timestamp>;
-  currentAttempt: number | null;
-  data: string | null;
-  error: string | null;
-  result: string | null;
-  retries: number | null;
-  retryDelay: string | null;
-  rpcName: string | null;
-  status: Generated<string>;
-  stepName: string;
-  updatedAt: Generated<Timestamp>;
-  workflowRunId: string;
-  workflowStepId: Generated<string>;
-}
-
 export interface LearningActiveArchiveNotifications {
   createdAt: Generated<Timestamp>;
   invocationId: string;
@@ -1051,8 +1020,6 @@ export interface Verification {
 export interface DB {
   account: Account;
   apikey: Apikey;
-  learnerWorkflowRuns: LearnerWorkflowRuns;
-  learnerWorkflowSteps: LearnerWorkflowSteps;
   learningActiveArchiveNotifications: LearningActiveArchiveNotifications;
   learningActiveArchiveSessions: LearningActiveArchiveSessions;
   learningArchiveBlobs: LearningArchiveBlobs;
