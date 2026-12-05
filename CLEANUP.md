@@ -32,7 +32,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
    directly.
    · Hurt: hides Pikku's schema behind a rewrite; Pikku tooling and docs no longer match the database.
    · Gate: `pikku db check` reports framework tables missing under their own names.
-   · Status: fixed in the ALL-41 step 5 commit: `pikku db generate` wrote `0047-pikku-runtime.sql` (Pikku's
+   · Status: fixed in 1a88655: `pikku db generate` wrote `0047-pikku-runtime.sql` (Pikku's
      workflow, session, secret, deployment and scope tables); `0048_workflow_state_to_pikku.sql` moves every
      `learner_workflow_*` row onto them (idempotent; an old wire's `userId` gains `pikkuUserId`), keeps learner's two
      extra lookups as indexes, and drops the old tables; the plugin, the four `tables.ts` declarations and every
