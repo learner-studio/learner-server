@@ -1,5 +1,5 @@
 diff --git a/dist/src/kysely-workflow-service.js b/dist/src/kysely-workflow-service.js
-index 209dd0f9cf3c1846f09660b051aca2df63e9dece..2055cd1e2353849bcdfa140b4db6cab323f9fe3e 100644
+index 209dd0f9cf3c1846f09660b051aca2df63e9dece..5d2322f109b725502cea2b66bd07598dd7aef14b 100644
 --- a/dist/src/kysely-workflow-service.js
 +++ b/dist/src/kysely-workflow-service.js
 @@ -6,6 +6,8 @@ import { parseJson } from './kysely-json.js';
@@ -20,7 +20,7 @@ index 209dd0f9cf3c1846f09660b051aca2df63e9dece..2055cd1e2353849bcdfa140b4db6cab3
          const stepState = await this.getStepState(runId, stepName);
          // knowledge: decisions/security/a-step-runs-the-function-the-workflow-dispatched-it-with.md
          if (stepState.rpcName !== undefined &&
-@@ -654,7 +656,7 @@ export class KyselyWorkflowService extends PikkuWorkflowService {
+@@ -654,11 +656,14 @@ export class KyselyWorkflowService extends PikkuWorkflowService {
              stepId: row.workflowStepId,
          }));
      }
@@ -29,7 +29,15 @@ index 209dd0f9cf3c1846f09660b051aca2df63e9dece..2055cd1e2353849bcdfa140b4db6cab3
          const rows = await this.db
              .selectFrom('workflowRuns as r')
              .select('r.workflowRunId')
-@@ -689,6 +691,125 @@ export class KyselyWorkflowService extends PikkuWorkflowService {
+-            .where('r.status', '=', 'running')
++            // A `compensating` run idles the same way: its unwind works a compensate step inline under the run's
++            // lease, so a worker killed mid-unwind leaves that step `running` with no lease and nothing else will
++            // drive the run again (the orchestrator job resumes a compensating run through driveUnwind).
++            .where('r.status', 'in', ['running', 'compensating'])
+             .where(({ not, exists, selectFrom }) => not(exists(selectFrom('workflowStep as s')
+             .select('s.workflowStepId')
+             .whereRef('s.workflowRunId', '=', 'r.workflowRunId')
+@@ -689,6 +694,125 @@ export class KyselyWorkflowService extends PikkuWorkflowService {
              .execute();
          return rows.map((row) => row.workflowRunId);
      }
