@@ -20,7 +20,7 @@ parsed value.
 
 ## What learner does
 
-24 functions whose input schemas rely on these features parse their own input first:
+31 parse calls in function and workflow bodies, where input schemas rely on these features, parse their own input first:
 `const input = Schema.parse(raw)`.
 
 ## Suggested fix

@@ -58,7 +58,10 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
    · Gate: error when a `config.ts` found by the CLI does not export `createConfig`; warn on `process.env` reads
      outside `config.ts`.
    · Status: partly fixed: `createConfig` reads the variables service (and the process environment when the
-     standalone build passes none), and the auth secret is read through `secrets` (#7). Open: `services.ts` and
+     standalone build passes none), and the auth secret is read through `secrets` (#7). In 65e9bb4 (review 1) the
+     TypeSafe and GrowthBook read keys moved from learner's own env-file reader (`lib/env-file.ts`, deleted) to
+     `defineSecret` (`src/secrets.ts`) read in the services factory (Pikku keeps `secrets` out of function bodies),
+     and one database variable (`DATABASE_URL`) replaced `LEARNER_DATABASE_URL`. Open: `services.ts` and
      `sim-environment.ts` still read `process.env` for feature switches and paths (ALL-38 moves the switches to flags).
 7. **Auth factory reads a custom `authConfig` service** instead of `secrets`/`variables`; `pikkuBetterAuth`
    imported from the package, not `#pikku/auth`.
@@ -72,7 +75,11 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
    `packages/server/src/db/migrations`) instead of `db/postgres` + `pikku db migrate`.
    · Hurt: `pikku db check` flags the foreign ledger; `generate` writes where nothing applies it.
    · Gate: `pikku db check` errors on a migrations folder or ledger table it does not own.
-   · Status: runner removed in the ALL-41 step 2 commit (`pikku db migrate` via learner/scripts/migrate.ts; old DBs baselined once, CLAUDE.md "Migrations").
+   · Status: runner removed in the ALL-41 step 2 commit (`pikku db migrate` via learner/scripts/migrate.ts). Since
+     2dc6a66 (review 1, H3) migrate.ts adopts an old-runner ledger into `sql_migrations` (each file's hash, one locked
+     transaction) before `pikku db migrate`, so no database needs a commit-pinned `pikku db baseline`. That
+     adoption is learner code off the Pikku path; it can go once no database with `learner_migrations` is left
+     (the live box after its cutover, learner_sim, any dev clone).
 9. **Hand-written auth tables** (`0003_auth.sql`) instead of Pikku's generated Better Auth migration.
    · Status: open.
 10. **kysely-codegen types** (`core/db/db.types.ts`) instead of `pikku db types`.
@@ -114,8 +121,9 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
       `device:test`) cannot call a function that names no scope.
 17. **Inputs relied on zod at run time.** Learner's adapter parsed every input with its zod schema; Pikku validates
     against the generated JSON Schema and fills top-level defaults only, so `.refine`/`.superRefine`, `.trim()`,
-    `.transform` and nested `.default` never run. 24 functions (the hook, desktop and experiment entry points and
-    some steps) now parse their own input first (`const x = Schema.parse(raw)`); the playground steps rely on
+    `.transform` and nested `.default` never run. The hook, desktop and experiment entry points and some steps now
+    parse their own input first (`const x = Schema.parse(raw)`): 31 calls (`rg '\b\w+\.parse\((raw|input|data)\b'`
+    over `*.function.ts`/`*.workflow.ts`, after review 1 removed one that needed none, R6); the playground steps rely on
     `startLearningPlaygroundTurn`, their only starter, having parsed it.
     · Hurt: dropped silently: no diagnostic, and the body sees unparsed data.
     · Gate: in Pikku: warn (PKU) when an input schema holds a refinement, transform or nested default that the JSON
@@ -199,3 +207,17 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
 30. **App code read the root `package.json` from disk at module load** (`src/version.ts`), which a compiled
     standalone binary does not have (`ENOENT: open '/package.json'` on `learner db migrate`).
     · Status: fixed in 354b352 (a bundled JSON import).
+31. **Recovery ignored `compensating` runs** (@pikku/kysely `findIdleRunIds` took `running` only). The unwind works a
+    compensate step inline (row `running`, no lease), so a worker SIGKILLed mid-handler left the run `compensating`
+    for good: the failure handler never finished and nothing reported it.
+    · Hurt: found by failure-handlers.test.ts (review 1, M3); only SIGKILL shows it, SIGTERM hands the step over.
+    · Gate: in Pikku: recovery covers every non-settled run state, with a crash test per state.
+    · Status: worked around in 64983f3: `patches/@pikku%2Fkysely@0.13.48.patch` takes `compensating` runs too;
+      upstream draft `learner/docs/upstream/pikku-recovery-compensating-runs.md`.
+32. **Two generated trees.** `pikku all` writes the main package's `learner/packages/functions/.pikku` and also the
+    project root's `learner/.pikku`, and the committed scaffold (`packages/functions/src/scaffold`) imports the root
+    one. `pikku db migrate` without `-o` rewrites the root tree's db types from whatever database it migrated.
+    · Hurt: review 1 took `learner/.pikku` for a stray tree (L5); deleting it breaks typecheck. The deploy has to
+      clear both before an install.
+    · Gate: in Pikku: one generated tree per project, and the scaffold imports the main package's.
+    · Status: open. `.gitignore` says so; migrate.ts passes `-o` to a temporary directory; deploy.ts clears both.

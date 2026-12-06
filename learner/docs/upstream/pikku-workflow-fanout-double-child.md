@@ -31,3 +31,12 @@ Before the ordinary claim, `claimStepForExecution` reads the step and its curren
 `learner/packages/functions/test/child-claim.test.ts`, "the step claim never starts a second child" cases and
 "killed between starting the child and recording it". Each also runs the original claim on an identical row, which
 starts the second child.
+
+## Cost of the adoption lookup
+
+The adoption reads `workflow_runs WHERE workflow = $1 AND wire::jsonb->>'parentStepId' = $2`, which no index serves:
+a sequential scan of the runs of that workflow, once per claim of a step that has a lease and no recorded child
+(rare: a claim after a crash between starting the child and recording it). `since` bounds it only when the step has
+history. Fine at learner's size (thousands of runs). Upstream, either store the parent step id in its own indexed
+column (as `parent_run_id` is) or index the expression `(workflow, (wire::jsonb->>'parentStepId'))` in the
+runtime's migration; learner adds no index of its own to Pikku's table.

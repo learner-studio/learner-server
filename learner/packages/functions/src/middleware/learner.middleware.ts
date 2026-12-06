@@ -26,10 +26,10 @@ import type { SingletonServices } from '../application-types.js'
  * (tagged 'pikku'). Read from the HTTP route meta: Pikku strips `tags` from the runtime FUNCTION meta
  * (@pikku/cli strip-verbose-meta.js), but keeps them on routes.
  */
-const OPEN = new Set(['learnerHealth'])
-const pikkuRoutes = () => new Set(Object.values(pikkuState(null, 'http', 'meta') ?? {})
-  .flatMap((byRoute) => Object.values(byRoute ?? {})).filter((route) => route.tags?.includes('pikku')).map((route) => route.pikkuFuncId))
-const isOpen = (name: string) => OPEN.has(name) || pikkuRoutes().has(name)
+// Built once, at the first request (the route meta is not loaded when this module is).
+let openFunctions: Set<string> | undefined
+const isOpen = (name: string) => (openFunctions ??= new Set(['learnerHealth', ...Object.values(pikkuState(null, 'http', 'meta') ?? {})
+  .flatMap((byRoute) => Object.values(byRoute ?? {})).filter((route) => route.tags?.includes('pikku')).map((route) => route.pikkuFuncId)])).has(name)
 
 /**
  * Scopes that confine their holder (docs/specs/server-desktop-pairing.md, "Confined credentials"): a session holding
