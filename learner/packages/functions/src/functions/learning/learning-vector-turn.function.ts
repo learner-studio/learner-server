@@ -7,6 +7,7 @@ import { assertLearningLocalMvpEnabled } from '@learner/core/lib/runtime-flags.j
 import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
 import { isTerminalStatus, STOPPED_WORKFLOW_STATUSES } from '@learner/core/lib/workflow/workflow-runs.js'
 import { ResumeVectorExperiment } from '@learner/core/lib/learning/learning-vector-turn-schemas.js'
+import { parseInput } from '../../lib/parse-input.js'
 
 export const startLearningVectorExperiment = pikkuFunc({expose:true,scopes:['admin'],input:StartVectorExperiment,output:VectorRunInput,
   func:async({learningVectorTurns,locks,variables},data,{session,rpc})=>{
@@ -17,7 +18,7 @@ export const startLearningVectorExperiment = pikkuFunc({expose:true,scopes:['adm
     if(data.concurrency>Number(await variables.get('LEARNING_VECTOR_TURNS_MAX_CONCURRENCY')??3)) throw new Error('Requested concurrency exceeds the configured operator ceiling')
     const runId=data.requestId??randomUUID()
     await locks.withLock('learning-vector-experiment',runId,async()=>{
-      await learningVectorTurns.create(runId,session.userId,VectorTurnConfig.parse(data))
+      await learningVectorTurns.create(runId,session.userId,parseInput(VectorTurnConfig, data))
       if(!await priorRun('learningVectorTurnWorkflow',{runId},'runId')) await rpc.startWorkflow('learningVectorTurnWorkflow',{runId},{wire:{type:'http',pikkuUserId:session.userId}})
     })
     return {runId}

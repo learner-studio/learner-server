@@ -16,6 +16,7 @@ import { deviceClientId, deviceEmail } from '../../auth.js'
 import { mintMachineKey, pairingCode } from '../../devices.js'
 import { apiUrls, endpointsVersion, pairingState } from '../../pairing.js'
 import { SERVER_VERSION } from '../../version.js'
+import { parseInput } from '../../lib/parse-input.js'
 
 /**
  * learner-desktop's upload surface (docs/learner-desktop-api.md). Callers hold a
@@ -41,7 +42,7 @@ export const recordHabitEvents = pikkuFunc({
   title: 'Store a batch of learner-desktop habit events (idempotent on eventId)', expose: true, scopes: ['device'],
   input: RecordHabitEventsInput, output: RecordHabitEventsOutput,
   func: async ({ learnerDesktopHabits, logger }, raw, { session }) => {
-    const { clientId, events } = RecordHabitEventsInput.parse(raw)
+    const { clientId, events } = parseInput(RecordHabitEventsInput, raw)
     assertDeviceClient(session, clientId)
     const result = await learnerDesktopHabits().recordHabitEvents(clientId, events)
     if (result.accepted) await noteDeviceUpload(clientId, session.userId, 'habit_events_received', result.accepted)
@@ -64,7 +65,7 @@ export const recordCallTranscripts = pikkuFunc({
   title: 'Store learner-desktop call transcripts (upsert on sessionId; the server attributes the learner\'s lines)', expose: true, scopes: ['device'],
   input: RecordCallTranscriptsInput, output: RecordCallTranscriptsOutput,
   func: async ({ learnerDesktopHabits, config, logger }, raw, { session }) => {
-    const { clientId, calls } = RecordCallTranscriptsInput.parse(raw)
+    const { clientId, calls } = parseInput(RecordCallTranscriptsInput, raw)
     assertDeviceClient(session, clientId)
     const records = calls.map((c) => callRecord(typeof c.metadata.source === 'string' ? c.metadata.source : 'desktop', desktopSpeech(c), c.callId))
     const { accepted, updated, unchanged, ...rest } = await storeCalls({ learnerDesktopHabits, config }, session, clientId, records)
@@ -77,7 +78,7 @@ export const recordCalls = pikkuFunc({
   title: 'Store meeting transcripts from any provider and grade the learner\'s speech (upsert on the provider session)', expose: true, scopes: ['device'],
   input: RecordCallsInput, output: RecordCallsOutput,
   func: async ({ learnerDesktopHabits, config, logger }, raw, { session }) => {
-    const { clientId, calls } = RecordCallsInput.parse(raw)
+    const { clientId, calls } = parseInput(RecordCallsInput, raw)
     assertDeviceClient(session, clientId)
     const { spooled, ...result } = await storeCalls({ learnerDesktopHabits, config }, session, clientId, calls.map((item) => { const { source, speech } = ingestSpeech(item); return callRecord(source, speech) }))
     logger.info({ event: 'call-transcripts-ingested', clientId, ...result, spooled })
@@ -89,7 +90,7 @@ export const archiveConversationDocuments = pikkuFunc({
   title: 'Spool learner-desktop chat exports as transcripts for mastery scoring', expose: true, scopes: ['device'],
   input: ArchiveConversationDocumentsInput, output: ArchiveConversationDocumentsOutput,
   func: async ({ config, logger }, raw, { session }) => {
-    const { clientId, documents } = ArchiveConversationDocumentsInput.parse(raw)
+    const { clientId, documents } = parseInput(ArchiveConversationDocumentsInput, raw)
     assertDeviceClient(session, clientId)
     let accepted = 0, updated = 0, unchanged = 0
     for (const doc of documents) {
@@ -109,7 +110,7 @@ export const recordAppHeartbeat = pikkuFunc({
   title: 'Record a learner-desktop heartbeat', expose: true, scopes: ['device:test'],
   input: RecordAppHeartbeatInput, output: RecordAppHeartbeatOutput,
   func: async ({ config }, raw, { session }) => {
-    const h = RecordAppHeartbeatInput.parse(raw)
+    const h = parseInput(RecordAppHeartbeatInput, raw)
     assertDeviceClient(session, h.clientId)
     // A heartbeat without a pairing report keeps the last one (older clients send none).
     await metaDbQuery(
@@ -184,7 +185,7 @@ export const pairDesktop = pikkuFunc({
   expose: true, scopes: ['admin'],
   input: PairDesktopInput, output: PairDesktopOutput,
   func: async ({ kysely, config, logger, auth }, raw) => {
-    const { clientId } = PairDesktopInput.parse(raw)
+    const { clientId } = parseInput(PairDesktopInput, raw)
     const { key, keyId, userId } = await mintMachineKey(kysely, await auth(), deviceEmail(clientId), `device:${clientId}`)
     // One live code per device: a code shown earlier (and perhaps left on a screen or in a chat) stops working.
     const revoked = (await kysely.deleteFrom('apikey').where('referenceId', '=', userId).where('id', '!=', keyId).executeTakeFirst()).numDeletedRows

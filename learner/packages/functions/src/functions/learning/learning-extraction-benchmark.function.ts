@@ -13,6 +13,7 @@ import {
 import { assertLearningLocalMvpEnabled } from '@learner/core/lib/runtime-flags.js'
 import { StartLearningClassifierV6Input } from '@learner/core/lib/learning/learning-classifier-v6-schemas.js'
 import { CLASSIFIER_V6_RUNTIME } from '@learner/core/lib/learning/learning-classifier-v6-run.js'
+import { parseInput } from '../../lib/parse-input.js'
 
 export const StartLearningExtractionBenchmarkOutput = z.object({
   runId: z.string().uuid(),
@@ -27,7 +28,7 @@ export const startLearningExtractionBenchmark = pikkuFunc({
   input: StartLearningClassifierV6Input,
   output: StartLearningExtractionBenchmarkOutput,
   func: async (_services, raw, { session, rpc }) => {
-    const input = StartLearningClassifierV6Input.parse(raw)
+    const input = parseInput(StartLearningClassifierV6Input, raw)
     assertLearningLocalMvpEnabled()
     const manifestSize = input.manifestSize ?? input.sampleSize
     const sampleSeed = input.sampleSeed ?? (manifestSize > input.sampleSize ? randomUUID() : undefined)

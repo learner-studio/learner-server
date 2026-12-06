@@ -3,6 +3,7 @@ import { CallIdentity, CallIdentityConfig, ClaimCallSpeakersInput, ClaimCallSpea
 import { CallAttributionError, claimCallSpeakers as claim, listCallsNeedingAttribution as listNeeding, loadCallIdentity, reattributeCalls, saveCallIdentity as save, type CallPipelineDeps } from '@learner/core/lib/learning/call-pipeline.js'
 import { BadRequestError } from '@learner/core/runtime/errors.js'
 import { pikkuFunc } from '#pikku/function'
+import { parseInput } from '../../lib/parse-input.js'
 
 /**
  * Who the learner is on calls, and the calls a person must settle. Every change
@@ -28,7 +29,7 @@ export const saveCallIdentity = pikkuFunc({
   expose: true, audit: true, scopes: ['admin'],
   input: CallIdentity, output: SaveCallIdentityOutput,
   func: async ({ learnerDesktopHabits, config: serverConfig, logger }, raw, { session }) => {
-    const input = CallIdentity.parse(raw)
+    const input = parseInput(CallIdentity, raw)
     const config = await save(input, session.userId)
     const { reattributed, spooled } = await reattributeCalls(pipeline({ learnerDesktopHabits, config: serverConfig }))
     logger.info({ event: 'audit', action: 'learning.call-identity.saved', actorUserId: session.userId, names: config.names.length, emails: config.emails.length, reattributed, spooled })

@@ -5,6 +5,7 @@ import {
   appendUploadedTranscript, GetTranscriptUploadStateInput, GetTranscriptUploadStateOutput, transcriptUploadState, UploadTranscriptInput, UploadTranscriptOutput,
 } from '@learner/core/lib/learning/transcript-uploads.js'
 import { deviceClientId } from '../../auth.js'
+import { parseInput } from '../../lib/parse-input.js'
 
 /**
  * Who may write a client's spool: the device key bound to that clientId (the
@@ -23,7 +24,7 @@ export const uploadTranscript = pikkuFunc({
   expose: true,
   input: UploadTranscriptInput, output: UploadTranscriptOutput,
   func: async ({ config, logger }, raw, { session }) => {
-    const data = UploadTranscriptInput.parse(raw)
+    const data = parseInput(UploadTranscriptInput, raw)
     assertTranscriptUploader(session, data.clientId)
     const result = await appendUploadedTranscript(config.transcriptUploadRoot, data)
     if (result.appended) logger.info({ event: 'transcript-uploaded', provider: data.provider, clientId: data.clientId, path: data.path, size: result.size })
@@ -37,7 +38,7 @@ export const getTranscriptUploadState = pikkuFunc({
   expose: true, readonly: true,
   input: GetTranscriptUploadStateInput, output: GetTranscriptUploadStateOutput,
   func: async ({ config }, raw, { session }) => {
-    const data = GetTranscriptUploadStateInput.parse(raw)
+    const data = parseInput(GetTranscriptUploadStateInput, raw)
     assertTranscriptUploader(session, data.clientId)
     return transcriptUploadState(config.transcriptUploadRoot, data)
   },

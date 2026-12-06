@@ -3,6 +3,7 @@ import { NotFoundError } from '@learner/core/runtime/errors.js'
 import { z } from 'zod'
 import { LearningPlaygroundInput, LearningPlaygroundFixturesOutput, LearningPlaygroundLookupOutput, LearningPlaygroundNormalizationOutput, LearningPlaygroundResponseOutput, LearningPlaygroundTurnOutput, readPlaygroundFixtures, validatePlaygroundStart, assertPlaygroundReplayMatches } from '@learner/core/lib/learning/learning-playground.js'
 import { assertLearningLocalMvpEnabled } from '@learner/core/lib/runtime-flags.js'
+import { parseInput } from '../../lib/parse-input.js'
 
 export const LearningPlaygroundEmptyInput = z.object({})
 export const LearningPlaygroundRunId = z.object({ runId: z.string().uuid() })
@@ -20,7 +21,7 @@ export const getLearningPlaygroundFixtures = pikkuFunc({
 export const startLearningPlaygroundTurn = pikkuFunc({
   expose: true, scopes: ['admin'], input: LearningPlaygroundInput, output: LearningPlaygroundRunId,
   func: async ({ workflowRunService, locks }, raw, { session, rpc }) => {
-    const input = LearningPlaygroundInput.parse(raw)
+    const input = parseInput(LearningPlaygroundInput, raw)
     assertLearningLocalMvpEnabled()
     validatePlaygroundStart(input)
     return await locks.withLock(`learning-playground:${session.userId}`, input.requestId, async () => {

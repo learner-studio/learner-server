@@ -2,7 +2,6 @@ import type { Kysely } from 'kysely'
 import { PgBoss } from 'pg-boss'
 import { addError } from '@pikku/core/errors'
 import { APIError } from 'better-auth/api'
-import { ZodError } from 'zod'
 import { JsonConsoleLogger, LocalSecretService, LocalVariablesService } from '@pikku/core/services'
 import { PgBossQueueService, PgBossServiceFactory } from '@pikku/queue-pg-boss'
 import { PgKyselyLeaseService, PgKyselyWorkflowRunService, PgKyselyWorkflowService } from '@pikku/kysely-postgres'
@@ -96,9 +95,6 @@ for (const ErrorClass of Object.values(errors)) {
 // expired key (enableSessionForAPIKeys). That is a credential rejection, so 401, not a 500 a desktop would retry;
 // an outage is a pg error, not an APIError, and still surfaces.
 addError(APIError, { status: 401, message: 'Invalid API key' })
-// A body's own `Schema.parse` (a Zod-only rule Pikku's JSON-Schema validation cannot express: refine, transform, trim)
-// is input validation too: 422 like Pikku's own, never a 500 a client would retry.
-addError(ZodError, { status: 422, message: 'Invalid input' })
 
 /**
  * Every service a Learner function receives, built once per process on the database connection the runtime

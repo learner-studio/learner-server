@@ -10,6 +10,7 @@ import { ArchiveClaimInput,ArchivePass,ArchiveDispatchInput,ArchiveDispatchOutpu
 import { ReactiveConfig,ReactiveEmpty,ReactiveRetryInput,ReactiveStatus,ReactiveRoutingResult,configureReactive,reactiveStatus,reactiveSettings,routeReactive,reactiveCoalescer,prepareReactive,publishReactive,retryReactiveTarget,releaseReactiveHolds,ReactiveHoldRelease,recordRoutingOutcome } from '@learner/core/lib/learning/learning-reactive-consolidation.js'
 import { VectorResult,VectorRunInput } from '@learner/core/lib/learning/learning-vector-turn-schemas.js'
 import {ReactiveProbeInput} from '@learner/core/lib/learning/learning-reactive-probe.js'
+import { parseInput } from '../../lib/parse-input.js'
 
 export const ReactivePrepared=VectorRunInput.extend({conceptId:z.string()})
 export const queueLearningReactiveProbe = pikkuFunc({title:'Replay one existing canonical vector arrival for end-to-end verification',expose:true,scopes:['admin'],input:ReactiveProbeInput,output:VectorRunInput,
@@ -30,7 +31,7 @@ export const queueLearningReactiveProbe = pikkuFunc({title:'Replay one existing 
 export const configureLearningReactiveConsolidation = pikkuFunc({title:'Configure automatic vector-related concept updates',expose:true,scopes:['admin'],input:ReactiveConfig,output:ReactiveStatus,
   func:async({locks,learningCurriculumStore,learningVectorTurns,learningConceptAssessment},data,{session})=>{
     assertLearningLocalMvpEnabled()
-    const parsed=ReactiveConfig.parse(data)
+    const parsed=parseInput(ReactiveConfig, data)
     if(parsed.enabled&&parsed.concurrency>(reactiveCoalescer.maxConcurrency??3))
       throw new Error('Reactive concurrency runtime is stale; reload before increasing the limit')
     if(parsed.enabled&&(learningVectorTurns.reactiveRevision!=='reactive-v1'||learningConceptAssessment.reactiveRevision!=='reactive-v1'||reactiveCoalescer.lane!=='assessment'))

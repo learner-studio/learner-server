@@ -10,6 +10,7 @@ import {
   type GradingArm, type GradingManifest, type GradingRequest,
 } from '@learner/core/lib/learning/learning-incremental-grading-store.js'
 import { BASELINE_ARM, feedbackInput, finalizeIncrementalGrading, recordFeedbackCandidate, setupIncrementalGradingDataset, writeGoldenLabels } from '@learner/core/lib/learning/learning-incremental-grading-langfuse.js'
+import { parseInput } from '../../lib/parse-input.js'
 
 const ArmName = z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).refine(name => name !== BASELINE_ARM, 'reserved arm name')
 export const IncGradingArmInput = z.object({ name: ArmName, contextAllowanceBytes: z.number().int().min(0).max(DEFAULT_HISTORY_BYTES).optional(),
@@ -61,7 +62,7 @@ async function resolveArms(arms: z.infer<typeof IncGradingArmInput>[], userId: s
 // The arm schema's .refine checks (reserved name; instructions XOR candidateRunId) run only under zod, so the body parses it.
 export const startLearningIncrementalGradingExperiment = pikkuFunc({ title: 'Start an incremental-grading optimization round (v5 baseline, Opus golden review, v6 arms, Opus feedback)', expose: true, scopes: ['admin'], input: IncGradingStart, output: IncGradingAny,
   func: async ({ locks }, raw, { session, rpc }) => {
-    const data = IncGradingStart.parse(raw)
+    const data = parseInput(IncGradingStart, raw)
     assertLearningLocalMvpEnabled()
     return locks.withLock('learning-incremental-grading', data.runId, async () => {
       const { runId, refinalize: _, ...request } = data

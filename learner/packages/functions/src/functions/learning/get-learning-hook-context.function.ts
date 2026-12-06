@@ -6,13 +6,14 @@ import { readReactiveGradingAlerts, withGradingAlerts } from '@learner/core/lib/
 
 import { hookLearnerFor } from './mastery-notifications.function.js'
 import { LearningHookContextInput, LearningHookContextOutput } from '@learner/core/lib/learning/learning-hook-context.js'
+import { parseInput } from '../../lib/parse-input.js'
 
 /** Lookup only: no classifier, responder, consolidation or mastery writes. */
 export const getLearningHookContext = pikkuFunc({
   title:'Get source-backed Learning context for a CLI turn',expose:true,readonly:true,
   input:LearningHookContextInput,output:LearningHookContextOutput,
   func:async ({config,kysely,learningSemanticIndex,learningVectorTurns,learningCurriculumStore,logger},raw,{session}) => {
-    const input = LearningHookContextInput.parse(raw)
+    const input = parseInput(LearningHookContextInput, raw)
     const userId=await hookLearnerFor({config,kysely},session)
     assertLearningLocalMvpEnabled()
     // The reactive grading alarm reaches a hook without live feedback too (round-4 S5); a failed read never blocks the turn.

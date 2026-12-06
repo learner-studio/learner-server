@@ -13,6 +13,7 @@ import {
 } from '@learner/core/lib/learning/outcome-steering.js'
 import { LearningEpisodeAnalysisWorkflowInput } from '../workflows/learning/episode-analysis.workflow.js'
 import { assertSelectableCombination } from '@learner/llm/lib/llm/model-catalog.js'
+import { parseInput } from '../../lib/parse-input.js'
 
 const WORKFLOW_NAME = 'learningEpisodeAnalysisWorkflow'
 
@@ -37,7 +38,7 @@ export const startLearningEpisodeAnalysis = pikkuFunc({
   input: StartLearningEpisodeAnalysisInput,
   output: StartLearningEpisodeAnalysisOutput,
   func: async ({ workflowRunService }, raw, { session, rpc }) => {
-    const input = StartLearningEpisodeAnalysisInput.parse(raw)
+    const input = parseInput(StartLearningEpisodeAnalysisInput, raw)
     assertLearningLocalMvpEnabled()
     assertSelectableCombination(input.evaluator.backend, input.evaluator.model, input.evaluator.effort)
     const active = (await workflowRunService.listRuns({ workflowName: WORKFLOW_NAME, limit: 100 }))

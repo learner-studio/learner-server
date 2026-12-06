@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test'
 import * as auth from '@learner/functions/auth.js'
+import * as shared from '@learner/core/lib/db-metadata/_shared.js'
 import type { Session } from '@learner/core/runtime/index.js'
 
 // Real requests through Pikku's own HTTP runner over the generated bootstrap: the REGISTERED global and HTTP
@@ -15,6 +16,10 @@ const owners: Record<string, Session | undefined> = {
   'u-human': { userId: 'u-human', email: 'h@example.org', scopes: [] },
 }
 mock.module('@learner/functions/auth.js', () => ({ ...auth, sessionForUser: async (_k: unknown, _c: unknown, userId: string) => owners[userId] }))
+// The stored policy row is corrupt (getLearningPolicy parses stored data); every other metadata query finds nothing.
+mock.module('@learner/core/lib/db-metadata/_shared.js', () => ({ ...shared, metaDbQuery: async (sql: string) => ({
+  rows: sql.includes('learning_policy_settings') ? [{ settings: { injectionRate: 'corrupt' }, updated_at: new Date() }] : [] }) }))
+process.env.LEARNING_LOCAL_MVP_ENABLED = 'true'
 
 await import('../.pikku/pikku-bootstrap.gen.js')
 await import('../src/services.js') // registers Learner's error classes with Pikku (status mapping)
@@ -87,8 +92,12 @@ describe('access over real HTTP, through the registered middleware', () => {
     }
   })
 
-  test('/rpc: input only a body\'s own Zod parse refuses (a .refine) is a 422, not a 500 a client retries', async () => {
+  test('/rpc: input only a body\'s own Zod parse refuses (a .refine, parseInput) is a 422, not a 500 a client retries', async () => {
     expect(await rpc('getTranscriptUploadState', 'u-dev', { data: { provider: 'claude', clientId: 'my-mac', paths: ['notes.txt'] } })).toBe(422)
+  })
+
+  test('/rpc: stored data that fails its schema is the server\'s fault: a 500, never "invalid input"', async () => {
+    expect(await rpc('getLearningPolicy', 'u-admin')).toBe(500)
   })
 
   test('declared routes: the route rules, no expose needed; confined credentials refused', async () => {
