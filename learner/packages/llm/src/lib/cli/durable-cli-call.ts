@@ -26,6 +26,15 @@ const DURABLE_RESULT = 'result.json'
 export const DURABLE_REQUEST = 'request.json'
 export const DURABLE_PID = 'wrapper.pid'
 const WRAPPER = join(import.meta.dirname, 'durable-cli-wrapper.ts')
+/**
+ * The argument that makes the standalone release binary (one compiled file: no durable-cli-wrapper.ts beside this
+ * module, and process.execPath is the binary, not bun) run as the wrapper: `<binary> durable-cli-wrapper <dir>`.
+ * The functions package's lifecycle module dispatches it before anything else of the app starts.
+ */
+export const WRAPPER_COMMAND = 'durable-cli-wrapper'
+/** The wrapper's command line: bun and the .ts file from a source checkout, the binary itself in the release. */
+export const wrapperArgv = (dir: string, script = WRAPPER) =>
+  existsSync(script) ? [process.execPath, script, dir] : [process.execPath, WRAPPER_COMMAND, dir]
 
 /** Where per-attempt call directories live: LEARNER_LLM_ATTEMPT_DIR, else /var/lib/learner/llm-attempts, else the temp dir. */
 function attemptRoot(env: Record<string, string | undefined> = process.env): string {
@@ -117,7 +126,7 @@ function startWrapper(dir: string, request: DurableCliRequest) {
   writeFileSync(join(dir, `${DURABLE_REQUEST}.tmp`), JSON.stringify(request), { mode: 0o600 })
   renameSync(join(dir, `${DURABLE_REQUEST}.tmp`), join(dir, DURABLE_REQUEST))
   const log = openSync(join(dir, 'wrapper.log'), 'a', 0o600)
-  const base = [process.execPath, WRAPPER, dir]
+  const base = wrapperArgv(dir)
   const scoped = process.env.LEARNER_LLM_CHILD_SCOPE === 'systemd-run' && existsSync('/usr/bin/systemd-run')
   const argv = scoped ? ['/usr/bin/systemd-run', '--scope', '--quiet', '--collect', `--unit=learner-llm-${createHash('sha256').update(dir).digest('hex').slice(0, 16)}`, '--', ...base] : base
   try {

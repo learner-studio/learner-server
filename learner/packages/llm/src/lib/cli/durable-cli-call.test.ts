@@ -2,7 +2,7 @@ import { afterAll, beforeEach, expect, test } from 'bun:test'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DURABLE_PID, readDurableResult, runDurableCliCall, wrapperAlive } from './durable-cli-call.js'
+import { DURABLE_PID, readDurableResult, runDurableCliCall, WRAPPER_COMMAND, wrapperAlive, wrapperArgv } from './durable-cli-call.js'
 import { fakeCli, spawnCrashable, until } from './testing/crash-harness.js'
 
 // A durable CLI call outlives the process waiting for it (restart-safety.md): the fake codex child is slow and
@@ -125,4 +125,9 @@ test('a durable call\'s generation is admitted before the call returns (a stop a
     // Both paths join the generation to Pikku's trace.
     expect(traced).toEqual(['trace-1', 'trace-1'])
   } finally { registerTelemetryOutbox(undefined) }
+})
+
+test('the wrapper is bun + the .ts file in a checkout, and the binary itself where no .ts ships (the release)', () => {
+  expect(wrapperArgv('/d')).toEqual([process.execPath, join(import.meta.dir, 'durable-cli-wrapper.ts'), '/d'])
+  expect(wrapperArgv('/d', '/$bunfs/root/durable-cli-wrapper.ts')).toEqual([process.execPath, WRAPPER_COMMAND, '/d'])
 })

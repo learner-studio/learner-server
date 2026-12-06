@@ -2,8 +2,13 @@ import { pikkuServerLifecycle } from '@pikku/core/lifecycle'
 import { pikkuState } from '@pikku/core/state'
 import { DEFAULT_STEP_RETRIES } from '@pikku/core/workflow'
 import { acquireRuntimeRole, publishRuntimeState, releaseRuntimeRole } from '@learner/core/lib/learning/learning-worker-runtime.js'
-import { sweepAttemptDirectories } from '@learner/llm/lib/cli/durable-cli-call.js'
+import { sweepAttemptDirectories, WRAPPER_COMMAND } from '@learner/llm/lib/cli/durable-cli-call.js'
 import type { SingletonServices } from './application-types.js'
+
+// The standalone release binary is also the durable model-call wrapper (durable-cli-call.ts): `<binary>
+// durable-cli-wrapper <dir>` runs one call and exits here, before the entry builds config or services (the entry
+// imports this module first). Under `pikku dev`/`serve` the wrapper is the .ts file and this never matches.
+if (process.argv[2] === WRAPPER_COMMAND) await import('@learner/llm/lib/cli/durable-cli-wrapper.js')
 
 let heartbeat: ReturnType<typeof setInterval> | undefined
 

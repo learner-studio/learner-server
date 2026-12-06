@@ -1,12 +1,14 @@
 // The detached half of a durable CLI call (durable-cli-call.ts): runs one runCliAgent call described by
 // <dir>/request.json and writes its outcome to <dir>/result.json, whatever happens to the process that started it.
-//   bun durable-cli-wrapper.ts <dir>
+//   bun durable-cli-wrapper.ts <dir>              (a source checkout)
+//   <release binary> durable-cli-wrapper <dir>     (the standalone release: lifecycle.ts imports this module)
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DURABLE_REQUEST, writeDurableResult, type DurableCliRequest } from './durable-cli-call.js'
+import { DURABLE_REQUEST, WRAPPER_COMMAND, writeDurableResult, type DurableCliRequest } from './durable-cli-call.js'
 import { resolveAgent, runCliAgent } from './cli-agents.js'
 
-const dir = process.argv[2]
+// The binary's argv carries the subcommand before the directory.
+const dir = process.argv[process.argv[2] === WRAPPER_COMMAND ? 3 : 2]
 if (!dir) { console.error('usage: durable-cli-wrapper.ts <dir>'); process.exit(2) }
 // SIGTERM ends the call: its CLI child is in this process group and receives the same group signal.
 process.on('SIGTERM', () => process.exit(143))
