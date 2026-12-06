@@ -6,7 +6,7 @@ import type { SingletonServices } from '../src/application-types.js'
  * The worker of failure-handlers.test.ts (`pikku serve`, LEARNER_RUNTIME_ROLE=learning-worker), given this module as
  * `--platform-services`. FH_STUB_CLI_VECTOR=true swaps learningCliVectorE2E for a stub whose prepare succeeds, whose
  * model call fails, and whose failAndClean records one row in the test's `fh_effects` table (the effect the test
- * counts). FH_START ({ workflow, input }) is started once: if a run of that workflow with that input's runId exists,
+ * counts), idempotently, as the real handlers are. FH_START ({ workflow, input }) is started once: if a run of that workflow with that input's runId exists,
  * the worker only recovers it.
  */
 export const serverLifecycle = pikkuServerLifecycle<SingletonServices>({ beforeStart: (raw) => {
@@ -17,7 +17,7 @@ export const serverLifecycle = pikkuServerLifecycle<SingletonServices>({ beforeS
     prepare: async (input: { runId: string }) => ({ runId: input.runId }),
     call: async () => { throw new Error('the fake model call failed') },
     inspectOrNull: async (runId: string) => ({ runId }),
-    failAndClean: async (runId: string, error: Error) => { await db.query('INSERT INTO fh_effects(run_id, message) VALUES ($1, $2)', [runId, error.message]) },
+    failAndClean: async (runId: string, error: Error) => { await db.query('INSERT INTO fh_effects(run_id, message) VALUES ($1, $2) ON CONFLICT (run_id) DO NOTHING', [runId, error.message]) },
   }
 }, afterStart: async (services) => {
   const start = JSON.parse(process.env.FH_START!) as { workflow: string; input: { runId: string } }

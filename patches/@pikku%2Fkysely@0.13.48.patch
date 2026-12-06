@@ -1,5 +1,5 @@
 diff --git a/dist/src/kysely-workflow-service.js b/dist/src/kysely-workflow-service.js
-index 209dd0f9cf3c1846f09660b051aca2df63e9dece..5d2322f109b725502cea2b66bd07598dd7aef14b 100644
+index 209dd0f9cf3c1846f09660b051aca2df63e9dece..646999b6ba5df4f539c0fe5ced2a0168608ae176 100644
 --- a/dist/src/kysely-workflow-service.js
 +++ b/dist/src/kysely-workflow-service.js
 @@ -6,6 +6,8 @@ import { parseJson } from './kysely-json.js';
@@ -37,7 +37,7 @@ index 209dd0f9cf3c1846f09660b051aca2df63e9dece..5d2322f109b725502cea2b66bd07598d
              .where(({ not, exists, selectFrom }) => not(exists(selectFrom('workflowStep as s')
              .select('s.workflowStepId')
              .whereRef('s.workflowRunId', '=', 'r.workflowRunId')
-@@ -689,6 +694,125 @@ export class KyselyWorkflowService extends PikkuWorkflowService {
+@@ -689,6 +694,126 @@ export class KyselyWorkflowService extends PikkuWorkflowService {
              .execute();
          return rows.map((row) => row.workflowRunId);
      }
@@ -62,7 +62,8 @@ index 209dd0f9cf3c1846f09660b051aca2df63e9dece..5d2322f109b725502cea2b66bd07598d
 +            ]).as('current');
 +        })
 +            .select('c.status as childStatus')
-+            .where('p.status', '=', 'running')
++            // A `compensating` parent waits on its children too (its unwind waits while a forward child step is in flight).
++            .where('p.status', 'in', ['running', 'compensating'])
 +            .where('s.status', 'in', ['pending', 'scheduled', 'running'])
 +            .where('c.status', 'in', [...SETTLED_RUN_STATES])
 +            .where('c.updatedAt', '<', before);

@@ -121,9 +121,10 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
       `device:test`) cannot call a function that names no scope.
 17. **Inputs relied on zod at run time.** Learner's adapter parsed every input with its zod schema; Pikku validates
     against the generated JSON Schema and fills top-level defaults only, so `.refine`/`.superRefine`, `.trim()`,
-    `.transform` and nested `.default` never run. The hook, desktop and experiment entry points and some steps now
-    parse their own input first (`const x = Schema.parse(raw)`): 31 calls (`rg '\b\w+\.parse\((raw|input|data)\b'`
-    over `*.function.ts`/`*.workflow.ts`, after review 1 removed one that needed none, R6); the playground steps rely on
+    `.transform` and nested `.default` never run. The hook, desktop and experiment entry points parse their own
+    request input first with `parseInput(Schema, raw)` (`src/lib/parse-input.ts`, 23 calls), which answers 422
+    (Pikku's `UnprocessableContentError`) like Pikku's own validation; step bodies parse what a workflow passed on
+    with `Schema.parse` (7 calls), whose failure stays a 500 or a failed step (review 2, N2); the playground steps rely on
     `startLearningPlaygroundTurn`, their only starter, having parsed it.
     · Hurt: dropped silently: no diagnostic, and the body sees unparsed data.
     · Gate: in Pikku: warn (PKU) when an input schema holds a refinement, transform or nested default that the JSON
@@ -213,7 +214,8 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Hurt: found by failure-handlers.test.ts (review 1, M3); only SIGKILL shows it, SIGTERM hands the step over.
     · Gate: in Pikku: recovery covers every non-settled run state, with a crash test per state.
     · Status: worked around in 64983f3: `patches/@pikku%2Fkysely@0.13.48.patch` takes `compensating` runs too;
-      upstream draft `learner/docs/upstream/pikku-recovery-compensating-runs.md`.
+      upstream draft `learner/docs/upstream/pikku-recovery-compensating-runs.md`. Review 2 (N5): the stalled-child pass
+      (`findStalledRunIds`) now reconciles a `compensating` parent's settled child too (child-claim.test.ts).
 32. **Two generated trees.** `pikku all` writes the main package's `learner/packages/functions/.pikku` and also the
     project root's `learner/.pikku`, and the committed scaffold (`packages/functions/src/scaffold`) imports the root
     one. `pikku db migrate` without `-o` rewrites the root tree's db types from whatever database it migrated.
@@ -221,3 +223,8 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
       clear both before an install.
     · Gate: in Pikku: one generated tree per project, and the scaffold imports the main package's.
     · Status: open. `.gitignore` says so; migrate.ts passes `-o` to a temporary directory; deploy.ts clears both.
+33. **An index of learner's on Pikku's `workflow_runs`** (`0050_workflow_runs_parent_step_index.sql`), for the kysely
+    patch's child adoption lookup (`adoptChildRun`, docs/upstream/pikku-workflow-fanout-double-child.md) by `wire::jsonb->>'parentStepId'`.
+    · Hurt: Pikku's schema is Pikku's; a later Pikku migration that rewrites `wire` or the table must keep it.
+    · Gate: in Pikku: the parent step id in its own indexed column.
+    · Status: open, with the patch (review 2, L4 of review 1); the upstream draft names the fix.

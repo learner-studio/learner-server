@@ -71,7 +71,7 @@ describe.skipIf(!url)('workflow failure handlers, real worker process (learner_f
   beforeAll(async () => {
     db = new Client({ connectionString: url! })
     await db.connect()
-    await q('CREATE TABLE IF NOT EXISTS fh_effects (run_id text NOT NULL, message text NOT NULL)')
+    await q('DROP TABLE IF EXISTS fh_effects; CREATE TABLE fh_effects (run_id text PRIMARY KEY, message text NOT NULL)')
   })
   beforeEach(async () => { for (const w of workers.splice(0)) { w.proc.kill('SIGKILL'); await w.proc.exited } })
   afterAll(async () => {
@@ -90,7 +90,7 @@ describe.skipIf(!url)('workflow failure handlers, real worker process (learner_f
 
   test('learningCliVectorE2EWorkflow: a later step fails, its failure handler runs once with that step\'s error', async () => {
     const start = cliVector()
-    expect(await terminal(start.workflow, start.input.runId, startWorker(start, STUB))).not.toBe('completed')
+    expect(await terminal(start.workflow, start.input.runId, startWorker(start, STUB))).toBe('compensated')
     expect(await effects(start.input.runId)).toEqual(['the fake model call failed'])
   }, 240_000)
 
@@ -98,7 +98,7 @@ describe.skipIf(!url)('workflow failure handlers, real worker process (learner_f
     test(`learningCliVectorE2EWorkflow: a worker ${signal}ed mid-handler leaves it to the next, one effect`, async () => {
       const start = cliVector()
       const status = await killMidHandler(signal, 'LOCK TABLE fh_effects IN EXCLUSIVE MODE', 'INSERT INTO fh_effects', start, STUB)
-      expect(status).not.toBe('completed')
+      expect(status).toBe('compensated')
       expect(await effects(start.input.runId)).toEqual(['the fake model call failed'])
     }, 300_000)
   }
@@ -123,7 +123,7 @@ describe.skipIf(!url)('workflow failure handlers, real worker process (learner_f
 
   test('learningHindsightNativePilotWorkflow: a failed run runs failPilot, which fails the run visibly', async () => {
     const start = await pilot()
-    expect(await terminal(start.workflow, start.input.runId, startWorker(start))).not.toBe('completed')
+    expect(await terminal(start.workflow, start.input.runId, startWorker(start))).toBe('compensated')
     expect(await pilotOutcome(start.input.runId)).toEqual(FAILED)
   }, 240_000)
 
@@ -132,7 +132,7 @@ describe.skipIf(!url)('workflow failure handlers, real worker process (learner_f
       const start = await pilot()
       const status = await killMidHandler(signal, `SELECT 1 FROM learning_extraction_benchmark_runs WHERE run_id='${start.input.runId}' FOR UPDATE`,
         'UPDATE learning_extraction_benchmark_runs', start)
-      expect(status).not.toBe('completed')
+      expect(status).toBe('compensated')
       expect(await pilotOutcome(start.input.runId)).toEqual(FAILED)
     }, 300_000)
   }

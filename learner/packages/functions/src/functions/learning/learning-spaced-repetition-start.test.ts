@@ -3,27 +3,27 @@ import { ForbiddenError } from '@learner/core/runtime/errors.js'
 import { call } from '../../../test/fixtures/call.js'
 
 let db = 'learner'
-let prior: { workflow_run_id: string } | undefined
-mock.module('@learner/core/lib/db-metadata/_shared.js', () => ({ metaDbQuery: async (sql: string) => ({ rows: sql.includes('current_database') ? [{ db }] : prior ? [prior] : [] }) }))
+// The workflow runs started so far, by their input's runId: priorRun's lookup (start-once.ts) reads params[2].
+const runs = new Map<string, string>()
+mock.module('@learner/core/lib/db-metadata/_shared.js', () => ({ metaDbQuery: async (sql: string, params: unknown[] = []) => ({
+  rows: sql.includes('current_database') ? [{ db }] : runs.has(String(params[2])) ? [{ workflow_run_id: runs.get(String(params[2])) }] : [] }) }))
 const { startSpacedRepetitionExperiment } = await import('./learning-spaced-repetition-experiment.function.js')
 
 test('the experiment starts only on a test database, once per runId', async () => {
-  let started = 0
-  const rpc = { startWorkflow: async () => ({ runId: `wf-${++started}` }) }
+  const rpc = { startWorkflow: async (_w: string, input: { runId: string }) => { const id = `wf-${runs.size + 1}`; runs.set(input.runId, id); return { runId: id } } }
   const locks = { withLock: (_scope: string, _key: string, fn: () => Promise<unknown>) => fn() }
-  const run = () => call(startSpacedRepetitionExperiment, { locks } as never, { runId: crypto.randomUUID(), export: false }, { session: { userId: 'u' }, rpc } as never)
+  const run = (runId: string) => call(startSpacedRepetitionExperiment, { locks } as never, { runId, export: false }, { session: { userId: 'u' }, rpc } as never)
   for (const name of ['learner', 'learner_sim', 'latest', 'contest']) {
     db = name
-    await expect(run()).rejects.toBeInstanceOf(ForbiddenError)
+    await expect(run(crypto.randomUUID())).rejects.toBeInstanceOf(ForbiddenError)
   }
   for (const name of ['learner_test', 'learner_sr_test_0a1b2c3d']) {
     db = name
-    prior = undefined
-    const first = await run()
-    expect(first).toEqual({ workflowRunId: `wf-${started}` })
-    // A retried call finds the run it started and starts no second one.
-    prior = { workflow_run_id: first.workflowRunId }
-    expect(await run()).toEqual(first)
+    const runId = crypto.randomUUID()
+    const first = await run(runId)
+    // A retried call with the same runId finds the run it started and starts no second one; another runId starts one.
+    expect(await run(runId)).toEqual(first)
+    expect(await run(crypto.randomUUID())).not.toEqual(first)
   }
-  expect(started).toBe(2)
+  expect(runs.size).toBe(4)
 })

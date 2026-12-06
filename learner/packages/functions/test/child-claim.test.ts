@@ -142,6 +142,21 @@ describe.skipIf(!url)('the step claim never starts a second child (learner_claim
       }, 150_000)
     }
 
+    // A parent that went `compensating` while its child step ran: the child settles and the kill loses the tell. Idle
+    // recovery skips the run (a `running` step with a child is in flight), so the stalled-child pass must tell it, or
+    // the unwind waits on that step for good (patches/@pikku%2Fkysely@0.13.48.patch, findStalledRunIds).
+    test('killed between the writes while the parent was compensating: recovery tells the step and the unwind finishes', async () => {
+      const { db } = await runtime.booted
+      const { parent, step } = await interrupted('running', 'completed')
+      await db.query(`UPDATE workflow_runs SET status = 'compensating' WHERE workflow_run_id = $1`, [parent])
+      await (await svc()).recoverWorkflows({ startup: true })
+      let run = await (await svc()).getRun(parent)
+      for (const deadline = Date.now() + 60_000; run?.status === 'compensating' && Date.now() < deadline; run = await (await svc()).getRun(parent)) await Bun.sleep(500)
+      expect(run?.status).not.toBe('compensating')
+      expect((await state2(parent)).step).toBe('succeeded')
+      expect(await waveRuns(step)).toBe(1)
+    }, 150_000)
+
     // `noHistory`: review-sim's hand-built P2 and P3, with no history row for attempt 2 (Pikku always writes one).
     // Without that row nothing tells the retry's child from an earlier attempt's, so the claim adopts nothing (N11)
     // and the framework starts the retry's child afresh: the run still completes, on a child of neither kind.
