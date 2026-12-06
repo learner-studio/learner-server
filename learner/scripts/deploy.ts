@@ -1,7 +1,8 @@
 // The one way to move the dev box's checkout (/root/learner) to origin/main (restart-safety.md, "Deploys"). Every
 // command runs at the repository root (/root/learner), where the lockfile and the `migrate` script are:
 //
-//   bun run deploy        (bun --env-file=/etc/learner/db.env learner/scripts/deploy.ts: the drain reads the database)
+//   bun run deploy        (bun --env-file=db.env --env-file=learner.env learner/scripts/deploy.ts: the drain reads the
+//                         database; the health probe reads LEARNER_PORT where the API unit does)
 //   systemd-run --wait --collect --unit learner-deploy --working-directory=/root/learner --setenv=HOME=/root \
 //     -p 'ExecStopPost=/bin/sh -c "[ $$EXIT_STATUS = 0 ] || { systemctl restart learner-worker; systemctl start learner-api; }"' \
 //     bun run deploy

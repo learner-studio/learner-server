@@ -23,7 +23,7 @@
     "start": "cd learner && PIKKU_INSPECTOR=go NODE_ENV=production bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env ../node_modules/@pikku/cli/dist/bin/pikku.js serve --port ${LEARNER_PORT:-3010}",
     "worker": "cd learner && PIKKU_INSPECTOR=go NODE_ENV=production LEARNER_RUNTIME_ROLE=learning-worker bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env ../node_modules/@pikku/cli/dist/bin/pikku.js serve --port 0",
     "build:release": "cd learner && PIKKU_INSPECTOR=go bun ../node_modules/@pikku/cli/dist/bin/pikku.js deploy apply --provider standalone",
-    "deploy": "bun --env-file=/etc/learner/db.env learner/scripts/deploy.ts",
+    "deploy": "bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/scripts/deploy.ts",
     "gate": "bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/scripts/gate.ts",
     "hooks:install": "git config core.hooksPath .githooks"
   },

@@ -52,12 +52,24 @@ hooks retry about 45 s, then skip). Every step prints no secret.
 ```bash
 cd /root/learner
 
-# 1. Drain on the old code: no new run over HTTP, wait until no run is in flight, then stop the worker
-#    (its SIGTERM hands any step still running over; 0048 moves runs verbatim and recovery resumes them).
+# 1. Drain with the OLD checkout's own bounded drain (packages/runtime-pikku/src/drain.ts, what its `bun run deploy`
+#    runs): with the API stopped, it pauses the schedules and waits up to 300 s until no run is in flight (every
+#    terminal status counts, compensated and compensation_failed included) and no queue job is due or active.
 systemctl stop learner-api
-until [ "$(cd /var/tmp && runuser -u postgres -- psql -d learner -Atc "select count(*) from learner_workflow_runs where status not in ('completed','failed','cancelled')")" = 0 ]; do sleep 10; done
+bun --env-file=/etc/learner/db.env -e "
+  const { drain } = await import('/root/learner/packages/runtime-pikku/src/drain.ts')
+  const r = await drain({ connectionString: process.env.LEARNER_DATABASE_URL ?? process.env.DATABASE_URL,
+    bossSchema: process.env.LEARNER_PIKKU_PGBOSS_SCHEMA ?? 'learner_pikku_boss', timeoutMs: 300_000, log: console.error })
+  for (const x of r.left.runs) console.error('still in flight: run', x.runId, x.workflow, x.status)
+  for (const j of r.left.jobs) console.error('still due: queue', j.queue, j.count)
+  console.error(r.drained ? 'drained; schedules paused: ' + r.paused.length : 'NOT drained')
+  process.exit(r.drained ? 0 : 1)"
+#    Exit 0 ("drained"): stop the worker (its SIGTERM hands any step still running over; 0048 moves runs verbatim
+#    and recovery resumes them) and the web app, and go on:
 systemctl stop learner-worker learner-web
-#    (to abort here: systemctl start learner-api learner-web)
+#    Exit 1 ("NOT drained", the busy runs and queues listed): STOP the cutover and put everything back as it was
+#    (the worker's restart schedules every task again), then retry at a quieter moment:
+#      systemctl restart learner-worker && systemctl start learner-api
 
 # 2. The new tree. Nothing runs from it yet.
 git pull --ff-only
@@ -72,14 +84,16 @@ sed -i 's/^LEARNER_AUTH_SECRET=/BETTER_AUTH_SECRET=/' /etc/learner/learner.env
 install -m 644 learner/deploy/systemd/learner-api.service learner/deploy/systemd/learner-worker.service \
   learner/deploy/systemd/learner-web.service /etc/systemd/system/ && systemctl daemon-reload
 
-# 5. The hooks moved with the server (ALL-35): /root/learner/clients -> /root/learner/learner/clients.
-for f in /root/.claude/settings.json /root/.codex/hooks.json; do
-  cp -p $f $f.bak-all41 && sed -i 's|/root/learner/clients/|/root/learner/learner/clients/|g' $f
+# 5. The hooks moved with the server (ALL-35): /root/learner/clients -> /root/learner/learner/clients. Claude Code,
+#    Codex and AGY (Antigravity) each have one hooks file.
+for f in /root/.claude/settings.json /root/.codex/hooks.json /root/.gemini/config/hooks.json; do
+  [ -f $f ] && cp -p $f $f.bak-all41 && sed -i 's|/root/learner/clients/|/root/learner/learner/clients/|g' $f
 done
+rg -c '/root/learner/clients/' /root/.claude/settings.json /root/.codex/hooks.json /root/.gemini/config/hooks.json   # prints nothing
 
 # 6. The rest is the NEW deploy, without its drain (step 1 did it): install, `bun run migrate` (adopts the old
 #    runner's ledger into sql_migrations, then applies 0047 and 0048, which move learner_workflow_* onto Pikku's
-#    tables), start the API, wait for health, start the worker, wait for its heartbeat. Non-zero: see
+#    tables, 0049, which re-applies the final 0040/0044 triggers over any earlier version, and 0050, an index), start the API, wait for health, start the worker, wait for its heartbeat. Non-zero: see
 #    /var/log/learner/{deploy,api,worker}.log.
 systemd-run --wait --collect --unit learner-deploy --working-directory=/root/learner --setenv=HOME=/root \
   --setenv=LEARNER_DEPLOY_DRAIN_SECONDS=0 bun run deploy
@@ -90,7 +104,7 @@ bun --env-file=/etc/learner/db.env learner/scripts/migrate.ts --sim
 ```
 
 If step 6 fails before its migrate, the units are on the new tree with the old database: fix and run step 6
-again (the adoption and 0047/0048 are idempotent). To go back instead: `git reset --keep <old sha>`, restore
+again (the adoption and 0047 to 0050 are idempotent). To go back instead: `git reset --keep <old sha>`, restore
 the `.bak-all41` files and the old units (`git show <old sha>:deploy/systemd/learner-api.service`), `bun install
 --frozen-lockfile`, start the units; this works only while step 6 has not migrated (0048 drops the old tables).
 After the cutover, `bun run deploy` is the only way again.
@@ -173,8 +187,8 @@ deploying the merged Learner revision:
 
 ```bash
 cd /root/learner
-/usr/bin/bun clients/hook/src/install.ts --provider agy
-/usr/bin/bun clients/hook/src/install.ts --provider agy --check
+/usr/bin/bun learner/clients/hook/src/install.ts --provider agy
+/usr/bin/bun learner/clients/hook/src/install.ts --provider agy --check
 ```
 
 The installer manages one entry in `~/.gemini/config/hooks.json`. Open a fresh

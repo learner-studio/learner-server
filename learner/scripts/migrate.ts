@@ -44,17 +44,25 @@ export async function adoptOldLedger(url: string): Promise<string[]> {
 }
 
 export async function migrate(url: string): Promise<void> {
-  const adopted = await adoptOldLedger(url)
-  if (adopted.length) console.info(`migrate: adopted the old runner's ledger (${adopted.length} migrations) into sql_migrations`)
-  // `db migrate` also writes generated db types; nothing reads them, and without -o they land in a stray learner/.pikku.
+  // One migrate at a time per database, adoption and `pikku db migrate` both: a second waits here instead of applying
+  // the same pending file and failing on the ledger's primary key. A session lock, released when this client ends.
+  const lock = new Client({ connectionString: url })
+  await lock.connect()
+  // `db migrate` writes generated db types too; they go to a temporary directory (CLEANUP #32), never learner/.pikku.
   const out = mkdtempSync(join(tmpdir(), 'learner-migrate-'))
   try {
-    const env = { ...process.env, DATABASE_URL: url, PIKKU_SKIP_TYPE_IDENTITY_CHECK: '1' }
+    await lock.query(`SELECT pg_advisory_lock(hashtext('learner-migrate'))`)
+    const adopted = await adoptOldLedger(url)
+    if (adopted.length) console.info(`migrate: adopted the old runner's ledger (${adopted.length} migrations) into sql_migrations`)
+    // The CLI loads createConfig, which with LEARNER_SIM=true points DATABASE_URL at learner_sim: never inherited here.
+    const { LEARNER_SIM: _sim, ...inherited } = process.env
+    const env = { ...inherited, DATABASE_URL: url, PIKKU_SKIP_TYPE_IDENTITY_CHECK: '1' }
     const proc = Bun.spawn(['bun', CLI, 'db', 'migrate', '--inspector', 'go', '-o', out], { cwd: PROJECT, env, stdout: 'pipe', stderr: 'pipe' })
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
     if (code !== 0) throw new Error(`pikku db migrate failed (${code}):\n${stdout}${stderr}`)
   } finally {
     rmSync(out, { recursive: true, force: true })
+    await lock.end()
   }
 }
 

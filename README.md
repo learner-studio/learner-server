@@ -80,9 +80,9 @@ bun run dev:web      # UI on Vite
 ### Wiring the hook into Claude Code
 
 ```bash
-bun clients/hook/src/install.ts            # every Claude Code session of this user, in any folder
-bun clients/hook/src/install.ts --check    # what is wired, and whether the server answers (exit 1 if not)
-bun clients/hook/src/install.ts --uninstall
+bun learner/clients/hook/src/install.ts            # every Claude Code session of this user, in any folder
+bun learner/clients/hook/src/install.ts --check    # what is wired, and whether the server answers (exit 1 if not)
+bun learner/clients/hook/src/install.ts --uninstall
 ```
 
 - It writes the hook into the **user-level** `~/.claude/settings.json`. A hook in a
@@ -106,9 +106,9 @@ whether to run the uploader) through `getPairingEndpoints`. Set them up with:
 
 ```bash
 # same machine: the API stays on loopback; add --growthbook for a local GrowthBook on :3200/:3201
-bun scripts/install.ts --out ./install-out [--growthbook] [--apply]
+bun learner/scripts/install.ts --out ./install-out [--growthbook] [--apply]
 # remote: the public URL of the API; nginx gets deploy/nginx/learner-api.conf
-bun scripts/install.ts --out ./install-out --api-url https://learner.example.org/learner-api [--apply]
+bun learner/scripts/install.ts --out ./install-out --api-url https://learner.example.org/learner-api [--apply]
 # then one device key as a pairing file (mode 600) the desktop imports on first launch
 bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env packages/functions/scripts/mint-api-key.ts \
   --device my-mac --pairing ~/Library/Application\ Support/Learner/desktop-pairing.json --owner "$USER"
