@@ -20,7 +20,7 @@ admitted).
 ```bash
 cd /root/learner
 bun run build:web:proxied                       # apps/web/dist-proxied, assets under /learner/
-install -m 644 deploy/systemd/learner-api.service deploy/systemd/learner-worker.service /etc/systemd/system/
+install -m 644 learner/deploy/systemd/learner-api.service learner/deploy/systemd/learner-worker.service /etc/systemd/system/
 systemctl daemon-reload
 
 # nginx: back up, add the snippet, include it before the server block's `location /`
@@ -39,6 +39,61 @@ systemctl enable --now learner-api learner-worker
 
 `sed` must report exactly one `location / {` at four-space indent in that
 file (`rg -c '^    location / \{$' $F` prints 1), or the include lands twice.
+
+## Cutover from the pre-ALL-35 checkout (one time)
+
+The live box runs `main` from before ALL-35/ALL-39/ALL-41: units in `/root/learner` running
+`scripts/runtime.ts`, the old migration runner (ledger `learner_migrations`), workflow state in
+`learner_workflow_*`, and `LEARNER_AUTH_SECRET`. A plain `bun run deploy` there runs the OLD
+`deploy.ts`, which pulls and then starts units whose `ExecStart` no longer exists: both stay down.
+So this one move is by hand, in this order, at a quiet moment (the API is down from step 1 to step 6;
+hooks retry about 45 s, then skip). Every step prints no secret.
+
+```bash
+cd /root/learner
+
+# 1. Drain on the old code: no new run over HTTP, wait until no run is in flight, then stop the worker
+#    (its SIGTERM hands any step still running over; 0048 moves runs verbatim and recovery resumes them).
+systemctl stop learner-api
+until [ "$(cd /var/tmp && runuser -u postgres -- psql -d learner -Atc "select count(*) from learner_workflow_runs where status not in ('completed','failed','cancelled')")" = 0 ]; do sleep 10; done
+systemctl stop learner-worker learner-web
+#    (to abort here: systemctl start learner-api learner-web)
+
+# 2. The new tree. Nothing runs from it yet.
+git pull --ff-only
+
+# 3. Environment. The auth secret keeps its value under Better Auth's name, so sessions and API keys stay valid.
+cp -p /etc/learner/learner.env /etc/learner/learner.env.bak-all41
+sed -i 's/^LEARNER_AUTH_SECRET=/BETTER_AUTH_SECRET=/' /etc/learner/learner.env
+#    Google sign-in only (not configured on this box today): LEARNER_GOOGLE_CLIENT_ID/SECRET become one line
+#    GOOGLE_OAUTH={"clientId":"...","clientSecret":"..."}.
+
+# 4. The new units: WorkingDirectory /root/learner/learner, `pikku dev`; the web app moved to studio/apps/web.
+install -m 644 learner/deploy/systemd/learner-api.service learner/deploy/systemd/learner-worker.service \
+  learner/deploy/systemd/learner-web.service /etc/systemd/system/ && systemctl daemon-reload
+
+# 5. The hooks moved with the server (ALL-35): /root/learner/clients -> /root/learner/learner/clients.
+for f in /root/.claude/settings.json /root/.codex/hooks.json; do
+  cp -p $f $f.bak-all41 && sed -i 's|/root/learner/clients/|/root/learner/learner/clients/|g' $f
+done
+
+# 6. The rest is the NEW deploy, without its drain (step 1 did it): install, `bun run migrate` (adopts the old
+#    runner's ledger into sql_migrations, then applies 0047 and 0048, which move learner_workflow_* onto Pikku's
+#    tables), start the API, wait for health, start the worker, wait for its heartbeat. Non-zero: see
+#    /var/log/learner/{deploy,api,worker}.log.
+systemd-run --wait --collect --unit learner-deploy --working-directory=/root/learner --setenv=HOME=/root \
+  --setenv=LEARNER_DEPLOY_DRAIN_SECONDS=0 bun run deploy
+systemctl start learner-web
+
+# 7. learner_sim (the sim experiment's database) adopts and migrates the same way.
+bun --env-file=/etc/learner/db.env learner/scripts/migrate.ts --sim
+```
+
+If step 6 fails before its migrate, the units are on the new tree with the old database: fix and run step 6
+again (the adoption and 0047/0048 are idempotent). To go back instead: `git reset --keep <old sha>`, restore
+the `.bak-all41` files and the old units (`git show <old sha>:deploy/systemd/learner-api.service`), `bun install
+--frozen-lockfile`, start the units; this works only while step 6 has not migrated (0048 drops the old tables).
+After the cutover, `bun run deploy` is the only way again.
 
 ## URLs
 

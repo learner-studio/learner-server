@@ -2,7 +2,7 @@
   "name": "@learner/project",
   "private": true,
   "type": "module",
-  "description": "The learner Pikku project root (pikku.config.json). Its packages are members of the repository's workspace; this list is only what the Pikku CLI reads to find the main package, packages/functions.",
+  "description": "The learner Pikku project root (pikku.config.json). Its packages are members of the repository workspace; the Pikku CLI reads both lists here to find the main package (packages/functions) and its core types: without workspaces, or without the @pikku dependencies, codegen fails with \"No CoreConfig found\" (checked in ALL-41 review 1, R5). Keep the versions equal to packages/functions.",
   "workspaces": [
     "packages/*"
   ],

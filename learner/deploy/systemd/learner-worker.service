@@ -41,8 +41,6 @@ ExecStartPre=/bin/sh -c 'if [ -e /etc/learner/admission-paused ]; then touch /ru
 # after the API is healthy), hot reload of changed function files, HTTP on a free port nothing uses. The lifecycle
 # (packages/functions/src/lifecycle.ts) takes the worker fence and starts the queues; Pikku then starts recovery.
 ExecStart=/usr/bin/bun ../node_modules/@pikku/cli/dist/bin/pikku.js dev --serveOnly --no-watch --port 0
-Restart=on-failure brings the unit back; durable workflows resume their steps.
-ExecStart=/usr/bin/bun scripts/runtime.ts worker-dev
 Restart=on-failure
 RestartSec=5
 CPUQuota=200%

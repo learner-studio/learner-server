@@ -10,7 +10,8 @@ studio/apps/web/playwright-report/
 /install-out/
 /learner/install-out/
 
-# Pikku's generated tree is learner/packages/functions/.pikku (the main package); a stray one at a config dir is a mistake.
+# Pikku's generated trees: `pikku all` writes the main package's (learner/packages/functions/.pikku) AND the project
+# root's (learner/.pikku, which the committed scaffold under packages/functions/src/scaffold imports). Neither is stray.
 /.pikku/
 /learner/.pikku/
 learner/db/annotations.gen.json

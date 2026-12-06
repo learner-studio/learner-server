@@ -1107,8 +1107,8 @@ git -C /root/learner worktree add --detach /root/learner-lanes/sim-run-<id> <com
 cd /root/learner-lanes/sim-run-<id> && bun install    # runs the codegen (the functions package's prepare)
 
 # 1. migrate learner_sim (created once: sudo -u postgres psql -c "CREATE DATABASE learner_sim OWNER learner").
-#    The runtime never migrates it; this prints the migration names it applied, never the URL.
-bun --env-file=/etc/learner/db.env scripts/migrate.ts --sim
+#    The runtime never migrates it; it prints nothing on success, and never the URL.
+bun --env-file=/etc/learner/db.env learner/scripts/migrate.ts --sim
 
 # 2. the sim worker: the only process that executes the runs. Supervised: a killed or failed worker restarts and
 #    recovers every run it left (restart-safety rows 6, 8, 11); a second one waits for the fence.

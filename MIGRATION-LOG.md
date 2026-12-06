@@ -151,8 +151,8 @@ described above.
 The owner reversed Amendment 2's "installs without Pikku". Learner is
 Pikku-native: Pikku is bundled with Learner on release, supporting it is the
 priority, and Pikku's own tests and checks must pass from now on. This is
-Decision 1 of `docs/superpowers/plans/2026-11-10-pikku-starter-layout.md`,
-now taken.
+Decision 1 of the 2026-11-10 Pikku starter-layout plan (superseded by ALL-41 and
+removed; in git history), now taken.
 
 - **Code and docs may name and import Pikku.** `tests/separation.test.ts` no
   longer confines it to `packages/runtime-pikku`. It still keeps the hook, the

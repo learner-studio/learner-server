@@ -37,7 +37,6 @@
   },
   "scripts": {
     "prepare": "bun scripts/generate.ts",
-    "generate": "bun scripts/generate.ts",
-    "migrate": "bun ../../scripts/migrate.ts"
+    "generate": "bun scripts/generate.ts"
   }
 }

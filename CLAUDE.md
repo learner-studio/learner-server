@@ -35,9 +35,9 @@ bun run build:web
 bun run contract:json                  # regenerate learner/packages/contract/contract.json
 
 # run: Pikku is the entry point; LEARNER_RUNTIME_ROLE (api | learning-worker) picks the process's work (src/lifecycle.ts)
-bun run dev                            # API on :3010: `pikku dev` (codegen, watch, hot reload)
+bun run dev                            # API on ${LEARNER_PORT:-3010}: `pikku dev` (codegen, watch, hot reload)
 bun run dev:worker                     # worker: `pikku dev --serveOnly --no-watch` (reads the API's .pikku, hot-reloads changed files)
-bun run start                          # API: `pikku serve --port 3010` (codegen inspection at boot, no watch)
+bun run start                          # API: `pikku serve --port ${LEARNER_PORT:-3010}` (codegen inspection at boot, no watch)
 bun run worker                         # worker: `pikku serve --port 0`
 bun run build:release                  # the standalone build: learner/.deploy/standalone (bundle, compiled binary, migrations); docker/learner.Dockerfile
 bun run pikku <command> ...            # any Pikku CLI command from learner/ (PIKKU_INSPECTOR=go set); never bunx
@@ -82,9 +82,12 @@ is the gate. Never `--no-verify`; a red hook means fix and push again. See
 
 On dev.biztoolz.app nothing is rebuilt or restarted by hand. `learner-web`
 runs the Vite dev server (:5180, base `/learner/`) behind nginx, so UI edits
-hot-update in the open browser. `learner-api` runs `pikku dev --port 3010`:
-codegen at start and on every source change, then the changed functions and
-wirings reload in the running process. `learner-worker` runs `pikku dev
+hot-update in the open browser. `learner-api` runs `pikku dev --port
+${LEARNER_PORT}`: codegen at start and on every source change, then the changed
+functions and wirings reload in the running process. Config, services and the
+lifecycle load once: an edit to `src/config.ts`, `src/services.ts`,
+`src/lifecycle.ts` (or a service class they build) takes effect only after
+`systemctl restart learner-api learner-worker`. `learner-worker` runs `pikku dev
 --serveOnly --no-watch --port 0`: it never runs codegen (the API's writes
 `.pikku`), and hot-reloads changed function files; a new function or wiring
 reaches it at its next restart (`systemctl restart learner-worker`, or the next
@@ -120,19 +123,13 @@ no Pikku CLI or codegen. The same binary runs every role: `LEARNER_RUNTIME_ROLE=
 
 ## Migrations
 
-`learner/db/postgres` holds every migration; `pikku db migrate` (through `learner/scripts/migrate.ts`) applies
-them and records them in `sql_migrations`. A database the old runner migrated (ledger `learner_migrations`)
-is baselined ONCE, at the commit that switched runners (ALL-41, before any later migration is added), and
-only then migrated:
-
-```bash
-cd learner && set -a && . /etc/learner/db.env && set +a && \
-  LEARNER_DATABASE_URL="$DATABASE_URL" PIKKU_SKIP_TYPE_IDENTITY_CHECK=1 \
-  bun ../node_modules/@pikku/cli/dist/bin/pikku.js db baseline
-```
-
-Repeat with `DATABASE_URL`/`LEARNER_DATABASE_URL` set to `learner_sim` (and `learner_test` where it
-exists). `learner_migrations` and `learner_migrations_lock` can be dropped after.
+`learner/db/postgres` holds every migration; `bun run migrate` (`learner/scripts/migrate.ts [--test|--sim]`,
+`pikku db migrate`) applies them and records them in `sql_migrations`. A database the old runner migrated
+(ledger `learner_migrations`, before ALL-41) adopts that ledger on its first `migrate`, in one transaction, and
+drops it; nothing to do by hand, at any commit (the release binary's `db migrate` does not adopt: no release
+database ever had the old runner). The live box's one-time move from the pre-ALL-35 checkout (units,
+env renames, hooks, the first deploy) is the ordered runbook in `learner/deploy/README.md`, "Cutover from the
+pre-ALL-35 checkout": `bun run deploy` alone cannot do it, because the old `deploy.ts` is the one that runs.
 
 ## Rules
 
@@ -251,7 +248,7 @@ $P info functions                   # every registered function
   orchestration outside Pikku: report it.
 
 **Every review reports the graph nodes its diff touches.** List the changed functions and workflows:
-`git diff --name-only <base>... | xargs rg -o --no-filename "export const (\w+) = pikku(Sessionless|Void|Workflow)?Func" -r '$1'`,
+`git diff --name-only <base>... | xargs rg -o --no-filename "export const (\w+)\s*=\s*pikku(Sessionless|Void|Workflow)?Func" -r '$1'`,
 run `graph` on each (and `meta workflows get` on each workflow), and put in the review: every touched node, its
 callers and callees, and any new or removed wire, step or child workflow. A review without that list is not CLEAN.
 

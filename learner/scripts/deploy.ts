@@ -1,6 +1,7 @@
-// The one way to move the dev box's checkout (/root/learner) to origin/main (restart-safety.md, "Deploys"):
+// The one way to move the dev box's checkout (/root/learner) to origin/main (restart-safety.md, "Deploys"). Every
+// command runs at the repository root (/root/learner), where the lockfile and the `migrate` script are:
 //
-//   bun run deploy        (bun --env-file=/etc/learner/db.env scripts/deploy.ts: the drain reads the database)
+//   bun run deploy        (bun --env-file=/etc/learner/db.env learner/scripts/deploy.ts: the drain reads the database)
 //   systemd-run --wait --collect --unit learner-deploy --working-directory=/root/learner --setenv=HOME=/root \
 //     -p 'ExecStopPost=/bin/sh -c "[ $$EXIT_STATUS = 0 ] || { systemctl restart learner-worker; systemctl start learner-api; }"' \
 //     bun run deploy
@@ -17,11 +18,13 @@
 //    schedules everything again) and start the API: the system is back as it was, and the deploy exits 1.
 //    LEARNER_DEPLOY_DRAIN_SECONDS=0 skips the drain (an urgent fix that must not wait for a long run).
 // 2. Stop both units (the worker's SIGTERM hands in-flight steps over, restart-safe), so their watchers never run the
-//    new source on the old node_modules. Then: fast-forward pull, clear the git-ignored packages/functions/.pikku (a
-//    CLI change can leave it stale), `bun install --frozen-lockfile` (its prepare writes .pikku again) and
-//    `bun run migrate` (`pikku db migrate`: no server applies migrations). Then start the API (`pikku dev`, which
-//    runs codegen itself) and, once it is healthy, the worker (`pikku dev --serveOnly`, which only reads .pikku, so
-//    it never loads a file the API is still writing); the worker's start schedules every task again.
+//    new source on the old node_modules. Then: fast-forward pull, clear the git-ignored generated trees (learner/.pikku,
+//    learner/packages/functions/.pikku: a CLI change can leave them stale), `bun install --frozen-lockfile` (its
+//    prepare writes both again) and `bun run migrate` (learner/scripts/migrate.ts: `pikku db migrate`, adopting an
+//    old-runner ledger first). Then
+//    start the API (`pikku dev`, which runs codegen itself) and, once it is healthy, the worker (`pikku dev
+//    --serveOnly`, which only reads .pikku, so it never loads a file the API is still writing); the worker's start
+//    schedules every task again.
 // A failed deploy never leaves the units stopped or on a mixed tree:
 // - a step after the pull that fails puts the checkout back on the HEAD it started from (`git reset --keep`, which
 //   refuses rather than overwrites local edits) and installs that lockfile again;
@@ -35,7 +38,7 @@ import { appendFileSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { drain } from '../packages/functions/src/runtime/drain.ts'
 
-const ROOT = join(import.meta.dir, '..')
+const ROOT = join(import.meta.dir, '../..')
 const LOG = process.env.LEARNER_DEPLOY_LOG ?? '/var/log/learner/deploy.log'
 const say = (line: string) => { appendFileSync(LOG, `${new Date().toISOString()} ${line}\n`); try { console.error(line) } catch { /* dead tty */ } }
 const logFd = openSync(LOG, 'a')
@@ -103,7 +106,7 @@ sh(['systemctl', 'stop', ...UNITS.toReversed()])
 try {
   sh(['git', 'pull', '--ff-only'])
   try {
-    rmSync(join(ROOT, 'packages/functions/.pikku'), { recursive: true, force: true })
+    for (const tree of ['learner/.pikku', 'learner/packages/functions/.pikku']) rmSync(join(ROOT, tree), { recursive: true, force: true })
     sh(['bun', 'install', '--frozen-lockfile'])
     sh(['bun', 'run', 'migrate'])
   } catch (error) {
