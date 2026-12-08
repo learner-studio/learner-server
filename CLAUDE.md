@@ -239,7 +239,12 @@ bug, and a `REVIEW.md` that opens with merge or do not merge. The restart-safety
 checklist, the reduction pass and the graph-node list below are part of that
 review, not a substitute for it. The reviewer runs on a different provider from
 the author. Packet format, brief template, triage and stall rules: Maestro, the
-orchestration layer, in `/root/biztools-dev/docs/agents/maestro.md`.
+orchestration layer, in `/root/biztools-dev/docs/agents/maestro.md`. The packet
+lives at `docs/agents/packets/<ALL-N>.md` and must pass, from this repo:
+`bun /root/biztools-dev/packages/functions/src/wirings/cli/gates-cli.ts packet check docs/agents/packets/<ALL-N>.md`
+(the CLI lives in Biztools; the check reads this repo's branch). The invariant
+ledger and `mutants` are Biztools-only for now. A GO names one SHA; a new SHA
+needs a new sign-off unless both base and head trees are unchanged.
 
 ## Reviewing with the Pikku graph
 
