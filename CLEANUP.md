@@ -155,7 +155,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     function bodies only and has no option or test-only wiring. It gained an admin starter,
     `startSpacedRepetitionExperiment`, that refuses any database whose name does not end in `test`.
     · Gate: in Pikku: count a literal start in a `srcDirectories` test file as a use.
-    · Status: open: Ben to confirm the admin starter, or say the experiment may go.
+    · Status: settled (owner, 2026-12-08): keep the admin starter; the experiment stays.
 21. **A provenance file list names a file that does not exist** (`packages/harness/src/langfuse-export.ts` in
     `learningPromptAbWorkflow`'s audit export, already so before ALL-41; reading it throws).
     · Status: fixed: the list is `PROMPT_AB_CODE_FILES`, naming `packages/llm/src/harness/langfuse-export.ts`;
