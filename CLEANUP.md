@@ -83,7 +83,10 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
      adoption is learner code off the Pikku path; it can go once no database with `learner_migrations` is left
      (the live box after its cutover, learner_sim, any dev clone).
 9. **Hand-written auth tables** (`0003_auth.sql`) instead of Pikku's generated Better Auth migration.
-   · Status: open.
+   · Status: settled: `pikku db generate` (against a database migrated from db/postgres) reports "better-auth is
+     already covered by existing migrations": the tables Pikku derives from `auth.ts`'s options are the ones 0003
+     builds. 0003 stays as written, since its hash is recorded in every database's `sql_migrations`; any later
+     change to the Better Auth options or plugins is written by `pikku db generate`, never by hand.
 10. **kysely-codegen types** (`core/db/db.types.ts`) instead of `pikku db types`.
     · Status: open.
 11. **23 tables only `declareOnly`** in `db/tables.ts`, because their column types (numeric, smallint, bytea, date,
