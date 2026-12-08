@@ -248,7 +248,9 @@ lives at `docs/agents/packets/<ALL-N>.md` and must pass, from this repo:
 ledger and `mutants` are Biztools-only for now. The packet names its builders in
 `Author run:`; before a merge the coordinator runs the same command with
 `--review <REVIEW.md>`, which refuses unless the GO names the branch tip and
-the `Reviewer run` is no author run. A GO names one SHA; any new SHA
+the one `Reviewer run` is no author run, wrapped or truncated, nor forked or
+resumed from one (codex lane journals, Claude subagent records). A GO names
+one SHA; any new SHA
 needs a new sign-off, even when every tree is unchanged.
 
 ## Reviewing with the Pikku graph
