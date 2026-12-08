@@ -88,7 +88,11 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
      builds. 0003 stays as written, since its hash is recorded in every database's `sql_migrations`; any later
      change to the Better Auth options or plugins is written by `pikku db generate`, never by hand.
 10. **kysely-codegen types** (`core/db/db.types.ts`) instead of `pikku db types`.
-    · Status: open.
+    · Hurt: the committed file had drifted: about 40 tables (Pikku's runtime, desktop, devices, sim, drift panel)
+      were missing, and CHECK-constrained columns were plain strings.
+    · Status: fixed: `core/src/db/db.types.ts` re-exports, type-only, the schema Pikku generates from db/postgres
+      (`packages/functions/.pikku/db/schema.gen.ts`, written by prepare without a database); `kysely-codegen` is
+      gone. Its CHECK types caught two loose writes in the curriculum store (`scale`, an edge's `kind`).
 11. **23 tables only `declareOnly`** in `db/tables.ts`, because their column types (numeric, smallint, bytea, date,
     arrays, identity/serial) have no word in the declaration API.
     · Gate: in Pikku, not learner: extend `defineTables` column types.

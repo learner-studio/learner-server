@@ -69,7 +69,7 @@ export type CurriculumRows = {
   }>
   readonly conceptEdges: ReadonlyArray<{
     curriculumId: string; fromConceptId: string; toConceptId: string
-    kind: string; confidence: number; provenance: ProvenanceValue
+    kind: CurriculumGraphProposal['conceptEdges'][number]['kind']; confidence: number; provenance: ProvenanceValue
   }>
 }
 

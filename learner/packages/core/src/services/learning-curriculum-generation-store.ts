@@ -1,5 +1,5 @@
 import type { Kysely } from 'kysely'
-import type { DB, Json } from '../types/db.types.js'
+import type { DB } from '../types/db.types.js'
 import type { CurriculumRows } from '../lib/learning/curriculum-writer.js'
 // CurriculumOutline is imported as a VALUE, not a type: the read path parses
 // stored jsonb through the schema rather than casting to it. See readOutline.
@@ -7,6 +7,7 @@ import { CurriculumOutline } from '../lib/learning/curriculum-generation-types.j
 import type {
   CurriculumGraphProposal,
   CurriculumRunStatus,
+  CurriculumScale,
   CurriculumSourceRef,
 } from '../lib/learning/curriculum-generation-types.js'
 
@@ -28,7 +29,7 @@ export type GenerationRun = {
   readonly ownerUserId: string
   readonly objective: string
   readonly domain: string | null
-  readonly scale: string | null
+  readonly scale: CurriculumScale | null
   readonly status: CurriculumRunStatus
   readonly outline: CurriculumOutline | null
   readonly graphProposal: CurriculumGraphProposal | null
@@ -38,14 +39,14 @@ export type GenerationRun = {
   readonly updatedAt: Date
 }
 
-/** A JSON-safe copy of a computed value, typed as the column's Json. */
-const toJson = (value: unknown): Json => JSON.parse(JSON.stringify(value))
+/** A JSON-safe copy of a computed value. */
+const toJson = (value: unknown): unknown => JSON.parse(JSON.stringify(value))
 
 type RunPatch = {
   status?: CurriculumRunStatus
   curriculumId?: string | null
   domain?: string | null
-  scale?: string | null
+  scale?: CurriculumScale | null
   outline?: CurriculumOutline | null
   graphProposal?: CurriculumGraphProposal | null
   shape?: unknown
