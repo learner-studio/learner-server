@@ -230,6 +230,17 @@ Pikku way. Detail and the reviewer's reduction pass:
   construct. A review is CLEAN only when that list is empty; the author
   applies it and reports lines and functions before and after.
 
+## Review method: pikku-review (Maestro)
+
+Every review of a Learner change, by any provider, follows the **pikku-review**
+skill (`node_modules/@pikku/skills/skills/pikku-review/SKILL.md`): inventory,
+a verdict per function, `run` or `read` per finding, a disproof subagent per
+bug, and a `REVIEW.md` that opens with merge or do not merge. The restart-safety
+checklist, the reduction pass and the graph-node list below are part of that
+review, not a substitute for it. The reviewer runs on a different provider from
+the author. Packet format, brief template, triage and stall rules: Maestro, the
+orchestration layer, in `/root/biztools-dev/docs/agents/maestro.md`.
+
 ## Reviewing with the Pikku graph
 
 The Pikku CLI reads the project's wiring graph: workflows and their steps, which
