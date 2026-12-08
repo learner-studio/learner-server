@@ -2,10 +2,9 @@ import { betterAuth } from 'better-auth'
 import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { apiKey } from '@better-auth/api-key'
 import { sql, type Kysely } from 'kysely'
-import { pikkuBetterAuth } from '@pikku/better-auth'
+import { pikkuBetterAuth } from '#pikku/auth'
 import type { DB } from '@learner/core/db/db.types.js'
 import type { Session } from '@learner/core/runtime/index.js'
-import type { SingletonServices } from './application-types.js'
 
 /**
  * Better Auth with the API-key plugin, configured as the previous host had it
@@ -18,14 +17,14 @@ import type { SingletonServices } from './application-types.js'
 export interface AuthConfig { baseUrl: string; adminEmails: readonly string[] }
 export interface GoogleProvider { clientId: string; clientSecret: string }
 
-export function createAuth(kysely: Kysely<DB>, config: AuthConfig, secret: string, google?: GoogleProvider) {
+/** The options the runtime and the key-minting script share, so both read and write one set of auth rows. */
+function authOptions(kysely: Kysely<DB>, config: AuthConfig, secret: string) {
   if (!secret) throw new Error('BETTER_AUTH_SECRET is required')
-  return betterAuth({
+  return {
     secret,
     baseURL: config.baseUrl,
-    database: { db: kysely, type: 'postgres' },
+    database: { db: kysely, type: 'postgres' as const },
     trustedOrigins: [config.baseUrl],
-    ...(google ? { socialProviders: { google } } : {}),
     plugins: [apiKey({ enableMetadata: true, enableSessionForAPIKeys: true, rateLimit: { enabled: false }, maximumNameLength: 80 })],
     // An API key is a machine credential for the RPCs; over /api/auth/* it may only read its session,
     // never mint keys, rename its user or anything else Better Auth would let any session do.
@@ -34,7 +33,12 @@ export function createAuth(kysely: Kysely<DB>, config: AuthConfig, secret: strin
         if (ctx.headers?.get('x-api-key') && ctx.path !== '/get-session') throw new APIError('FORBIDDEN', { message: 'An API key may only call get-session on /api/auth' })
       }),
     },
-  })
+  }
+}
+
+/** Better Auth without sign-in providers: the key-minting script and tests, which only mint and read keys. */
+export function createAuth(kysely: Kysely<DB>, config: AuthConfig, secret: string) {
+  return betterAuth(authOptions(kysely, config, secret))
 }
 export type Auth = ReturnType<typeof createAuth>
 
@@ -78,11 +82,14 @@ export async function sessionForUser(kysely: Kysely<DB>, config: Pick<AuthConfig
 }
 
 /**
- * Better Auth for the runtime, from the SAME options as the key minting script (`createAuth`), so both read and
+ * Better Auth for the runtime, from the SAME options as the key minting script (`authOptions`), so both read and
  * write one set of `user`/`session`/`apikey` rows. The CLI generates the `/api/auth/**` routes from this export.
  * Google sign-in is on when the GOOGLE_OAUTH secret (`{ clientId, clientSecret }`) is set.
  */
-export const auth = pikkuBetterAuth(async ({ kysely, config, secrets }: SingletonServices) => {
+export const auth = pikkuBetterAuth(async ({ kysely, config, secrets }) => {
   const google = await secrets.hasSecret('GOOGLE_OAUTH') ? (await secrets.getSecret<GoogleProvider>('GOOGLE_OAUTH')).reveal() : undefined
-  return createAuth(kysely, config, (await secrets.getSecret('BETTER_AUTH_SECRET')).reveal() as string, google)
+  return betterAuth({
+    ...authOptions(kysely, config, (await secrets.getSecret('BETTER_AUTH_SECRET')).reveal() as string),
+    ...(google ? { socialProviders: { google } } : {}),
+  })
 })

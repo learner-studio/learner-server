@@ -66,8 +66,10 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
 7. **Auth factory reads a custom `authConfig` service** instead of `secrets`/`variables`; `pikkuBetterAuth`
    imported from the package, not `#pikku/auth`.
    · Gate: the CLI already warns "could not statically find a betterAuth({...}) call"; make that an error.
-   · Status: partly fixed: the factory reads `BETTER_AUTH_SECRET` and `GOOGLE_OAUTH` through `secrets`. Open: the
-     `betterAuth({...})` call sits in `createAuth`, shared with the key-minting script, so the CLI still warns.
+   · Status: fixed: the factory reads `BETTER_AUTH_SECRET` and `GOOGLE_OAUTH` through `secrets`, imports
+     `pikkuBetterAuth` from `#pikku/auth` (typed secrets), and calls `betterAuth({...})` itself over `authOptions`, the
+     options it shares with `createAuth` (the key-minting script and tests); Google sign-in is the factory's alone.
+     `pikku db generate` no longer warns.
 
 ## Database
 
