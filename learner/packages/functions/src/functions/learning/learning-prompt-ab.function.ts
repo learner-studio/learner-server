@@ -15,6 +15,17 @@ export const PromptAbItem=PromptAbRun.extend({assessmentRunId:z.string().uuid(),
 export const PromptAbResult=z.object({runId:z.string(),status:z.string()})
 export const PromptAbJobs=z.object({jobIds:z.array(z.string())})
 export const PromptAbJob=z.object({jobId:z.string()})
+// The code an experiment freezes with its sample, relative to learner/ (the cwd pikku dev/serve run in).
+export const PROMPT_AB_CODE_FILES=[
+  'packages/core/src/lib/learning/learning-prompt-ab.ts',
+  'packages/core/src/lib/learning/learning-prompt-ab-langfuse.ts',
+  'packages/core/src/lib/learning/learning-gradual-assessment.ts',
+  'packages/core/src/services/learning-concept-assessment.ts',
+  'packages/functions/src/functions/learning/learning-prompt-ab.function.ts',
+  'packages/functions/src/wirings/learning-prompt-ab.workflow.ts',
+  'packages/functions/src/wirings/queues.wiring.ts',
+  'packages/llm/src/harness/langfuse-export.ts',
+]
 export const PromptAbAny=z.record(z.string(),z.unknown())
 
 export const startLearningPromptAb = pikkuFunc({title:'Freeze Consolidator v2 paired sample and start native experiment',expose:true,scopes:['admin'],input:PromptAbStart,output:PromptAbResult,
@@ -26,17 +37,7 @@ export const startLearningPromptAb = pikkuFunc({title:'Freeze Consolidator v2 pa
       if(!existing) {
         const graphs=await learningCurriculumStore.listGraphs()
         const concepts=new Map(graphs.flatMap(g=>g.concepts).map(c=>[c.id,c]))
-        const files=[
-          'packages/core/src/lib/learning/learning-prompt-ab.ts',
-          'packages/core/src/lib/learning/learning-prompt-ab-langfuse.ts',
-          'packages/core/src/lib/learning/learning-gradual-assessment.ts',
-          'packages/core/src/services/learning-concept-assessment.ts',
-          'packages/functions/src/functions/learning/learning-prompt-ab.function.ts',
-          'packages/functions/src/wirings/learning-prompt-ab.workflow.ts',
-          'packages/functions/src/wirings/queues.wiring.ts',
-          'packages/harness/src/langfuse-export.ts',
-        ]
-        const codeFiles=Object.fromEntries(await Promise.all(files.map(async path=>[path,await Bun.file(path).text()])))
+        const codeFiles=Object.fromEntries(await Promise.all(PROMPT_AB_CODE_FILES.map(async path=>[path,await Bun.file(path).text()])))
         const git=Bun.spawn(['git','rev-parse','HEAD'],{stdout:'pipe',stderr:'ignore'})
         const gitRevision=(await new Response(git.stdout).text()).trim()
         if(await git.exited!==0)throw new Error('Cannot freeze Git identity')

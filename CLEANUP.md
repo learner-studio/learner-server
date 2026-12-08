@@ -147,7 +147,8 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Status: open: Ben to confirm the admin starter, or say the experiment may go.
 21. **A provenance file list names a file that does not exist** (`packages/harness/src/langfuse-export.ts` in
     `learningPromptAbWorkflow`'s audit export, already so before ALL-41; reading it throws).
-    · Status: open.
+    · Status: fixed: the list is `PROMPT_AB_CODE_FILES`, naming `packages/llm/src/harness/langfuse-export.ts`;
+      learning-prompt-ab-separation.test.ts "every file an experiment freezes exists" fails on the old path.
 22. **The parent run was put back by a service subclass.** Pikku's `rpc.startWorkflow` names the calling step's run
     as parent only when no `options.wire` is passed; learner always passes one (the owner), so a
     `LearnerWorkflowService.startWorkflow` override re-added `parentRunId` from learner's own call scope.

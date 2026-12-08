@@ -76,3 +76,8 @@ test('parent awaits separate audit jobs before strict native finalization',async
  await learningPromptAbWorkflow.func({} as any,{runId:'r'},{workflow:{do:async(_name:string,rpc:string)=>{calls.push(rpc);return {jobIds:['item']}}}} as any)
  expect(calls).toEqual(['setupLearningPromptAbStep','enqueueLearningPromptAbStep','waitLearningPromptAbJobStep','waitLearningPromptAbAuditsStep','finalizeLearningPromptAbStep'])
 })
+test('every file an experiment freezes exists',async()=>{
+ const {PROMPT_AB_CODE_FILES}=await import('./learning-prompt-ab.function.js')
+ const learnerRoot=new URL('../../../../../',import.meta.url).pathname
+ for(const path of PROMPT_AB_CODE_FILES) expect(await Bun.file(learnerRoot+path).exists(),path).toBe(true)
+})
