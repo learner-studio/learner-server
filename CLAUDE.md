@@ -243,8 +243,8 @@ orchestration layer, in `/root/biztools-dev/docs/agents/maestro.md`. The packet
 lives at `docs/agents/packets/<ALL-N>.md` and must pass, from this repo:
 `bun /root/biztools-dev/packages/functions/src/wirings/cli/gates-cli.ts packet check docs/agents/packets/<ALL-N>.md`
 (the CLI lives in Biztools; the check reads this repo's branch). The invariant
-ledger and `mutants` are Biztools-only for now. A GO names one SHA; a new SHA
-needs a new sign-off unless both base and head trees are unchanged.
+ledger and `mutants` are Biztools-only for now. A GO names one SHA; any new SHA
+needs a new sign-off, even when every tree is unchanged.
 
 ## Reviewing with the Pikku graph
 
