@@ -237,13 +237,18 @@ skill (`node_modules/@pikku/skills/skills/pikku-review/SKILL.md`): inventory,
 a verdict per function, `run` or `read` per finding, a disproof subagent per
 bug, and a `REVIEW.md` that opens with merge or do not merge. The restart-safety
 checklist, the reduction pass and the graph-node list below are part of that
-review, not a substitute for it. The reviewer runs on a different provider from
-the author. Packet format, brief template, triage and stall rules: Maestro, the
+review, not a substitute for it. The reviewer is a fresh instance, on any
+provider or model: a new run per round, never the author's session or thread,
+never resumed or forked from it, given the code and the packet but not the
+author's conclusions. Packet format, brief template, triage and stall rules: Maestro, the
 orchestration layer, in `/root/biztools-dev/docs/agents/maestro.md`. The packet
 lives at `docs/agents/packets/<ALL-N>.md` and must pass, from this repo:
 `bun /root/biztools-dev/packages/functions/src/wirings/cli/gates-cli.ts packet check docs/agents/packets/<ALL-N>.md`
 (the CLI lives in Biztools; the check reads this repo's branch). The invariant
-ledger and `mutants` are Biztools-only for now. A GO names one SHA; any new SHA
+ledger and `mutants` are Biztools-only for now. The packet names its builders in
+`Author run:`; before a merge the coordinator runs the same command with
+`--review <REVIEW.md>`, which refuses unless the GO names the branch tip and
+the `Reviewer run` is no author run. A GO names one SHA; any new SHA
 needs a new sign-off, even when every tree is unchanged.
 
 ## Reviewing with the Pikku graph
