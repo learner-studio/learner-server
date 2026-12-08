@@ -25,10 +25,12 @@ trap 'rm -rf "$log_dir"' EXIT
 echo "[pre-push] codegen"
 if ! (cd learner/packages/functions && bun scripts/generate.ts) > "$log_dir/prepare" 2>&1; then cat "$log_dir/prepare"; echo "[pre-push] ✗ codegen failed" >&2; exit 1; fi
 # Owner rule: Learner stays on the newest published @pikku/* release. Pikku's own report decides; a registry it cannot
-# reach, or that takes over 15 s, only warns. It reads learner/packages/functions/package.json: the root `overrides` pins
-# are not in it, so bump those by hand (a stale pin shows here as staleInstall). An urgent push while a fresh release
+# reach, or that takes over 15 s, only warns. It runs from the project root (learner/pikku.config.json; the functions
+# package's own config is only its "main" marker, which the CLI refuses as a project) and reads every workspace
+# package.json there: the root `overrides` pins are not among them, so bump those by hand (a stale pin shows here as
+# staleInstall). An urgent push while a fresh release
 # is unbumped: LEARNER_SKIP_PIKKU_UPDATE=1 git push (skips this check only; typecheck and tests still run).
-pikku_update() { (cd learner/packages/functions && timeout 15 bun ../../../node_modules/@pikku/cli/dist/bin/pikku.js update "$@"); }
+pikku_update() { (cd learner && timeout 15 bun ../node_modules/@pikku/cli/dist/bin/pikku.js update "$@"); }
 if [ "${LEARNER_SKIP_PIKKU_UPDATE:-}" = 1 ]; then state=skipped
 else report=$(pikku_update --json 2>/dev/null); if [ $? -eq 124 ]; then state=offline; else state=$(jq -r 'select(.summary) | .summary |
   if .outdated + .staleInstall > 0 then "behind" elif .unresolved > 0 then "offline" else "current" end' <<<"$report" 2>/dev/null); fi
@@ -37,7 +39,7 @@ case $state in
   current) ;;
   skipped) echo "[pre-push] !!! LEARNER_SKIP_PIKKU_UPDATE=1: @pikku/* versions NOT checked — bump before your next push" >&2 ;;
   offline) echo "[pre-push] ! registry unreachable or slow: @pikku/* versions NOT checked" >&2 ;;
-  behind) pikku_update; echo "[pre-push] ✗ @pikku/* is behind the newest release: run 'pikku update --update' in learner/packages/functions, match the root overrides, bun install" >&2; exit 1 ;;
+  behind) pikku_update; echo "[pre-push] ✗ @pikku/* is behind the newest release: run 'bun run pikku update --update', match the root overrides, bun install" >&2; exit 1 ;;
   *) echo "[pre-push] ✗ 'pikku update --json' gave no report" >&2; exit 1 ;;
 esac
 echo "[pre-push] typecheck + tests in parallel"
