@@ -26,7 +26,7 @@ describe.skipIf(!url)('abandoned runs are settled, live ones block (learner_sett
   afterAll(async () => {
     const { db, backgroundJobs } = await booted
     await db.query('DELETE FROM workflow_runs WHERE workflow_run_id = ANY($1)', [[dead, live]])
-    await backgroundJobs.stop()
+    await backgroundJobs!.stop()
     await db.close()
   })
 

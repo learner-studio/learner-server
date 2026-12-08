@@ -279,7 +279,7 @@ describe.skipIf(!url)('drift panel workflow, framework runtime (learner_drift_te
   const live = async () => (await resolveWindow(query, week(20))).windowId
 
   test('the bytes sent to the grader are the bytes selection verified, every field kept; a tampered item is refused before any call (review B1)', async () => {
-    const real = (await booted).learningConceptAssessment as { gradePrepared: (input: { prompt: string }, label: string) => Promise<unknown> }
+    const real = (await booted).learningConceptAssessment as unknown as { gradePrepared: (input: { prompt: string }, label: string) => Promise<unknown> }
     const sent: string[] = []
     const spy = { gradePrepared: (input: { prompt: string }, label: string) => (sent.push(input.prompt), real.gradePrepared(input, label)) }
     const w = await live()
@@ -297,7 +297,7 @@ describe.skipIf(!url)('drift panel workflow, framework runtime (learner_drift_te
   }, 60_000)
 
   test('a replay while the call is in flight waits for it instead of stamping uncertain: paid once, one outcome (review S1, restart safety)', async () => {
-    const real = (await booted).learningConceptAssessment as { gradePrepared: (input: unknown, label: string) => Promise<unknown> }
+    const real = (await booted).learningConceptAssessment as unknown as { gradePrepared: (input: unknown, label: string) => Promise<unknown> }
     let entered!: () => void
     const inCall = new Promise<void>((resolve) => { entered = resolve })
     const slow = { gradePrepared: async (input: unknown, label: string) => { entered(); await Bun.sleep(300); return real.gradePrepared(input, label) } }
@@ -323,7 +323,7 @@ describe.skipIf(!url)('drift panel workflow, framework runtime (learner_drift_te
     const retried = { gradePrepared: async () => ({ status: 'completed', assessment: { understandingPercent: 40 }, validatorRetry: { kind: 'repair' } }) }
     expect(await regradePanelItem(query, retried as never, { userId: user, item: 6, week: week(26), windowId: w })).toMatchObject({ status: 'completed', percent: 40, calls: 2 })
     // A database error while building the input is recorded as a refusal (no call), never thrown out of the step.
-    const flaky = ((sql: string, params?: unknown[]) => sql.includes('JOIN learning_concept_assessment_runs r ON r.run_id = i.source_run_id') ? Promise.reject(new TypeError('connection reset')) : query(sql, params)) as never
+    const flaky = ((sql: string, params?: unknown[]) => sql.includes('JOIN learning_concept_assessment_runs r ON r.run_id = i.source_run_id') ? Promise.reject(new TypeError('connection reset')) : q(sql, params)) as never
     const before = fake.state.calls
     expect(await regradePanelItem(flaky, (await booted).learningConceptAssessment as never, { userId: user, item: 7, week: week(26), windowId: w })).toMatchObject({ status: 'failed', calls: 0 })
     expect(fake.state.calls).toBe(before)

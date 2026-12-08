@@ -213,7 +213,7 @@ describe.skipIf(!url)('the step claim never starts a second child (learner_claim
 
     test('killed between starting the child and recording it: the step adopts that child, no second one', async () => {
       const svc = (await runtime.booted).workflowService as PgKyselyWorkflowService
-      const { parent, step } = await interrupted('running', 'completed', true)
+      const { parent, step } = await interrupted('running', 'completed', { unrecorded: true })
       await svc.recoverWorkflows({ startup: true })
       expect((await runtime.awaitRun(parent, 60_000))?.status).toBe('completed')
       expect(await waveRuns(step)).toBe(1)

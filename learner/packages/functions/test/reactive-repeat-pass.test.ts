@@ -113,7 +113,7 @@ describe.skipIf(!url)('a repeated live pass stores no parts (learner_reactiverep
       (SELECT count(*)::int FROM learning_mastery_readings WHERE user_id=$1) AS readings,
       (SELECT run_id FROM learning_concept_assessment_cache WHERE user_id=$1 AND concept_id=$3) AS "cacheRun",
       (SELECT assessment->>'understandingPercent' FROM learning_concept_assessment_cache WHERE user_id=$1 AND concept_id=$3) AS "cachePercent",
-      (SELECT requested_generation=captured_generation FROM learning_reactive_admission WHERE user_id=$1 AND session_id=$4) AS settled`, [userId, dispatchId, conceptId, sessionId])).rows[0] as Record<string, unknown>
+      (SELECT requested_generation=captured_generation FROM learning_reactive_admission WHERE user_id=$1 AND session_id=$4) AS settled`, [userId, dispatchId, conceptId, sessionId])).rows[0] as { runs: number; attempts: number; parts: number; messages: number; finishedAt: Date | null; unchangedFrom: string | null; readings: number; cacheRun: string | null; cachePercent: string | null; settled: boolean }
     const state = await services.learningVectorTurns.inspect(dispatchId, userId)
     return { dispatchId, published: (run as unknown as { output: { status: string } }).output, calls: calls.n, paid: await reservedPaidAttempts(dispatchId, q as never), tokens: state.inputTokens, item: state.items[0]!, ...counts }
   }
@@ -134,7 +134,7 @@ describe.skipIf(!url)('a repeated live pass stores no parts (learner_reactiverep
     for (const r of graded) {
       const run = await booted.learningConceptAssessment.run(r.run_id)
       expect([sha(run.prompt), prompts.get(r.digest)]).toEqual([r.digest, run.prompt])
-      expect(run.evidence.map((e) => e.text)).toEqual(run.evidence.map((e) => texts.get(e.id)))
+      expect(run.evidence.map((e) => e.text)).toEqual(run.evidence.map((e) => texts.get(e.id)!))
     }
     // The drift panel reads a source run's prompt the same way (selection and regrade).
     const stored = (await booted.db.query(`SELECT concept_id, input_hash, NULL AS prompt, snapshot AS stored FROM learning_concept_assessment_runs WHERE run_id=$1`, [graded[1]!.run_id])).rows[0] as SourceRun
@@ -169,7 +169,7 @@ describe.skipIf(!url)('a repeated live pass stores no parts (learner_reactiverep
     fixture.turns = 7
     const fourth = await pass()
     // Slices 2,2,2,1: the first two parts reuse their receipts, the last two are new evidence and are paid.
-    expect(fourth).toMatchObject({ calls: 7, paid: 2, tokens: 2000, runs: 16, attempts: 7, parts: 4, messages: 14, unchangedFrom: null, readings: (regraded.readings as number) + 1, settled: true, published: { status: 'completed' } })
+    expect(fourth).toMatchObject({ calls: 7, paid: 2, tokens: 2000, runs: 16, attempts: 7, parts: 4, messages: 14, unchangedFrom: null, readings: regraded.readings + 1, settled: true, published: { status: 'completed' } })
     expect(fourth.cacheRun).not.toBe(regraded.cacheRun)
     // A replicate (gradingReplicates > 1) grades the rebuilt prompt with its estimate withheld; the summary leaves out
     // the run's own grading, whose rebuilt prompt carried the prior.

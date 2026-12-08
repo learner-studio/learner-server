@@ -103,7 +103,7 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
     let status = ''
     await until(async () => { status = (await services.workflowRunService.getRun(workflowRunId))?.status ?? ''; return ['completed', 'failed', 'cancelled'].includes(status) }, 180_000, `run ${workflowRunId}`, w)
     if (status !== 'completed' && process.env.RESTART_TEST_DEBUG) {
-      console.log(JSON.stringify((await services.workflowRunService.getRunSteps(workflowRunId)).map((s: Record<string, unknown>) => ({ name: s.stepName, status: s.status, error: s.error })), null, 1))
+      console.log(JSON.stringify((await services.workflowRunService.getRunSteps(workflowRunId)).map((s) => ({ name: s.stepName, status: s.status, error: s.error })), null, 1))
       console.log(w.log().slice(-6000))
     }
     return status

@@ -40,7 +40,7 @@ function paidNames(): Set<string> {
   for (const [name, from] of invoked) if (byName.has(name)) call(byName.get(name)!, from)
   const seed = ours.find((f) => f.fileName.endsWith('/llm-attempt-lease.ts'))!.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === 'driveAttempt')!
   const paid = new Set<ts.Node>([seed])
-  for (const queue = [seed]; queue.length;) for (const c of callers.get(queue.pop()!) ?? []) if (!paid.has(c)) { paid.add(c); queue.push(c) }
+  for (const queue: ts.Node[] = [seed]; queue.length;) for (const c of callers.get(queue.pop()!) ?? []) if (!paid.has(c)) { paid.add(c); queue.push(c) }
   return new Set([...paid].map((d) => (d as ts.NamedDeclaration).name?.getText() ?? ''))
 }
 

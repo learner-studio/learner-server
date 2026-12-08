@@ -24,11 +24,11 @@ export function bootRuntime(opts: { schemaPrefix: string; databaseUrl?: string; 
     const { createSingletonServices } = await import('../src/services.js')
     const services = await createSingletonServices(...await localRuntime(createConfig))
     await opts.prepare?.(services)
-    await services.backgroundJobs.start()
+    await services.backgroundJobs!.start()
     return services
   })()
   const stop = async () => {
-    await (await booted).backgroundJobs.stop()
+    await (await booted).backgroundJobs!.stop()
     const { Client } = await import('pg')
     const client = new Client({ connectionString: opts.databaseUrl ?? process.env.TEST_DATABASE_URL })
     await client.connect()

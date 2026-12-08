@@ -48,7 +48,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('semantic index membership, fram
     for (let turn = 0; turn < 3; turn++) {
       const conversationId = randomUUID()
       conversations.push(conversationId)
-      await archivePlaygroundTurn(services.learningLosslessArchiveService, services.learningExposureService, { requestId: randomUUID(), conversationId, userId,
+      await archivePlaygroundTurn(services.learningLosslessArchiveService!, services.learningExposureService, { requestId: randomUUID(), conversationId, userId,
         provider: 'codex', message: `Fixture learner question ${turn} about spaced repetition.`, response: `Fixture answer ${turn}.`, receivedAt: new Date().toISOString() })
       // The production arrival path: mark the index dirty, dispatch the claimed generation as a workflow.
       await markIndexDirty(randomUUID())

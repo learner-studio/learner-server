@@ -21,7 +21,7 @@ describe.skipIf(!url)('a native start keeps the run owner (learner_hindsight_tes
   test('startLearningHindsightRealtimeConsolidation: the run is the caller\'s and an http run', async () => {
     const services = await runtime.booted
     const userId = `hindsight-owner-${crypto.randomUUID()}`
-    const rpc = rpcService.getContextRPCService(services, { session: { userId, email: 'owner@example.invalid', scopes: ['admin'] } }, false)
+    const rpc = rpcService.getContextRPCService(services, { session: { userId, email: 'owner@example.invalid', scopes: ['admin'] } } as never, false)
     const { runId } = await rpc.invoke('startLearningHindsightRealtimeConsolidation',
       { bankId: 'bank', scope: ['s'], sequence: 1, watermark: 'w', pendingFacts: 0, oldestPendingAt: null })
     const run = await runtime.awaitRun(runId)

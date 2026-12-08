@@ -24,7 +24,7 @@ describe.skipIf(!url)('a native recovery start keeps its owner and wire type (le
     const requestId = randomUUID()
     const first = await rpc.invoke('recoverLearningReactiveGrading', { requestId })
     expect(first.existing).toBe(false)
-    const run = await services.workflowRunService.getRun(first.workflowRunId)
+    const run = (await services.workflowRunService.getRun(first.workflowRunId))!
     expect(run.wire.type).toBe('internal')
     expect(getRunUserId(run)).toBe(userId)
     expect(await rpc.invoke('recoverLearningReactiveGrading', { requestId })).toEqual({ workflowRunId: first.workflowRunId, existing: true })

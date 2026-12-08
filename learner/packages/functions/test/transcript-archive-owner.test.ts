@@ -22,7 +22,7 @@ describe.skipIf(!url)('a native start keeps the run owner (learner_archive_test_
   test('startLearningTranscriptArchiveSweep: the run is the caller\'s, an http run, and the default scanMode applies', async () => {
     const services = await runtime.booted
     const userId = `archive-owner-${crypto.randomUUID()}`
-    const rpc = rpcService.getContextRPCService(services, { session: { userId, email: 'owner@example.invalid', scopes: ['admin'] } }, false)
+    const rpc = rpcService.getContextRPCService(services, { session: { userId, email: 'owner@example.invalid', scopes: ['admin'] } } as never, false)
     const { runId } = await rpc.invoke('startLearningTranscriptArchiveSweep', {})
     const run = await runtime.awaitRun(runId)
     expect(run?.wire?.type).toBe('http')

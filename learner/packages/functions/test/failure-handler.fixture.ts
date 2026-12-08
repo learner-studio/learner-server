@@ -17,8 +17,8 @@ export const serverLifecycle = pikkuServerLifecycle<SingletonServices>({ beforeS
     prepare: async (input: { runId: string }) => ({ runId: input.runId }),
     call: async () => { throw new Error('the fake model call failed') },
     inspectOrNull: async (runId: string) => ({ runId }),
-    failAndClean: async (runId: string, error: Error) => { await db.query('INSERT INTO fh_effects(run_id, message) VALUES ($1, $2) ON CONFLICT (run_id) DO NOTHING', [runId, error.message]) },
-  }
+    failAndClean: async (runId: string, error: unknown) => { await db.query('INSERT INTO fh_effects(run_id, message) VALUES ($1, $2) ON CONFLICT (run_id) DO NOTHING', [runId, (error as Error).message]) },
+  } as unknown as SingletonServices['learningCliVectorE2E']
 }, afterStart: async (services) => {
   const start = JSON.parse(process.env.FH_START!) as { workflow: string; input: { runId: string } }
   const prior = (await services.db.query(`SELECT 1 FROM workflow_runs WHERE workflow=$1 AND input::jsonb->>'runId'=$2`, [start.workflow, start.input.runId])).rows.length

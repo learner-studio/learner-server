@@ -30,7 +30,7 @@ describe.skipIf(!url)('the run a native function starts keeps its owner and wire
     await reactiveCoalescer.markArchiveDirty(userId, reactiveIdentity(userId, 'runowner-concept'), randomUUID())
     await rpcService.getContextRPCService(services, {}, false).invoke('dispatchLearningReactiveConceptsStep', {})
     const row = (await services.db.query(`SELECT workflow_run_id FROM workflow_runs WHERE workflow='learningReactiveConceptWorkflow' AND input::jsonb->>'userId'=$1`, [userId])).rows[0] as { workflow_run_id: string }
-    const run = await services.workflowRunService.getRun(row.workflow_run_id)
+    const run = (await services.workflowRunService.getRun(row.workflow_run_id))!
     expect(run.wire).toMatchObject({ type: 'scheduled', pikkuUserId: userId })
     expect(getRunUserId(run)).toBe(userId)
   }, 60_000)
@@ -39,7 +39,7 @@ describe.skipIf(!url)('the run a native function starts keeps its owner and wire
     const services = await runtime.booted
     const rpc = rpcService.getContextRPCService(services, { session: { userId: `runowner-admin-${randomUUID()}`, scopes: ['admin'] } } as never, false)
     const { runId } = await rpc.invoke('startLearningWorkerProbe', {})
-    const run = await services.workflowRunService.getRun(runId)
+    const run = (await services.workflowRunService.getRun(runId))!
     expect(run.wire.type).toBe('rpc')
     expect(getRunUserId(run)).toBeNull()
     expect(run.input).toEqual({ delay: '5s' })

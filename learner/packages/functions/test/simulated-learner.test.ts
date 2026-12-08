@@ -51,6 +51,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
   // coin flip (slow and fast tied at 10 in 1 run of 4). Each run has its own database, so a fixed id cannot collide.
   const runId = 'e2e00000-0000-4000-8000-0000000000b2'
   const fixtureRuns: string[] = []
+  let priorPolicy: Parameters<typeof saveLearningPolicy>[0] | null = null
   const booted = (async () => {
     await import('../.pikku/pikku-bootstrap.gen.js')
     const { createConfig } = await import('../src/config.js')
@@ -77,16 +78,15 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
     const { updatedAt: _, ...policy } = await loadLearningPolicy()
     priorPolicy = policy
     await saveLearningPolicy({ ...policy, gradingReplicates: 2 }, 'simulated-learner-test')
-    await services.backgroundJobs.start()
+    await services.backgroundJobs!.start()
     return services
   })()
-  let priorPolicy: Parameters<typeof saveLearningPolicy>[0] | null = null
   afterAll(async () => {
     const services = await booted
     if (priorPolicy) await saveLearningPolicy(priorPolicy, 'simulated-learner-test')
     // Only the grader's immutable assessment runs (and rows referencing them) may stay behind.
     for (const id of [runId, ...fixtureRuns]) expect((await deleteSimRun(id)).every((t) => t.startsWith('learning_concept_assessment') || t.startsWith('learning_vector_turn') || t.startsWith('learning_consolidator'))).toBe(true)
-    await services.backgroundJobs.stop()
+    await services.backgroundJobs!.stop()
   }, 60_000)
 
   const settle = async (id: string, ms: number) => {
@@ -153,7 +153,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
     const codex = fakeCli(scratch, 'learner', ANSWER, 3_000)
     const worker = (hang: string) => simWorker(scratch, { ...codex.env, SIM_START: JSON.stringify({ workflow: 'learningSimLearnerWorkflow', input: c }), SIM_CODEX_KEY: KEY, SIM_HANG: hang,
       LEARNER_LLM_ATTEMPT_DIR: join(scratch, 'attempts'), LEARNER_ATTEMPT_POLL_MS: '100' })
-    const call = async (key: string) => (await services.db.query('SELECT attempts, output FROM learning_sim_calls WHERE run_id=$1 AND call_key=$2', [c.runId, key])).rows[0] as { attempts: number; output: { text?: string } }
+    const call = async (key: string) => (await services.db.query('SELECT attempts, output FROM learning_sim_calls WHERE run_id=$1 AND call_key=$2', [c.runId, key])).rows[0] as { attempts: number; output: { text?: string; pending?: boolean; invocations?: number } }
     const graderRows = async () => (await services.db.query(`SELECT count(*) FILTER (WHERE output ? 'text')::int recorded, count(*) FILTER (WHERE output->>'pending' = 'true' AND (output->>'invocations')::int = 4)::int reserved
       FROM learning_sim_calls WHERE run_id=$1 AND role='grader'`, [c.runId])).rows[0] as { recorded: number; reserved: number }
     const sleeping = async () => ((await services.db.query(`SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND wait_event='PgSleep' AND query LIKE 'INSERT INTO learning_sim_messages%'`)).rows as Array<{ pid: number }>)

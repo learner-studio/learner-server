@@ -6,12 +6,14 @@ import { PgKyselyWorkflowService } from '@pikku/kysely-postgres'
 // framework's beginReplay resets the run's shared step ordinals before the run
 // lease is taken, so a second pass would renumber a looping first pass's steps.
 // Fix (a), patches/@pikku%2Fcore@0.12.166.patch, on the stock service.
+// @ts-expect-error runWorkflowJobInner is private in the type; the probe replaces it to watch two orchestrations interleave.
 class Probe extends PgKyselyWorkflowService {
   active = 0
   peak = 0
   order: string[] = []
   fail = new Set<string>()
-  override async listStepStates(): Promise<null> { return null }
+  // null: core's "no replay data" (PikkuWorkflowService's own default), which the kysely service's type does not admit.
+  override async listStepStates(): Promise<never[]> { return null as never }
   override async runWorkflowJobInner(runId: string, rpc: { tag: string }): Promise<void> {
     this.active++
     this.peak = Math.max(this.peak, this.active)

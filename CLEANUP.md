@@ -112,7 +112,9 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     they boot.
     · Hurt: tests drift from the types they exercise, and the drift shows only at run time.
     · Gate: repo rule / template default: the package tsconfig includes `test/`.
-    · Status: open (the starter layout keeps `test/` outside the tsconfig, as before).
+    · Status: fixed: `packages/functions/tsconfig.json` includes `test/`. Its 36 errors were type drift, but one hid a
+      real gap: child-claim's "killed between starting the child and recording it" passed `true` for the options, so the
+      child was never left unrecorded and the test repeated another case; it now passes `{ unrecorded: true }`.
 15. **Device users carry the scope `app`**, a name Pikku reserves for virtual users, with test devices confined by a
     second scope `test-device` instead of a hierarchical `device:test`.
     · Gate: the CLI errors on a function scoped to a reserved scope name.

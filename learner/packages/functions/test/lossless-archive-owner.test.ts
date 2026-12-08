@@ -22,7 +22,7 @@ describe.skipIf(!url)('a native start keeps the run wire (learner_lossless_test_
     const services = await runtime.booted
     await cancelWorkflowRuns(services.workflowService, await services.workflowRunService.listRuns({ workflowName: 'learningLosslessArchiveWorkflow', limit: 20 }))
     const userId = `lossless-owner-${crypto.randomUUID()}`
-    const rpc = rpcService.getContextRPCService(services, { session: { userId, email: 'owner@example.invalid', scopes: ['admin'] } }, false)
+    const rpc = rpcService.getContextRPCService(services, { session: { userId, email: 'owner@example.invalid', scopes: ['admin'] } } as never, false)
     const { runId } = await rpc.invoke('startLearningLosslessArchiveSweep', {})
     const run = await services.workflowRunService.getRun(runId)
     await cancelWorkflowRuns(services.workflowService, [run!])
