@@ -17,7 +17,7 @@ describe.skipIf(!url)('review history and stored reviews (learner_test, rolled b
   const turn = async (session: string, hoursAgo: number, feedback: unknown, review: string | null = null) => {
     const turnId = randomUUID()
     await client.query(`INSERT INTO learning_live_feedback_turns(user_id,session_id,turn_id,message,foundation_first,catalog_version,feedback,created_at,submitted_at,injected,review_concept_id)
-      VALUES($1,$2,$3,'m',true,'v',$4::jsonb,$5,$5,$6,$7)`, [userId, session, turnId, feedback === null ? null : JSON.stringify(feedback), at(hoursAgo), review !== null, review])
+      VALUES($1,$2,$3,'m',true,'v',$4::text::jsonb,$5,$5,$6,$7)`, [userId, session, turnId, feedback === null ? null : JSON.stringify(feedback), at(hoursAgo), review !== null, review])
     return turnId
   }
   const match = (conceptId: string, relationship: string) => ({ conceptId, relationship, quote: 'm', outcome: 'not_assessed', reason: 'r' })
@@ -36,10 +36,10 @@ describe.skipIf(!url)('review history and stored reviews (learner_test, rolled b
     await turn('s2', 10, { matches: [match('taught', 'learner_evidence'), match('misc', 'misconception'), match('named', 'mention')], taughtConceptIds: [] })
     await turn('s2', -5, { matches: [match('future', 'task_context')], taughtConceptIds: [] })
     await turn('s3', 1, null)
-    await client.query(`INSERT INTO learning_live_feedback_turns(user_id,session_id,turn_id,message,foundation_first,catalog_version,feedback,created_at) VALUES('someone-else','s',$1,'m',true,'v',$2::jsonb,$3)`,
+    await client.query(`INSERT INTO learning_live_feedback_turns(user_id,session_id,turn_id,message,foundation_first,catalog_version,feedback,created_at) VALUES('someone-else','s',$1,'m',true,'v',$2::text::jsonb,$3)`,
       [randomUUID(), JSON.stringify({ matches: [match('other', 'task_context')], taughtConceptIds: ['other'] }), at(1)])
     await client.query(`INSERT INTO learning_semantic_index_messages VALUES('msg-old',$1),('msg-new',$2)`, [at(500), at(50)])
-    await client.query(`INSERT INTO learning_concept_assessment_cache VALUES($1,'archived',$2::jsonb),($1,'taught-old',$3::jsonb),($1,'malformed','{"demonstrated":null}'::jsonb)`, [userId,
+    await client.query(`INSERT INTO learning_concept_assessment_cache VALUES($1,'archived',$2::text::jsonb),($1,'taught-old',$3::text::jsonb),($1,'malformed','{"demonstrated":null}'::jsonb)`, [userId,
       JSON.stringify({ demonstrated: [{ sourceId: 'msg-old' }], gaps: [{ sourceId: 'msg-new' }, { sourceId: null }] }),
       JSON.stringify({ demonstrated: [{ sourceId: 'msg-new' }], gaps: [] })])
     const history = await readReviewHistory(query, userId, now)
@@ -56,8 +56,8 @@ describe.skipIf(!url)('review history and stored reviews (learner_test, rolled b
     await turn('s1', 59, { matches: [match('probed', 'learner_evidence'), match('beside', 'learner_evidence')], taughtConceptIds: [] })
     await client.query(`INSERT INTO learning_semantic_index_messages VALUES('answer',$1),('before',$2),('same-day',$3),('later',$4)`, [at(59), at(61), at(50), at(5)])
     const cites = (id: string) => JSON.stringify({ demonstrated: [{ sourceId: id }], gaps: [] })
-    const cite = (id: string) => client.query(`UPDATE learning_concept_assessment_cache SET assessment=$2::jsonb WHERE user_id=$1 AND concept_id='probed'`, [userId, cites(id)])
-    await client.query(`INSERT INTO learning_concept_assessment_cache VALUES($1,'probed',$2::jsonb),($1,'beside',$2::jsonb)`, [userId, cites('answer')])
+    const cite = (id: string) => client.query(`UPDATE learning_concept_assessment_cache SET assessment=$2::text::jsonb WHERE user_id=$1 AND concept_id='probed'`, [userId, cites(id)])
+    await client.query(`INSERT INTO learning_concept_assessment_cache VALUES($1,'probed',$2::text::jsonb),($1,'beside',$2::text::jsonb)`, [userId, cites('answer')])
     const hours = async () => Object.fromEntries([...(await readReviewHistory(query, userId, now)).exposures].map(([id, d]) => [id, (now.getTime() - d.getTime()) / 3_600_000]))
     // The concept beside it, answered in the same turn and citing the same message, is exposed; the probed one is not.
     expect(await hours()).toEqual({ beside: 59 })
@@ -75,7 +75,7 @@ describe.skipIf(!url)('review history and stored reviews (learner_test, rolled b
     // A probe with no next turn has no answer: nothing is hidden by it.
     await probe('s3', 40, 'unanswered')
     await client.query(`INSERT INTO learning_semantic_index_messages VALUES('elsewhere',$1)`, [at(39)])
-    await client.query(`INSERT INTO learning_concept_assessment_cache VALUES($1,'unanswered',$2::jsonb)`, [userId, cites('elsewhere')])
+    await client.query(`INSERT INTO learning_concept_assessment_cache VALUES($1,'unanswered',$2::text::jsonb)`, [userId, cites('elsewhere')])
     expect((await hours()).unanswered).toBe(39)
   })
 
@@ -90,7 +90,7 @@ describe.skipIf(!url)('review history and stored reviews (learner_test, rolled b
     const holdoutStart = at(100)
     let clock = 90
     const row = async (session: string, feedback: unknown, probe: [string, 'held_out' | 'taught'] | null = null, hoursAgo = clock--, targets: string[] = []) => client.query(`INSERT INTO learning_live_feedback_turns(user_id,session_id,turn_id,message,foundation_first,catalog_version,feedback,created_at,submitted_at,injected,probe_concept_id,probe_outcome,probe_arm,guidance_concept_ids)
-      VALUES($1,$2,$3,'m',true,'v',$4::jsonb,$5,$5,true,$6,$7,$8,$9)`, [userId, session, randomUUID(), feedback === null ? null : JSON.stringify(feedback), at(hoursAgo), probe?.[0] ?? null, probe ? 'delivered' : null, probe?.[1] ?? null, targets])
+      VALUES($1,$2,$3,'m',true,'v',$4::text::jsonb,$5,$5,true,$6,$7,$8,$9)`, [userId, session, randomUUID(), feedback === null ? null : JSON.stringify(feedback), at(hoursAgo), probe?.[0] ?? null, probe ? 'delivered' : null, probe?.[1] ?? null, targets])
     const none = { matches: [], taughtConceptIds: [] }
     const evidence = (conceptId: string, outcome: string) => ({ matches: [{ ...match(conceptId, 'learner_evidence'), outcome }], taughtConceptIds: [] })
     // Before the holdout: `old` was taught, `seen` was matched, `wrong` was a misconception, `named` was only mentioned.
@@ -151,7 +151,7 @@ describe.skipIf(!url)('review history and stored reviews (learner_test, rolled b
 
   test('the rows behind the headline difference: one per delivered probe, with its status, index and the turn\'s candidate count', async () => {
     const turnRow = (session: string, hoursAgo: number, feedback: unknown, probe: [string | null, string] | null = null, turnId: string = randomUUID(), outcome = 'delivered') => client.query(`INSERT INTO learning_live_feedback_turns(user_id,session_id,turn_id,message,foundation_first,catalog_version,feedback,created_at,probe_concept_id,probe_outcome,probe_arm,probe_held_out_candidates,probe_taught_candidates)
-      VALUES($1,$2,$3,'m',true,'v',$4::jsonb,$5,$6,$7,$8,$9,$10)`, [userId, session, turnId, JSON.stringify(feedback), at(hoursAgo), probe?.[0] ?? null, probe ? outcome : null, probe?.[1] ?? null, probe ? 2 : null, probe ? 7 : null])
+      VALUES($1,$2,$3,'m',true,'v',$4::text::jsonb,$5,$6,$7,$8,$9,$10)`, [userId, session, turnId, JSON.stringify(feedback), at(hoursAgo), probe?.[0] ?? null, probe ? outcome : null, probe?.[1] ?? null, probe ? 2 : null, probe ? 7 : null])
     const shown = (id: string, outcome: string) => ({ matches: [{ ...match(id, 'learner_evidence'), outcome }], taughtConceptIds: [] })
     await turnRow('a', 50, {}, ['t', 'taught']); await turnRow('a', 49, shown('t', 'demonstrated'))
     await turnRow('b', 40, {}, ['t', 'taught']); await turnRow('b', 39, shown('t', 'partial'))
@@ -181,7 +181,7 @@ describe.skipIf(!url)('review history and stored reviews (learner_test, rolled b
 
   test('a mastery reading answers a probe only when its evidence is the answer: after the probe, by the answer turn, and the probe is scored', async () => {
     const turnRow = (user: string, session: string, hoursAgo: number, feedback: unknown, probed: string | null = null) => client.query(`INSERT INTO learning_live_feedback_turns(user_id,session_id,turn_id,message,foundation_first,catalog_version,feedback,created_at,probe_concept_id,probe_outcome)
-      VALUES($1,$2,$3,'m',true,'v',$4::jsonb,$5,$6,$7)`, [user, session, randomUUID(), feedback === null ? null : JSON.stringify(feedback), at(hoursAgo), probed, probed ? 'delivered' : null])
+      VALUES($1,$2,$3,'m',true,'v',$4::text::jsonb,$5,$6,$7)`, [user, session, randomUUID(), feedback === null ? null : JSON.stringify(feedback), at(hoursAgo), probed, probed ? 'delivered' : null])
     const hit = async (concept: string, hoursAgo: number, user = userId) => (await client.query(`SELECT ${probeAnswerEvidenceSql('$2::text', '$3::timestamptz')} AS hit`, [user, concept, at(hoursAgo)])).rows[0].hit
     await turnRow(userId, 's1', 60, {}, 'asked'); await turnRow(userId, 's1', 59, { matches: [], taughtConceptIds: [] }); await turnRow(userId, 's1', 58, { matches: [], taughtConceptIds: ['asked'] })
     // The answer is the message that begins the next turn. A minute's slack; nothing after that.
@@ -195,7 +195,7 @@ describe.skipIf(!url)('review history and stored reviews (learner_test, rolled b
     expect([await hit('no-next', 39.5), await hit('unsubmitted', 39.5), await hit('explained', 39.5)]).toEqual([false, false, false])
     // Same order as the analysis: of two turns begun at the same instant the later turn id is the answer turn.
     const insert = (turnId: string, feedback: unknown, probed: string | null) => client.query(`INSERT INTO learning_live_feedback_turns(user_id,session_id,turn_id,message,foundation_first,catalog_version,feedback,created_at,probe_concept_id,probe_outcome)
-      VALUES($1,'s5',$2,'m',true,'v',$3::jsonb,$4,$5,$6)`, [userId, turnId, JSON.stringify(feedback), at(30), probed, probed ? 'delivered' : null])
+      VALUES($1,'s5',$2,'m',true,'v',$3::text::jsonb,$4,$5,$6)`, [userId, turnId, JSON.stringify(feedback), at(30), probed, probed ? 'delivered' : null])
     await insert('ffffffff-ffff-4fff-8fff-fffffffffff2', { matches: [], taughtConceptIds: [] }, null); await insert('00000000-0000-4000-8000-000000000002', {}, 'tied')
     await turnRow(userId, 's5', 20, { matches: [], taughtConceptIds: ['tied'] })
     expect([await hit('tied', 30 - 1 / 60), await hit('tied', 29)]).toEqual([true, false])
@@ -225,7 +225,7 @@ describe.skipIf(!url)('review history and stored reviews (learner_test, rolled b
     let clock = 90
     type Row = { eligible?: boolean; injected?: boolean; mode?: string; probe?: string; probed?: string; evidence?: string[]; unassessed?: string[] }
     const row = (session: string, r: Row = {}) => client.query(`INSERT INTO learning_live_feedback_turns(user_id,session_id,turn_id,message,foundation_first,catalog_version,feedback,created_at,submitted_at,injected,injection_eligible,injection_mode,injection_rate,probe_outcome,probe_concept_id)
-      VALUES($1,$2,$3,'m',true,'v',$4::jsonb,$5,$5,$6,$7,$8,40,$9,$10)`, [userId, session, randomUUID(),
+      VALUES($1,$2,$3,'m',true,'v',$4::text::jsonb,$5,$5,$6,$7,$8,40,$9,$10)`, [userId, session, randomUUID(),
       JSON.stringify({ matches: [...(r.evidence ?? []).map((id) => ({ ...match(id, 'learner_evidence'), outcome: 'demonstrated' })), ...(r.unassessed ?? []).map((id) => ({ ...match(id, 'learner_evidence'), outcome: 'not_assessed' }))], taughtConceptIds: [] }),
       at(clock--), r.injected ?? false, r.eligible ?? false, r.mode ?? 'randomized', r.probe ?? null, r.probed ?? null])
     const e = (r: Row): Row => ({ eligible: true, ...r })

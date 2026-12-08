@@ -35,7 +35,7 @@ describe.skipIf(!url)('blind probe delivery across a restart, real API process (
   let userId: string
   let apiKey: string
   const rows = async <T>(sql: string, params: unknown[] = []) => (await db.query(sql, params)).rows as T[]
-  const savePolicy = (patch: Partial<LearningPolicySettings>) => db.query(`INSERT INTO learning_policy_settings(config_key,settings,updated_by,updated_at) VALUES('default',$1::jsonb,'probe-restart-test',now())
+  const savePolicy = (patch: Partial<LearningPolicySettings>) => db.query(`INSERT INTO learning_policy_settings(config_key,settings,updated_by,updated_at) VALUES('default',$1::text::jsonb,'probe-restart-test',now())
     ON CONFLICT(config_key) DO UPDATE SET settings=EXCLUDED.settings`, [JSON.stringify({ ...DEFAULT_LEARNING_POLICY, ...patch })])
 
   /** A new API process on a free port, and a client for it. */

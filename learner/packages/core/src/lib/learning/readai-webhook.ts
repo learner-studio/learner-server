@@ -64,6 +64,6 @@ export async function receiveReadAiDelivery(deps: CallPipelineDeps, token: strin
     const outcome = result.duplicates ? 'duplicate' : result.accepted ? 'stored' : result.updated ? 'updated' : result.unchanged ? 'unchanged' : 'not-stored'
     delivery = { ...base, outcome, graded: outcome !== 'duplicate' && outcome !== 'not-stored' && !result.notGraded }
   }
-  await query(`UPDATE learning_readai_webhook SET last_delivery_at = now(), last_delivery = $1::jsonb WHERE config_key = 'default'`, [JSON.stringify(delivery)])
+  await query(`UPDATE learning_readai_webhook SET last_delivery_at = now(), last_delivery = $1::text::jsonb WHERE config_key = 'default'`, [JSON.stringify(delivery)])
   return delivery
 }

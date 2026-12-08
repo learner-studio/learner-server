@@ -125,7 +125,7 @@ export function pgLeaseStore(q: MetaPgQueryFn = metaDbQuery): LeaseStore {
     },
     async audit(key, action, detail) {
       const { runId, stepName } = caller()
-      await q('INSERT INTO learning_llm_attempt_reclaims(attempt_key,action,detail,workflow_run_id,step_name) VALUES($1,$2,$3::jsonb,$4,$5)', [key, action, JSON.stringify(detail), runId, stepName])
+      await q('INSERT INTO learning_llm_attempt_reclaims(attempt_key,action,detail,workflow_run_id,step_name) VALUES($1,$2,$3::text::jsonb,$4,$5)', [key, action, JSON.stringify(detail), runId, stepName])
     },
   }
 }
@@ -258,7 +258,7 @@ export async function driveAssessmentRun<R extends { status: string }>(q: MetaPg
     key: assessmentAttemptKey(input.runId), backend: input.backend, fresh: input.fresh, reservedAt: input.reservedAt,
     settled: async () => !!(await input.storedStatus()), work: input.work,
     // If this write fails the lease lapses and the attempt is finished again (free) or stays unknown (metered).
-    record: async (receipt) => { await q('INSERT INTO learning_concept_assessment_receipts(run_id,receipt) VALUES($1,$2::jsonb) ON CONFLICT DO NOTHING', [input.runId, JSON.stringify(receipt)]) },
+    record: async (receipt) => { await q('INSERT INTO learning_concept_assessment_receipts(run_id,receipt) VALUES($1,$2::text::jsonb) ON CONFLICT DO NOTHING', [input.runId, JSON.stringify(receipt)]) },
   })
   if (outcome.kind === 'refused') return { runId: input.runId, status: 'uncertain' }
   return { runId: input.runId, status: (await input.storedStatus()) ?? (outcome.kind === 'recorded' ? outcome.value.status : 'uncertain') }

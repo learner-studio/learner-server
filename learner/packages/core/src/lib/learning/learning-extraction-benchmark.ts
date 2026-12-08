@@ -803,7 +803,7 @@ export async function createBenchmarkRun(
     judge: null,
   }
   await metaDbQuery(
-    'INSERT INTO learning_extraction_benchmark_runs (run_id, status, sample_size, source_counts, config) VALUES ($1, \'queued\', $2, $3::jsonb, $4::jsonb)',
+    'INSERT INTO learning_extraction_benchmark_runs (run_id, status, sample_size, source_counts, config) VALUES ($1, \'queued\', $2, $3::text::jsonb, $4::text::jsonb)',
     [runId, sampleSize, JSON.stringify(replaySource?.source_counts ?? {}), JSON.stringify(config)],
   )
   return runId
@@ -811,7 +811,7 @@ export async function createBenchmarkRun(
 
 export async function completePrototypeExtractionCase(runId: string, caseId: string): Promise<void> {
   await metaDbQuery(
-    'UPDATE learning_extraction_benchmark_cases SET status=\'completed\', judge_output=$3::jsonb, judge_duration_ms=NULL, error=NULL WHERE run_id=$1 AND case_id=$2',
+    'UPDATE learning_extraction_benchmark_cases SET status=\'completed\', judge_output=$3::text::jsonb, judge_duration_ms=NULL, error=NULL WHERE run_id=$1 AND case_id=$2',
     [runId, caseId, JSON.stringify({ mode: 'prototype-extraction', judged: false })],
   )
 }
@@ -826,7 +826,7 @@ export async function finalizePreparedBenchmarkManifest(runId: string): Promise<
     semanticReview: 'pending',
   }
   await metaDbQuery(
-    `UPDATE learning_extraction_benchmark_runs SET status='completed',summary=$2::jsonb,completed_at=now() WHERE run_id=$1 AND status <> 'cancelled'`,
+    `UPDATE learning_extraction_benchmark_runs SET status='completed',summary=$2::text::jsonb,completed_at=now() WHERE run_id=$1 AND status <> 'cancelled'`,
     [runId, JSON.stringify(summary)],
   )
   return summary
@@ -942,12 +942,12 @@ export async function prepareBenchmarkRun(runId: string, sampleSize: number, man
     counts[snapshot.current.provider] = (counts[snapshot.current.provider] ?? 0) + 1
     const caseId = replayCaseIds.get(snapshot as BenchmarkCaseSnapshot) ?? sha([snapshot.current.provider, snapshot.current.threadId, snapshot.current.id]).slice(0, 24)
     await client.query(
-      'INSERT INTO learning_extraction_benchmark_cases (run_id, case_id, ordinal, provider, agent, thread_id, turn_id, occurred_at, input_hash, input_snapshot) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb) ON CONFLICT (run_id, case_id) DO NOTHING',
+      'INSERT INTO learning_extraction_benchmark_cases (run_id, case_id, ordinal, provider, agent, thread_id, turn_id, occurred_at, input_hash, input_snapshot) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::text::jsonb) ON CONFLICT (run_id, case_id) DO NOTHING',
       [runId, caseId, ordinal, snapshot.current.provider, snapshot.current.agent, snapshot.current.threadId, snapshot.current.id, snapshot.current.timestamp, replayHashes.get(caseId) ?? sha(snapshot), JSON.stringify(snapshot)],
     )
   }
   await client.query(
-    'UPDATE learning_extraction_benchmark_runs SET status = \'running\', source_counts = $2::jsonb WHERE run_id = $1',
+    'UPDATE learning_extraction_benchmark_runs SET status = \'running\', source_counts = $2::text::jsonb WHERE run_id = $1',
     [runId, JSON.stringify(counts)],
   )
   await client.query('COMMIT')
@@ -976,7 +976,7 @@ export async function saveModelResult(input: {
   error?: string
 }): Promise<void> {
   await metaDbQuery(
-    'INSERT INTO learning_extraction_benchmark_results (run_id, case_id, model, effort, status, extraction, duration_ms, input_tokens, output_tokens, error) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10) ON CONFLICT (run_id, case_id, model, effort) DO UPDATE SET status=EXCLUDED.status, extraction=EXCLUDED.extraction, duration_ms=EXCLUDED.duration_ms, input_tokens=EXCLUDED.input_tokens, output_tokens=EXCLUDED.output_tokens, error=EXCLUDED.error',
+    'INSERT INTO learning_extraction_benchmark_results (run_id, case_id, model, effort, status, extraction, duration_ms, input_tokens, output_tokens, error) VALUES ($1,$2,$3,$4,$5,$6::text::jsonb,$7,$8,$9,$10) ON CONFLICT (run_id, case_id, model, effort) DO UPDATE SET status=EXCLUDED.status, extraction=EXCLUDED.extraction, duration_ms=EXCLUDED.duration_ms, input_tokens=EXCLUDED.input_tokens, output_tokens=EXCLUDED.output_tokens, error=EXCLUDED.error',
     [input.runId, input.caseId, input.model, input.effort, input.status, input.extraction ? JSON.stringify(input.extraction) : null, input.durationMs, input.usage?.inputTokens ?? null, input.usage?.outputTokens ?? null, input.error ?? null],
   )
 }
@@ -1004,7 +1004,7 @@ export async function saveJudgeResult(input: {
   error?: string
 }): Promise<void> {
   await metaDbQuery(
-    'UPDATE learning_extraction_benchmark_cases SET status=$3, judge_output=$4::jsonb, judge_duration_ms=$5, error=$6 WHERE run_id=$1 AND case_id=$2',
+    'UPDATE learning_extraction_benchmark_cases SET status=$3, judge_output=$4::text::jsonb, judge_duration_ms=$5, error=$6 WHERE run_id=$1 AND case_id=$2',
     [input.runId, input.caseId, input.verdict ? 'completed' : 'failed', input.verdict ? JSON.stringify({ labels: input.labels, verdict: input.verdict }) : null, input.durationMs, input.error ?? null],
   )
 }
@@ -1114,7 +1114,7 @@ export async function finalizeBenchmarkRun(runId: string): Promise<Record<string
   }
   const finalStatus = summary.failedCases === 0 && summary.completedCases === summary.totalCases ? 'completed' : 'partial'
   await metaDbQuery(
-    'UPDATE learning_extraction_benchmark_runs SET status=$2, summary=$3::jsonb, completed_at=NOW() WHERE run_id=$1',
+    'UPDATE learning_extraction_benchmark_runs SET status=$2, summary=$3::text::jsonb, completed_at=NOW() WHERE run_id=$1',
     [runId, finalStatus, JSON.stringify(summary)],
   )
   return summary
@@ -1428,7 +1428,7 @@ export async function saveBenchmarkHumanReview(input: {
   const result = await metaDbQuery<{ updated_at: string }>(
     `INSERT INTO learning_extraction_human_reviews
        (run_id, case_id, reviewer_id, status, preferred_winner, component_reviews, notes)
-     VALUES ($1, $2, $3, 'completed', $4, $5::jsonb, $6)
+     VALUES ($1, $2, $3, 'completed', $4, $5::text::jsonb, $6)
      ON CONFLICT (run_id, case_id) DO UPDATE SET
        reviewer_id = EXCLUDED.reviewer_id,
        status = 'completed',

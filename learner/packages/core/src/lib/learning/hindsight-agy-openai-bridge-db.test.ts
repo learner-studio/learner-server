@@ -60,7 +60,7 @@ test('Postgres operation lock admits at most one novel request at a one-call bud
     const response = { id: 'cached', object: 'chat.completion' }
     await query(
       `UPDATE learning_hindsight_agy_bridge_requests
-          SET status='completed',response_body=$2::jsonb,completed_at=NOW()
+          SET status='completed',response_body=$2::text::jsonb,completed_at=NOW()
         WHERE request_id=$1 AND status='running'`,
       [winner.requestId, JSON.stringify(response)],
     )

@@ -47,7 +47,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('replicate grading (learner_test
   })
   afterEach(async () => { await client.query('ROLLBACK'); await client.end() })
 
-  const setReplicates = (k: number) => query(`INSERT INTO learning_policy_settings(config_key,settings,updated_by,updated_at) VALUES('default',$1::jsonb,'test',now())
+  const setReplicates = (k: number) => query(`INSERT INTO learning_policy_settings(config_key,settings,updated_by,updated_at) VALUES('default',$1::text::jsonb,'test',now())
     ON CONFLICT(config_key) DO UPDATE SET settings=EXCLUDED.settings`, [JSON.stringify({ ...DEFAULT_LEARNING_POLICY, gradingReplicates: k })])
 
   /**
@@ -62,7 +62,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('replicate grading (learner_test
     const priorAssessment = prior === undefined ? null : { conceptId, understandingPercent: prior, confidence: 'medium', demonstrated: [], gaps: [], nextCheck: 'n', needsReview: true }
     if (priorAssessment) built.prompt = `${built.prompt}\n\n${PRIOR_SECTION_HEADING} (already reflects every earlier turn)\n${JSON.stringify(priorAssessment)}\n\n### AFTER`
     const snapshot = { ...built, evidence, prior: priorAssessment, model: ASSESSMENT_MODEL, promptRevision: 'test', indexStartedAt: new Date().toISOString(), ...(experimentId ? { experimentId } : {}) }
-    await query(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,$2,$1,$3,$4,$5,$6::jsonb)`,
+    await query(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,$2,$1,$3,$4,$5,$6::text::jsonb)`,
       [runId, userId, conceptId, built.nodeVersion, `${built.inputHash}-${runId}`, JSON.stringify(snapshot)])
     return { runId, concept, nodeVersion: built.nodeVersion }
   }
@@ -86,7 +86,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('replicate grading (learner_test
     const assessment = (await receipt(runId)).assessment
     await persistAssessmentCache(query, { userId, concept, nodeVersion, inputHash: 'h', runId, assessment: assessment as never, completedAt: new Date().toISOString() })
     // Byte-identical: the cache holds exactly the receipt's assessment.
-    expect(JSON.stringify(await cached())).toBe(JSON.stringify((await query<{ a: unknown }>('SELECT $1::jsonb AS a', [JSON.stringify(assessment)])).rows[0]!.a))
+    expect(JSON.stringify(await cached())).toBe(JSON.stringify((await query<{ a: unknown }>('SELECT $1::text::jsonb AS a', [JSON.stringify(assessment)])).rows[0]!.a))
   })
 
   test('k = 3: the reading stays unpublished until combined; then it is the live grading, and its blind measurement the raw mean, spread and median confidence', async () => {

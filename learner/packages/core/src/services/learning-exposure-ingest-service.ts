@@ -443,7 +443,7 @@ export class LearningExposureIngestService {
         || (windowStart + bytes.length === Number(version.byteLength) && bytes.indexOf(10, offset - windowStart) < 0)
       await work.fenced(claim, async (trx) => {
       await sql`INSERT INTO learning_exposure_projection_cursors(source_id,generation,cursor_offset,source_order,parser_state)
-        VALUES(${version.sourceId}::uuid,${version.generation},${offset},${order},${JSON.stringify(state)}::jsonb)
+        VALUES(${version.sourceId}::uuid,${version.generation},${offset},${order},${JSON.stringify(state)}::text::jsonb)
         ON CONFLICT(source_id,generation) DO UPDATE SET cursor_offset=EXCLUDED.cursor_offset,source_order=EXCLUDED.source_order,
           parser_state=EXCLUDED.parser_state,updated_at=NOW()
         WHERE learning_exposure_projection_cursors.cursor_offset<=EXCLUDED.cursor_offset
@@ -455,10 +455,10 @@ export class LearningExposureIngestService {
         oversizedRecord ? 'jsonl-record-over-16MiB-window' : version.fileKind === 'jsonl' && offset < Number(version.byteLength) ? 'partial-jsonl-tail' : null)
       const sameVersion = claim.cursor.versionId === version.versionId
       const prior = (key: string) => sameVersion && typeof claim.counters[key] === 'number' ? Number(claim.counters[key]) : 0
-      await sql`UPDATE learning_exposure_work SET cursor=${JSON.stringify({ versionId: version.versionId, offset, completed })}::jsonb,
+      await sql`UPDATE learning_exposure_work SET cursor=${JSON.stringify({ versionId: version.versionId, offset, completed })}::text::jsonb,
         counters=${JSON.stringify({ projected: prior('projected') + projected, excluded: prior('excluded') + excluded,
           invalid: prior('invalid') + invalid, scanned: prior('scanned') + projected + excluded + invalid,
-          partialTailBytes: version.fileKind === 'jsonl' && completed ? Number(version.byteLength) - offset : 0 })}::jsonb,
+          partialTailBytes: version.fileKind === 'jsonl' && completed ? Number(version.byteLength) - offset : 0 })}::text::jsonb,
         last_error=NULL,updated_at=NOW() WHERE work_key=${claim.key} AND token=${claim.token}::uuid`.execute(trx)
       })
       processed += 1

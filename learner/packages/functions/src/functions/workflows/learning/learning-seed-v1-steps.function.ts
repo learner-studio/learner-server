@@ -107,7 +107,7 @@ export const runLearningSeedV1HindsightArmStep = pikkuSessionlessFunc({
     }
     if (!result) {
       await metaDbQuery(
-        `UPDATE learning_extraction_benchmark_runs SET config=jsonb_set(config,'{hindsightAudit}',COALESCE(config->'hindsightAudit','[]'::jsonb) || $2::jsonb) WHERE run_id=$1`,
+        `UPDATE learning_extraction_benchmark_runs SET config=jsonb_set(config,'{hindsightAudit}',COALESCE(config->'hindsightAudit','[]'::jsonb) || $2::text::jsonb) WHERE run_id=$1`,
         [input.runId, JSON.stringify([{ state: 'started', attempt: 1, outputPath }])],
       )
       try {
@@ -142,7 +142,7 @@ export const runLearningSeedV1HindsightArmStep = pikkuSessionlessFunc({
       try {
         for (const row of rows) await client.query(
           `INSERT INTO learning_extraction_benchmark_results (run_id,case_id,model,effort,status,extraction,duration_ms,input_tokens,output_tokens,error)
-           VALUES ($1,$2,$3,'high',$4,$5::jsonb,$6,$7,$8,$9)
+           VALUES ($1,$2,$3,'high',$4,$5::text::jsonb,$6,$7,$8,$9)
            ON CONFLICT (run_id,case_id,model,effort) DO NOTHING`,
           [input.runId, row.case_id, HINDSIGHT_MODEL, success ? 'completed' : 'failed', success ? JSON.stringify(adapted.get(row.case_id)) : null, durationMs, inputTokens, outputTokens, error],
         )
@@ -152,7 +152,7 @@ export const runLearningSeedV1HindsightArmStep = pikkuSessionlessFunc({
           error, inputTokens, outputTokens, durationMs, nativeModelCallsObserved: nativeModelCallsObserved ?? null,
           chunking: result.chunking ?? null, effective: result.effective ?? null, preflight: result.preflight ?? null,
           unmappableFacts: result.adapted?.unmappableFacts?.length ?? null }
-        await client.query(`UPDATE learning_extraction_benchmark_runs SET config=jsonb_set(config,'{hindsightAudit}',COALESCE(config->'hindsightAudit','[]'::jsonb) || $2::jsonb) WHERE run_id=$1`, [input.runId, JSON.stringify([audit])])
+        await client.query(`UPDATE learning_extraction_benchmark_runs SET config=jsonb_set(config,'{hindsightAudit}',COALESCE(config->'hindsightAudit','[]'::jsonb) || $2::text::jsonb) WHERE run_id=$1`, [input.runId, JSON.stringify([audit])])
         await client.query('COMMIT')
       } catch (failure) { await client.query('ROLLBACK'); throw failure }
     })
@@ -179,7 +179,7 @@ export const finalizeLearningSeedV1Step = pikkuSessionlessFunc({
       arms: { biztools: aggregate('gpt-5.6-luna'), hindsight: aggregate('hindsight:gpt-5.6-luna') }, masteryPromotions: 0,
       semanticReview: 'pending', rawTranscriptPublication: 'private-only' }
     const terminal = summary.arms.biztools.completed === 100 && summary.arms.hindsight.completed === 100 ? 'completed' : 'partial'
-    await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status=$2,summary=$3::jsonb,completed_at=now() WHERE run_id=$1`, [input.runId, terminal, JSON.stringify(summary)])
+    await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status=$2,summary=$3::text::jsonb,completed_at=now() WHERE run_id=$1`, [input.runId, terminal, JSON.stringify(summary)])
     return summary
   },
 })
@@ -199,7 +199,7 @@ export const finalizeLearningSeedV1HindsightRerunStep = pikkuSessionlessFunc({
     const summary = { reportDate: new Date().toISOString().slice(0, 10), dataset: 'seed V1', pairCount: 100, messageCount: 200,
       rerun: 'hindsight-only-420s', arms: { hindsight }, masteryPromotions: 0, semanticReview: 'single-arm-structural-only', rawTranscriptPublication: 'private-only' }
     const terminal = hindsight.completed === 100 ? 'completed' : 'partial'
-    await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status=$2,summary=$3::jsonb,completed_at=now() WHERE run_id=$1`, [input.runId, terminal, JSON.stringify(summary)])
+    await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status=$2,summary=$3::text::jsonb,completed_at=now() WHERE run_id=$1`, [input.runId, terminal, JSON.stringify(summary)])
     return summary
   },
 })

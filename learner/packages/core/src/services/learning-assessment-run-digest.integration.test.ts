@@ -54,7 +54,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('assessment run digest (learner_
     const nodeVersion = conceptVersion(concept)
     const snapshot = { promptRevision: GRADUAL_ASSESSMENT_REVISION, context: { nodeStates: [{ ...concept, nodeVersion }] },
       evidence: [{ id: 'msg-1', text: 'x'.repeat(1000) }, { id: 'msg-2', text: 'y' }] }
-    await metaDbQuery(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,$2,$1,$3,$4,$4,$5)`,
+    await metaDbQuery(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,$2,$1,$3,$4,$4,$5::text::jsonb)`,
       [runId, userId, concept.conceptId, nodeVersion, JSON.stringify(snapshot)])
     const digest = (await metaDbQuery<Record<string, unknown>>(`SELECT * FROM learning_concept_assessment_run_digests WHERE run_id=$1`, [runId])).rows[0]
     // toMatchObject: a later migration may add digested columns (learner_test is shared between lanes).
@@ -62,7 +62,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('assessment run digest (learner_
       node_description: concept.description, node_objectives: concept.objectives, evidence_ids: ['msg-1', 'msg-2'], experiment_id: null })
 
     const assessment = { conceptId: concept.conceptId, nodeVersion, understandingPercent: 40, confidence: 'medium', demonstrated: [], gaps: [], nextCheck: 'Explain it.', needsReview: false }
-    await metaDbQuery(`INSERT INTO learning_concept_assessment_receipts(run_id,receipt) VALUES($1,$2)`, [runId, JSON.stringify({ assessment })])
+    await metaDbQuery(`INSERT INTO learning_concept_assessment_receipts(run_id,receipt) VALUES($1,$2::text::jsonb)`, [runId, JSON.stringify({ assessment })])
     await metaDbQuery(`INSERT INTO learning_vector_turn_experiments(run_id,user_id,status,config,snapshot) VALUES($1,$2,'completed','{}','{}')`, [experimentId, userId])
     await metaDbQuery(`INSERT INTO learning_vector_turn_assessments(experiment_id,concept_id,part,run_id) VALUES($1,$2,0,$3)`, [experimentId, concept.conceptId, runId])
 
@@ -71,7 +71,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('assessment run digest (learner_
     expect(projection.experimentId).toBe(experimentId)
     expect(projection.assessments).toMatchObject([{ conceptId: concept.conceptId, runId, status: 'ready', sourceIds: ['msg-1', 'msg-2'] }])
 
-    await metaDbQuery(`INSERT INTO learning_concept_assessment_cache(user_id,concept_id,node_version,input_hash,assessment,run_id) VALUES($1,$2,$3,$3,$4,$5)`,
+    await metaDbQuery(`INSERT INTO learning_concept_assessment_cache(user_id,concept_id,node_version,input_hash,assessment,run_id) VALUES($1,$2,$3,$3,$4::text::jsonb,$5)`,
       [userId, concept.conceptId, nodeVersion, JSON.stringify(assessment), runId])
     expect(await assessments.list(userId)).toMatchObject([{ conceptId: concept.conceptId, runId, sourceIds: ['msg-1', 'msg-2'] }])
   })

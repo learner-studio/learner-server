@@ -240,3 +240,17 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Hurt: Pikku's schema is Pikku's; a later Pikku migration that rewrites `wire` or the table must keep it.
     · Gate: in Pikku: the parent step id in its own indexed column.
     · Status: open, with the patch (review 2, L4 of review 1); the upstream draft names the fix.
+34. **Pikku runs the app on two Postgres drivers**: `pikku dev` / `pikku serve` inject node-postgres (`@pikku/cli`
+    `local-db.js` `createKysely`, url mode), the standalone release injects postgres.js (`@pikku/deploy-standalone`:
+    `PikkuKysely`). A JavaScript string bound to a json/jsonb parameter is stored as the JSON it holds by the first
+    and as a JSON string by the second, so every learner write of `JSON.stringify(x)` into jsonb landed
+    double-encoded in the release only (curricula's `mastery_goals`, hook `payload`, ...): the graph route answered
+    500 and nothing in dev or the suite showed it, because tests ran on node-postgres too.
+    · Hurt: found only by running the release stack (docker/compose.yml); 91 tests went red once they ran on the
+      release driver.
+    · Gate: in Pikku: one driver for dev, serve and the release; until then, `jsonbValue`'s warning in the docs of
+      every `pikku db` template.
+    · Status: fixed in learner: `createDatabase` (tests, scripts) opens the release's connection (`PikkuKysely`,
+      postgres.js) and refuses a string bound as json/jsonb; raw SQL binds JSON as `$n::text::jsonb`, the query
+      builder through `jsonbValue` (`@pikku/kysely-postgres`); both hold on either driver. Upstream draft
+      `learner/docs/upstream/pikku-two-postgres-drivers.md`.

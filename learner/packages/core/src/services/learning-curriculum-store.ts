@@ -1,4 +1,5 @@
 import type { Kysely } from 'kysely'
+import { jsonbValue } from '@pikku/kysely-postgres'
 import { z } from 'zod'
 
 import type { DB } from '../types/db.types.js'
@@ -114,9 +115,9 @@ export class LearningCurriculumStore {
         title: item.title,
         summary: item.summary,
         parentId: item.parentId,
-        // The generated type is `unknown` without a DB annotation, so node-pg
-        // would otherwise serialize a JS array as a Postgres array literal.
-        masteryGoals: JSON.stringify(item.masteryGoals),
+        // node-postgres sends a bare array as a Postgres array literal, postgres.js double-encodes a JSON string:
+        // jsonbValue binds it right on both (CLEANUP #34).
+        masteryGoals: jsonbValue(item.masteryGoals),
         provenance: item.provenance,
       }))).execute()
 

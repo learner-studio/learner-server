@@ -413,7 +413,7 @@ describe.skipIf(!url)('drift panel workflow, framework runtime (learner_drift_te
 
   test('jsonbRoundTrip orders keys exactly as Postgres jsonb does', async () => {
     const value = { b: 1, aa: 2, a: 3, B: 4, ab: { zz: 1, y: 2, Z: 3, é: 4, e: 5 }, é: 5, Z: [{ kk: 1, k: 2 }] }
-    const db = (await q<{ v: string }>('SELECT $1::jsonb::text v', [JSON.stringify(value)])).rows[0]!.v
+    const db = (await q<{ v: string }>('SELECT $1::text::jsonb::text v', [JSON.stringify(value)])).rows[0]!.v
     expect(JSON.stringify(JSON.parse(db))).toBe(JSON.stringify(jsonbRoundTrip(value)))
   })
 

@@ -132,7 +132,7 @@ export const respondLearningPlaygroundStep = pikkuSessionlessFunc({
     // are repeat-free), refuse a metered one. The receipt is insert-once.
     const outcome = await driveAttempt(pgLeaseStore(), { key: `playground:${input.requestId}`, backend: provider, fresh, reservedAt: prior?.reserved_at ?? (fresh ? null : new Date()),
       settled: async () => !!(await attempt())?.receipt, work: () => callCli(),
-      record: async (receipt) => { await metaDbQuery('INSERT INTO learning_playground_response_receipts(request_id,receipt) VALUES($1,$2::jsonb) ON CONFLICT DO NOTHING', [input.requestId,JSON.stringify(receipt)]) } })
+      record: async (receipt) => { await metaDbQuery('INSERT INTO learning_playground_response_receipts(request_id,receipt) VALUES($1,$2::text::jsonb) ON CONFLICT DO NOTHING', [input.requestId,JSON.stringify(receipt)]) } })
     if (outcome.kind === 'refused') return { mode, provider, response: null, outcome: 'provider_error' as const, error: 'Response attempt is reserved without a terminal receipt; automatic duplicate call refused.', invocationCount: 1, durationMs: 0 }
     return LearningPlaygroundResponseOutput.parse((await attempt())?.receipt ?? (outcome.kind === 'recorded' ? outcome.value : null))
   },

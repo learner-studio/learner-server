@@ -47,7 +47,7 @@ export class LearnerDesktopHabitsStore {
       const r = await this.query<{ inserted: boolean }>(
         `insert into call_transcripts (call_id, session_id, filename, meeting_title, platform, event_time, participants, ben_present, ben_spoke,
            is_demo, call_category, total_turns, ben_turns, ben_total_speech_sec, clean_transcript, metadata)
-         values ($1, $2, $3, $4, $5, $6::timestamptz, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb)
+         values ($1, $2, $3, $4, $5, $6::timestamptz, $7::text::jsonb, $8, $9, $10, $11, $12, $13, $14, $15, $16::text::jsonb)
          on conflict (session_id) do update set call_id = excluded.call_id, filename = excluded.filename, meeting_title = excluded.meeting_title,
            platform = excluded.platform, event_time = excluded.event_time, participants = excluded.participants, ben_present = excluded.ben_present,
            ben_spoke = excluded.ben_spoke, is_demo = excluded.is_demo, call_category = excluded.call_category, total_turns = excluded.total_turns,

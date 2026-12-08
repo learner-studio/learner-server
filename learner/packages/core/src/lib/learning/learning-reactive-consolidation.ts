@@ -35,7 +35,7 @@ export async function reactiveSettings(userId:string) {
  * arrivals from while it was off are not read as unserved the moment it is back (round-5 S1). activated_at stays the
  * first insert: it bounds routing's pending arrivals. Params: user, enabled, config JSON, revision.
  */
-export const UPSERT_REACTIVE_SETTINGS=`INSERT INTO learning_reactive_settings(user_id,enabled,config,revision) VALUES($1,$2,$3::jsonb||jsonb_build_object('switchedOnAt',now()),$4)
+export const UPSERT_REACTIVE_SETTINGS=`INSERT INTO learning_reactive_settings(user_id,enabled,config,revision) VALUES($1,$2,$3::text::jsonb||jsonb_build_object('switchedOnAt',now()),$4)
   ON CONFLICT(user_id) DO UPDATE SET enabled=EXCLUDED.enabled,revision=EXCLUDED.revision,updated_at=now(),
     config=EXCLUDED.config||jsonb_build_object('switchedOnAt',CASE
       WHEN (EXCLUDED.enabled AND NOT learning_reactive_settings.enabled)
@@ -110,7 +110,7 @@ function hindsightReactiveView():ReactiveVectorView {
   }
   return {
     present:ids=>ids.length?withPool(async pool=>new Set((await pool.query<{document_id:string}>('SELECT DISTINCT document_id FROM public.learner_learning_vectors WHERE document_id=ANY($1::text[])',[[...ids]])).rows.map(x=>x.document_id))):Promise.resolve(new Set()),
-    hits:(concepts,ids,threshold)=>ids.length?withPool(async pool=>(await pool.query<Hit>(`WITH concepts AS (SELECT id,vector::text::vector AS embedding FROM jsonb_to_recordset($1::jsonb) AS c(id text,vector jsonb))
+    hits:(concepts,ids,threshold)=>ids.length?withPool(async pool=>(await pool.query<Hit>(`WITH concepts AS (SELECT id,vector::text::vector AS embedding FROM jsonb_to_recordset($1::text::jsonb) AS c(id text,vector jsonb))
       SELECT v.document_id,c.id AS concept_id,MAX(1-(v.embedding <=> c.embedding)) AS score
       FROM public.learner_learning_vectors v CROSS JOIN concepts c WHERE v.document_id=ANY($2::text[])
       AND 1-(v.embedding <=> c.embedding)>=$3 GROUP BY v.document_id,c.id`,[JSON.stringify(concepts),[...ids],threshold])).rows):Promise.resolve([]),
@@ -154,7 +154,7 @@ export async function routeReactive(vectors:LearningVectorTurnService,curricula:
     if(!encoded) {
       const values=await vectors.embeddings(catalog.map(c=>`${c.title}\n${c.description}`))
       encoded=catalog.map((c,i)=>({id:c.conceptId,vector:values[i]!}))
-      await q('INSERT INTO learning_reactive_embeddings(revision,concepts) VALUES($1,$2::jsonb) ON CONFLICT DO NOTHING',[embeddingRevision,JSON.stringify(encoded)])
+      await q('INSERT INTO learning_reactive_embeddings(revision,concepts) VALUES($1,$2::text::jsonb) ON CONFLICT DO NOTHING',[embeddingRevision,JSON.stringify(encoded)])
     }
     const chunks=(await q<{chunk_id:string;message_id:string}>(`SELECT c.chunk_id,c.message_id FROM learning_semantic_index_chunks c JOIN learning_semantic_index_messages m USING(message_id)
       WHERE c.message_id=ANY($1::text[]) AND c.status='indexed' AND m.status='indexed' AND m.current_canonical
@@ -190,7 +190,7 @@ export async function routeReactive(vectors:LearningVectorTurnService,curricula:
       }
       // Routing receipt comes LAST. Replay repeats identical notification IDs;
       // it cannot lose a target or create duplicate dirty generations.
-      await q('INSERT INTO learning_reactive_routes(user_id,message_id,revision,matches,event_id) VALUES($1,$2,$3,$4::jsonb,$5) ON CONFLICT DO NOTHING',[setting.user_id,message.message_id,setting.revision,JSON.stringify({embeddingRevision,conceptIds:matches}),message.event_id])
+      await q('INSERT INTO learning_reactive_routes(user_id,message_id,revision,matches,event_id) VALUES($1,$2,$3,$4::text::jsonb,$5) ON CONFLICT DO NOTHING',[setting.user_id,message.message_id,setting.revision,JSON.stringify({embeddingRevision,conceptIds:matches}),message.event_id])
       await q('DELETE FROM learning_reactive_route_holds WHERE user_id=$1 AND event_id=$2 AND revision=$3',[setting.user_id,message.event_id,setting.revision])
       messages++;concepts+=matches.length
     }

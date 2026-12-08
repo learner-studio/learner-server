@@ -34,7 +34,7 @@ export async function loadCallIdentity(query: Query = metaDbQuery): Promise<Call
 export async function saveCallIdentity(identity: CallIdentity, updatedBy: string, query: Query = metaDbQuery): Promise<CallIdentityConfig> {
   const parsed = CallIdentity.parse(identity)
   const unique = { names: [...new Map(parsed.names.map((n) => [n.toLowerCase().replace(/\s+/g, ' '), n])).values()], emails: [...new Set(parsed.emails)] }
-  const row = (await query<{ updated_at: Date }>(`INSERT INTO learning_call_identity (config_key, names, emails, updated_by, updated_at) VALUES ('default', $1::jsonb, $2::jsonb, $3, now())
+  const row = (await query<{ updated_at: Date }>(`INSERT INTO learning_call_identity (config_key, names, emails, updated_by, updated_at) VALUES ('default', $1::text::jsonb, $2::text::jsonb, $3, now())
     ON CONFLICT (config_key) DO UPDATE SET names = EXCLUDED.names, emails = EXCLUDED.emails, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
     RETURNING updated_at`, [JSON.stringify(unique.names), JSON.stringify(unique.emails), updatedBy])).rows[0]!
   return { ...unique, updatedAt: row.updated_at.toISOString() }
@@ -62,7 +62,7 @@ export async function ingestCalls(deps: CallPipelineDeps, clientId: string, reco
     // and only the first insert's client, call id and duplicate mark survive.
     // The spool path is per client, so every later delivery writes as that
     // owner, or the same call would be spooled (and graded) twice.
-    const owner = (await query<{ client_id: string; call_id: string; duplicate_of: string | null }>(`INSERT INTO learning_call_speech (session_id, source, call_id, client_id, speech, duplicate_of) VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+    const owner = (await query<{ client_id: string; call_id: string; duplicate_of: string | null }>(`INSERT INTO learning_call_speech (session_id, source, call_id, client_id, speech, duplicate_of) VALUES ($1, $2, $3, $4, $5::text::jsonb, $6)
       ON CONFLICT (session_id) DO UPDATE SET source = EXCLUDED.source, speech = EXCLUDED.speech, updated_at = now()
       RETURNING client_id, call_id, duplicate_of`,
       [record.speech.sessionId, record.source, held?.call_id ?? record.callId, clientId, JSON.stringify(record.speech), duplicateOf])).rows[0]!
@@ -154,7 +154,7 @@ export async function claimCallSpeakers(deps: CallPipelineDeps, input: { session
   const labels = new Set(held.speech.lines.map((l) => l.speaker))
   const unknown = input.speakers.filter((s) => !labels.has(s))
   if (unknown.length) throw new CallAttributionError(`not a speaker on this call: ${unknown.join(', ')}`)
-  await query(`UPDATE learning_call_speech SET claimed_speakers = $2::jsonb, updated_at = now() WHERE session_id = $1`, [input.sessionId, JSON.stringify(input.speakers)])
+  await query(`UPDATE learning_call_speech SET claimed_speakers = $2::text::jsonb, updated_at = now() WHERE session_id = $1`, [input.sessionId, JSON.stringify(input.speakers)])
   const remembered = input.speakers.filter((s) => s !== UNKNOWN_SPEAKER)
   if (input.remember && remembered.length) {
     const identity = await loadCallIdentity(query)

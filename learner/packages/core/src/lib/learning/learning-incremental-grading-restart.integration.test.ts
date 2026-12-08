@@ -29,7 +29,7 @@ describe.skipIf(!url)('experiment call after a restart (learner_incgrade_test_<c
     const evidence = [{ id: 'm1', conversationId: 'c', role: 'user', text: 'I explained the synthetic concept.', occurredAt: null }]
     const built = buildConceptAssessmentInput({ conceptId, title: 'Synthetic', description: 'Synthetic', objectives: [] }, evidence, null)
     const runId = `incgrade-restart-${randomUUID()}`
-    await q(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,'restart-test',$1,$2,$3,$4,$5::jsonb)`,
+    await q(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,'restart-test',$1,$2,$3,$4,$5::text::jsonb)`,
       [runId, conceptId, built.nodeVersion, `${built.inputHash}-${runId}`, JSON.stringify({ ...built, evidence, callKind: 'increment', experimentId: 'restart-test', model: ASSESSMENT_MODEL })])
     await q(`INSERT INTO learning_concept_assessment_attempts(run_id,scope_key,reserved_at) VALUES($1,$2,now() - interval '1 hour')`, [runId, assessmentHash(['incgrade', runId])])
     const answer = [{ conceptId, nodeVersion: built.nodeVersion, understandingPercent: 40, confidence: 'medium', demonstrated: [], gaps: [], nextCheck: 'Explain it.', needsReview: true }]

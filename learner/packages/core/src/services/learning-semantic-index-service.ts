@@ -103,8 +103,8 @@ export class LearningSemanticIndexService {
             (message_id,observation_id,logical_message_key,raw_version_id,conversation_id,role,observed_at,
               payload,source_text,source_sha256,parts,media_count,status)
             VALUES(${message.messageId},${message.observationId}::uuid,${message.logicalMessageKey},${message.rawVersionId}::uuid,
-              ${message.conversationId},${message.role},${message.observedAt}::timestamptz,${JSON.stringify(observation)}::jsonb,
-              ${message.text},${message.sourceSha256},${JSON.stringify(message.parts)}::jsonb,${message.mediaCount},${status})
+              ${message.conversationId},${message.role},${message.observedAt}::timestamptz,${JSON.stringify(observation)}::text::jsonb,
+              ${message.text},${message.sourceSha256},${JSON.stringify(message.parts)}::text::jsonb,${message.mediaCount},${status})
             ON CONFLICT(message_id) DO NOTHING`.execute(trx)
           ids.push(message.messageId)
         }
@@ -164,7 +164,7 @@ export class LearningSemanticIndexService {
       m.logical_message_key AS "logicalMessageKey",m.raw_version_id AS "rawVersionId",m.conversation_id AS "conversationId",
       m.role,m.observed_at AS "observedAt",m.source_text AS text
       FROM learning_semantic_index_chunks c JOIN learning_semantic_index_messages m USING(message_id)
-      WHERE c.chunk_id IN(SELECT value FROM jsonb_array_elements_text(${JSON.stringify(chunkIds)}::jsonb)) ORDER BY c.chunk_id`.execute(this.kysely)
+      WHERE c.chunk_id IN(SELECT value FROM jsonb_array_elements_text(${JSON.stringify(chunkIds)}::text::jsonb)) ORDER BY c.chunk_id`.execute(this.kysely)
     return result.rows.map(row => ({ ...row, observedAt: iso(row.observedAt)! }))
   }
 
@@ -183,9 +183,9 @@ export class LearningSemanticIndexService {
         const chunkIds = selected.rows.slice(offset, offset + 32).map(row => row.chunkId)
         const operationId = semanticOperationId(chunkIds.join('\n'))
         await sql`INSERT INTO learning_semantic_index_operations(operation_id,chunk_ids)
-          VALUES(${operationId}::uuid,${JSON.stringify(chunkIds)}::jsonb) ON CONFLICT DO NOTHING`.execute(trx)
+          VALUES(${operationId}::uuid,${JSON.stringify(chunkIds)}::text::jsonb) ON CONFLICT DO NOTHING`.execute(trx)
         await sql`UPDATE learning_semantic_index_chunks SET operation_id=${operationId}::uuid
-          WHERE chunk_id IN(SELECT value FROM jsonb_array_elements_text(${JSON.stringify(chunkIds)}::jsonb))`.execute(trx)
+          WHERE chunk_id IN(SELECT value FROM jsonb_array_elements_text(${JSON.stringify(chunkIds)}::text::jsonb))`.execute(trx)
       }
       const operations = await sql<{ operationId: string }>`SELECT DISTINCT c.operation_id AS "operationId"
         FROM learning_semantic_index_chunks c JOIN learning_semantic_index_members member USING(message_id)
@@ -416,7 +416,7 @@ export class LearningSemanticIndexService {
     const sources = await this.sourceChunks(ranked.map(hit => hit.chunkId!))
     const current = await sql<{ chunkId: string }>`SELECT c.chunk_id AS "chunkId" FROM learning_semantic_index_chunks c
       JOIN learning_semantic_index_messages m USING(message_id) WHERE m.current_canonical AND m.status='indexed' AND c.status='indexed'
-      AND c.chunk_id IN(SELECT value FROM jsonb_array_elements_text(${JSON.stringify(ranked.map(hit => hit.chunkId))}::jsonb))`.execute(this.kysely)
+      AND c.chunk_id IN(SELECT value FROM jsonb_array_elements_text(${JSON.stringify(ranked.map(hit => hit.chunkId))}::text::jsonb))`.execute(this.kysely)
     const allowed = new Set(current.rows.map(row => row.chunkId))
     return ranked.flatMap(hit => {
       const source = sources.find(row => row.chunkId === hit.chunkId)

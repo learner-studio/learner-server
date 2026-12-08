@@ -82,8 +82,8 @@ describe.skipIf(!url)('a repeated live pass stores no parts (learner_reactiverep
         const raw = (await sql<{ payload: unknown }>`SELECT payload FROM learning_exposure_observations WHERE observation_id=${id}::uuid`.execute(services.kysely)).rows[0]!
         const observation = LearningExposureObservation.parse(raw.payload), m = canonicalSemanticMessage(observation, turn.rawVersionId)
         await sql`INSERT INTO learning_semantic_index_messages(message_id,observation_id,logical_message_key,raw_version_id,conversation_id,role,observed_at,payload,source_text,source_sha256,parts,media_count,status)
-          VALUES(${m.messageId},${m.observationId}::uuid,${m.logicalMessageKey},${m.rawVersionId}::uuid,${m.conversationId},${m.role},${m.observedAt}::timestamptz,${JSON.stringify(observation)}::jsonb,
-            ${m.text},${m.sourceSha256},${JSON.stringify(m.parts)}::jsonb,0,'indexed')`.execute(services.kysely)
+          VALUES(${m.messageId},${m.observationId}::uuid,${m.logicalMessageKey},${m.rawVersionId}::uuid,${m.conversationId},${m.role},${m.observedAt}::timestamptz,${JSON.stringify(observation)}::text::jsonb,
+            ${m.text},${m.sourceSha256},${JSON.stringify(m.parts)}::text::jsonb,0,'indexed')`.execute(services.kysely)
       }
     }
     rows = (await sql<VectorMessage>`SELECT ${sql.raw(SOURCE_COLUMNS)} FROM learning_semantic_index_messages WHERE conversation_id=${conversationId} ORDER BY observed_at`.execute(services.kysely)).rows

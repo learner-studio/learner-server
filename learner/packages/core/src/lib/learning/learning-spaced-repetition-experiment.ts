@@ -67,7 +67,7 @@ export async function seedSpacedRepetitionCase(runId: string, c: SpacedRepetitio
   for (const t of c.setup.sessionTurns) {
     const at = new Date(now.getTime() - t.hoursAgo * 3_600_000).toISOString()
     await q(`INSERT INTO learning_live_feedback_turns(user_id,session_id,turn_id,message,foundation_first,catalog_version,feedback,created_at,submitted_at,injected,review_concept_id)
-      VALUES($1,$2,gen_random_uuid(),'fixture session turn',true,'fixture',$3::jsonb,$4,$4,$5,$6)`,
+      VALUES($1,$2,gen_random_uuid(),'fixture session turn',true,'fixture',$3::text::jsonb,$4,$4,$5,$6)`,
     [userId, t.sameSession ? EXPERIMENT_SESSION : 'sr-other', JSON.stringify({ matches: t.matches ?? [], taughtConceptIds: t.taughtConceptIds ?? [] }), at, t.injected ?? false, t.injected ? t.reviewConceptId ?? null : null])
   }
   const mastery = new Map<string, { understandingPercent: number; confidence: string }>(Object.entries(SPACED_REPETITION_FIXTURE.mastery))
@@ -76,10 +76,10 @@ export async function seedSpacedRepetitionCase(runId: string, c: SpacedRepetitio
     const nodeVersion = conceptVersion(conceptFromGraphs(graphs, conceptId))
     // One immutable fixture run per concept version, shared by every case and run.
     const runRowId = promptAbId('spaced-repetition-fixture-run', conceptId, nodeVersion)
-    await q(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,'sr-fixture',$1,$2,$3,$3,$4::jsonb) ON CONFLICT DO NOTHING`,
+    await q(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,'sr-fixture',$1,$2,$3,$3,$4::text::jsonb) ON CONFLICT DO NOTHING`,
       [runRowId, conceptId, nodeVersion, JSON.stringify({ promptRevision: LIVE_INCREMENTAL_REVISION, fixture: 'spaced-repetition', evidence: [] })])
     const assessment = { conceptId, nodeVersion, understandingPercent: score.understandingPercent, confidence: score.confidence, demonstrated: [], gaps: [], nextCheck: 'fixture', needsReview: true }
-    await q(`INSERT INTO learning_concept_assessment_cache(user_id,concept_id,node_version,input_hash,run_id,assessment) VALUES($1,$2,$3,$3,$4,$5::jsonb)`, [userId, conceptId, nodeVersion, runRowId, JSON.stringify(assessment)])
+    await q(`INSERT INTO learning_concept_assessment_cache(user_id,concept_id,node_version,input_hash,run_id,assessment) VALUES($1,$2,$3,$3,$4,$5::text::jsonb)`, [userId, conceptId, nodeVersion, runRowId, JSON.stringify(assessment)])
   }
   return { userId, exposures: history.length, scored: mastery.size, sessionTurns: c.setup.sessionTurns.length }
 }

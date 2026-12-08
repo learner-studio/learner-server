@@ -110,7 +110,7 @@ describe.skipIf(!url)('workflow failure handlers, real worker process (learner_f
     writeFileSync(input, '{}')
     const config = { contextStrategy: HINDSIGHT_AGY_NATIVE_PILOT_STRATEGY, privateInputPath: input, inputSha256: createHash('sha256').update('other').digest('hex'),
       preflightPath: '', rawOutputPath: '', preflightSha256: '', bankId: 'fh-bank', experimentTag: 'fh-tag', dataset: { membershipDigest: 'a'.repeat(64) } }
-    await q(`INSERT INTO learning_extraction_benchmark_runs(run_id,status,sample_size,config) VALUES($1,'queued',3,$2::jsonb)`, [runId, JSON.stringify(config)])
+    await q(`INSERT INTO learning_extraction_benchmark_runs(run_id,status,sample_size,config) VALUES($1,'queued',3,$2::text::jsonb)`, [runId, JSON.stringify(config)])
     await q(`INSERT INTO learning_extraction_benchmark_cases(run_id,case_id,ordinal,provider,agent,thread_id,turn_id,occurred_at,input_hash,input_snapshot)
       VALUES($1,'c1',1,'google','agy','t','u',now(),'h','{}'::jsonb)`, [runId])
     return { workflow: 'learningHindsightNativePilotWorkflow', input: { runId } }

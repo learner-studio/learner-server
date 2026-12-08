@@ -47,7 +47,7 @@ const request = async (method: string, path: string, body?: unknown) => {
   return value
 }
 const patchState = (runId: string, patch: unknown, audit: unknown) => metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status='running',
-  config=jsonb_set(jsonb_set(config,'{nativePilot}',COALESCE(config->'nativePilot','{}'::jsonb)||$2::jsonb),'{callAudit}',COALESCE(config->'callAudit','[]'::jsonb)||$3::jsonb)
+  config=jsonb_set(jsonb_set(config,'{nativePilot}',COALESCE(config->'nativePilot','{}'::jsonb)||$2::text::jsonb),'{callAudit}',COALESCE(config->'callAudit','[]'::jsonb)||$3::text::jsonb)
   WHERE run_id=$1`, [runId, JSON.stringify(patch), JSON.stringify([audit])])
 const operation = async (bank: string, id: string) => request('GET', `/v1/default/banks/${encodeURIComponent(bank)}/operations/${id}`)
 const MemoryList = z.object({ items: z.array(z.record(z.string(), z.unknown())), total: z.number().int().nonnegative(), limit: z.number().int().nonnegative(), offset: z.literal(0) })
@@ -97,7 +97,7 @@ async function failPilot(runId: string, error: string) {
   const timing = terminalTiming(config, calls)
   const message = error.slice(0, 4_000)
   const reportMarkdown = `# Hindsight AGY canonical three-pair pilot\n\n**Status:** failed visibly  \n**Cohort:** 3 pairs · 6 messages  \n**Membership:** ${config.dataset.membershipDigest}  \n**Native calls:** ${calls.callCount}; ${calls.inputTokens ?? 'input tokens unknown'} input tokens; ${calls.outputTokens ?? 'output tokens unknown'} output tokens; ${timing.wallClockMs ?? 'wall clock unknown'} ms workflow wall clock; ${timing.providerDurationMs ?? 'provider duration unknown'} ms summed provider duration\n\nThe review-only pilot stopped at a durable gate: ${message}\n\nNo mastery was written. The 500-turn gate is not passed; realtime processing remains disabled. Private native receipts were preserved for review.`
-  await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status='failed',error=$2,summary=$3::jsonb,output_tokens=$4,completed_at=now() WHERE run_id=$1 AND status<>'completed'`,
+  await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status='failed',error=$2,summary=$3::text::jsonb,output_tokens=$4,completed_at=now() WHERE run_id=$1 AND status<>'completed'`,
     [runId, message, JSON.stringify({ reportDate: new Date().toISOString().slice(0, 10), proof: HINDSIGHT_AGY_NATIVE_PILOT_STRATEGY,
       terminalState: 'failed', pairCount: 3, messageCount: 6, masteryWrites: 0, calls, timing, reportMarkdown, rawTranscriptPublication: 'private-only' }), calls.outputTokens])
   await metaDbQuery(`UPDATE learning_extraction_benchmark_cases SET status='failed',error=$2 WHERE run_id=$1 AND status<>'completed'`, [runId, message])
@@ -137,7 +137,7 @@ export const submitLearningHindsightPilotRetain = pikkuSessionlessFunc({ tags: [
     checkpoint: config.nativePilot ?? {}, requestSha256,
     reserve: async () => {
       const claimed = await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status='running',
-        config=jsonb_set(jsonb_set(config,'{nativePilot}',COALESCE(config->'nativePilot','{}'::jsonb)||$2::jsonb),'{callAudit}',COALESCE(config->'callAudit','[]'::jsonb)||$3::jsonb)
+        config=jsonb_set(jsonb_set(config,'{nativePilot}',COALESCE(config->'nativePilot','{}'::jsonb)||$2::text::jsonb),'{callAudit}',COALESCE(config->'callAudit','[]'::jsonb)||$3::text::jsonb)
         WHERE run_id=$1 AND config->'nativePilot'->>'retainState' IS NULL AND config->'nativePilot'->>'retainOperationId' IS NULL RETURNING run_id`,
       [runId, JSON.stringify({ retainState: 'reserved', retainRequestSha256: requestSha256, retainStartedAt: new Date().toISOString() }),
         JSON.stringify([{ stage: 'retain', state: 'reserved', requestSha256 }])])
@@ -244,7 +244,7 @@ export const runLearningHindsightPilotReflect = pikkuSessionlessFunc({ tags: ['i
     const requestSha256 = digest(JSON.stringify(body))
     const started = Date.now()
     const claim = await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET config=jsonb_set(config,'{nativePilot}',
-      COALESCE(config->'nativePilot','{}'::jsonb)||$2::jsonb)
+      COALESCE(config->'nativePilot','{}'::jsonb)||$2::text::jsonb)
       WHERE run_id=$1 AND config->'nativePilot'->>'reflectState' IS NULL RETURNING run_id`,
     [runId, JSON.stringify({ reflectState: 'reserved', reflectRequestSha256: requestSha256, reflectStartedAt: new Date(started).toISOString() })])
     if (claim.rows.length !== 1) {
@@ -304,8 +304,8 @@ export const finalizeLearningHindsightNativePilot = pikkuSessionlessFunc({ tags:
     const summary = { reportDate: new Date().toISOString().slice(0, 10), proof: HINDSIGHT_AGY_NATIVE_PILOT_STRATEGY, terminalState: 'completed', pairCount: 3, messageCount: 6,
       nativeFacts: 0, nativeObservations: 0, proposalCount: 0, masteryWrites: 0, rawTranscriptPublication: 'private-only', calls, timing,
       reportMarkdown: `# Hindsight AGY three-pair native pilot\n\n**Result:** valid abstention  \n**Cohort:** 3 pairs · 6 messages  \n**Membership:** \`${config.dataset.membershipDigest}\`  \n**Native calls:** ${calls.callCount}; ${calls.inputTokens ?? 'input tokens unknown'} input tokens; ${calls.outputTokens ?? 'output tokens unknown'} output tokens; ${timing.wallClockMs ?? 'wall clock unknown'} ms workflow wall clock; ${timing.providerDurationMs ?? 'provider duration unknown'} ms summed provider duration\n\nNative extraction returned no facts. Consolidation and reflect were therefore not called; this pilot does not prove their positive path. The result remains review-only, no mastery was written, the 500-turn gate is not passed, and realtime processing remains disabled.` }
-    await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status='completed',summary=$2::jsonb,output_tokens=$3,
-      config=jsonb_set(config,'{nativePilotResult}',$4::jsonb),completed_at=now() WHERE run_id=$1`,
+    await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status='completed',summary=$2::text::jsonb,output_tokens=$3,
+      config=jsonb_set(config,'{nativePilotResult}',$4::text::jsonb),completed_at=now() WHERE run_id=$1`,
     [runId, JSON.stringify(summary), calls.outputTokens, JSON.stringify({ terminalState: 'success', validAbstention: true, facts: [], observations: [], proposals: [], calls, timing })])
     await metaDbQuery(`UPDATE learning_extraction_benchmark_cases SET status='completed' WHERE run_id=$1`, [runId])
     return summary
@@ -317,8 +317,8 @@ export const finalizeLearningHindsightNativePilot = pikkuSessionlessFunc({ tags:
     nativeFacts: output.native.facts.length, nativeObservations: output.native.observations.length, proposalCount: output.proposals.length, unknownConcepts: unknown,
     needsReview: output.proposals.filter((item: any) => item.needsReview).length, masteryWrites: 0, rawTranscriptPublication: 'private-only', calls, timing,
     reportMarkdown: `# Hindsight AGY three-pair native pilot\n\n**Completed:** ${timing.completedAt}  \n**Cohort:** 3 pairs · 6 messages (strict canonical pairs)  \n**Membership:** \`${config.dataset.membershipDigest}\`  \n**Native calls:** ${calls.callCount}; ${calls.inputTokens ?? 'input tokens unknown'} input tokens; ${calls.outputTokens ?? 'output tokens unknown'} output tokens; ${timing.wallClockMs ?? 'wall clock unknown'} ms workflow wall clock; ${timing.providerDurationMs ?? 'provider duration unknown'} ms summed provider duration\n\nNative Hindsight retained ${output.native.facts.length} untrusted staged facts, consolidated ${output.native.observations.length} observations, and returned ${output.proposals.length} review-only gradual-understanding proposals. ${unknown} concepts remained unknown. No learner mastery was written. Raw transcripts remain private. The 500-turn gate is not passed; realtime processing remains disabled.` }
-  await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status='completed',summary=$2::jsonb,output_tokens=$3,
-    config=jsonb_set(config,'{nativePilotResult}',$4::jsonb),completed_at=now() WHERE run_id=$1`,
+  await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status='completed',summary=$2::text::jsonb,output_tokens=$3,
+    config=jsonb_set(config,'{nativePilotResult}',$4::text::jsonb),completed_at=now() WHERE run_id=$1`,
   [runId, JSON.stringify(summary), calls.outputTokens, JSON.stringify({ terminalState: 'success', facts: output.native.facts,
     observations: output.native.observations, proposals: output.proposals, effective: output.effective, calls, timing,
     privateRawReceiptPath: config.rawOutputPath })])

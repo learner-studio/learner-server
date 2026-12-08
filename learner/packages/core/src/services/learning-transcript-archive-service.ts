@@ -156,7 +156,7 @@ export class LearningTranscriptArchiveService {
       ) VALUES (
         ${checkpoint.provider}, ${checkpoint.path}, ${checkpoint.kind}, ${checkpoint.device}, ${checkpoint.inode},
         ${checkpoint.generation}, ${checkpoint.cursor}, ${checkpoint.recordOrder},
-        ${JSON.stringify(checkpoint.parserState)}::jsonb, NOW(),
+        ${JSON.stringify(checkpoint.parserState)}::text::jsonb, NOW(),
         ${delivered ? sql`NOW()` : null}, ${delivered?.documentId ?? null}, ${delivered?.contentHash ?? null}, NULL, NULL
       )
       ON CONFLICT (source_path) DO UPDATE SET

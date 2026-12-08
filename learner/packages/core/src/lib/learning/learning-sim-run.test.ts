@@ -188,7 +188,7 @@ async function simCallsTable() {
   await pg.waitReady
   if (process.exitCode === 99) process.exitCode = exitCode ?? 0
   await pg.exec(await readFile(new URL('../../../../../db/postgres/0027_simulated_learner.sql', import.meta.url), 'utf8'))
-  await pg.query(`INSERT INTO learning_sim_learners(run_id,learner_id,user_id,arm,lane,config) VALUES($1,'l1','u1','on','fast',$2::jsonb)`, [jItem(0).runId, JSON.stringify({ transport: 'codex', run: { maxCalls: 100 } })])
+  await pg.query(`INSERT INTO learning_sim_learners(run_id,learner_id,user_id,arm,lane,config) VALUES($1,'l1','u1','on','fast',$2::text::jsonb)`, [jItem(0).runId, JSON.stringify({ transport: 'codex', run: { maxCalls: 100 } })])
   const query = (async (sql: string, p?: ReadonlyArray<unknown>) => { const r = await pg.query(sql, p as unknown[]); return { rows: r.rows, rowCount: r.affectedRows ?? r.rows.length } }) as MetaPgQueryFn
   const where = `run_id=$1 AND learner_id=$2 AND call_key=$3`
   const key = (index: number) => [jItem(index).runId, SIM_JUDGE_LEARNER, `judge:${index}`]
@@ -196,7 +196,7 @@ async function simCallsTable() {
     query,
     row: async (index: number) => (await pg.query<{ output: Record<string, unknown> }>(`SELECT output FROM learning_sim_calls WHERE ${where}`, key(index))).rows[0]?.output,
     /** Another owner's write landing on the row mid-call (a race the lease makes rare, never impossible). */
-    write: (index: number, output: Record<string, unknown>) => pg.query(`UPDATE learning_sim_calls SET output=$4::jsonb WHERE ${where}`, [...key(index), JSON.stringify(output)]),
+    write: (index: number, output: Record<string, unknown>) => pg.query(`UPDATE learning_sim_calls SET output=$4::text::jsonb WHERE ${where}`, [...key(index), JSON.stringify(output)]),
     used: () => simCallsUsed(jItem(0).runId, query),
     close: () => pg.close(),
   }
@@ -384,7 +384,7 @@ test('the iteration log: the query lists every anchor/on run after revision 9 (a
     expect(text).toContain('+export const BAR = 0.5')
     // The judge's receipts: a recorded answer, a final failure (unanswered) and an item with no row. Stored out of order:
     // the calls come back in call-key order (review: ORDER BY call_key).
-    const judgeRow = (index: number, output: Record<string, unknown>) => pg.query(`INSERT INTO learning_sim_calls(run_id,learner_id,call_key,role,model,effort,duration_ms,attempts,output) VALUES($1,'judge',$2,'judge','m','low',1000,1,$3::jsonb)`, [id(4), `judge:${index}`, JSON.stringify(output)])
+    const judgeRow = (index: number, output: Record<string, unknown>) => pg.query(`INSERT INTO learning_sim_calls(run_id,learner_id,call_key,role,model,effort,duration_ms,attempts,output) VALUES($1,'judge',$2,'judge','m','low',1000,1,$3::text::jsonb)`, [id(4), `judge:${index}`, JSON.stringify(output)])
     await judgeRow(1, { failed: 'the cap is reached', invocations: 2 }); await judgeRow(3, { pending: true }); await judgeRow(0, { text: '{"states":"yes"}' })
     await pg.exec('SET enable_indexscan = off; SET enable_bitmapscan = off; SET enable_indexonlyscan = off') // read in stored order unless the query orders
     const receipts = await simJudgeReceipts(id(4), 4, query)

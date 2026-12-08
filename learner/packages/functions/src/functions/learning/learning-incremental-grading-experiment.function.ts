@@ -72,7 +72,7 @@ export const startLearningIncrementalGradingExperiment = pikkuFunc({ title: 'Sta
         const manifest: Omit<GradingManifest, 'code'> = { kind: INCREMENTAL_GRADING_KIND, name: `Incremental grading · ${runId}`, request: request as GradingRequest, frozen: false, sampleRunId: request.sampleRunId ?? runId, increments: request.increments,
           description: `Seed ${request.seed}. Each concept's matching explicit turns replay in ${request.increments} chronological increments per arm (prompt revision × context allowance); final grade = last completed increment. Baseline = v5 one-pass read of the same history. ${request.golden === 'blind' ? 'Golden = Claude Opus 5.5 grading the full history blind (the v5 grade is not shown).' : 'Golden = Claude Opus 5.5 reviewing the baseline grade (agree → candidate, else Opus\'s own).'} No mastery writes.`,
           arms: await resolveArms(request.arms, session.userId), models: INCREMENTAL_GRADING_MODELS, concurrency: INCREMENTAL_GRADING_CONCURRENCY, labelStatus: request.golden === 'blind' ? BLIND_LABEL_STATUS : LABEL_STATUS, goldenCandidate: request.golden === 'blind' ? 'none (blind grade)' : GOLDEN_CANDIDATE, items: [], skipped: [] }
-        await q('INSERT INTO learning_consolidator_prompt_experiments(run_id,user_id,seed,manifest,status) VALUES($1,$2,$3,$4::jsonb,$5)', [runId, session.userId, request.seed, JSON.stringify(manifest), 'created'])
+        await q('INSERT INTO learning_consolidator_prompt_experiments(run_id,user_id,seed,manifest,status) VALUES($1,$2,$3,$4::text::jsonb,$5)', [runId, session.userId, request.seed, JSON.stringify(manifest), 'created'])
       }
       const previous = (await q<{ status: string }>("SELECT status FROM workflow_runs WHERE workflow='learningIncrementalGradingWorkflow' AND input::jsonb->>'runId'=$1", [runId])).rows.map(r => r.status)
       const live = previous.some(s => !['failed', 'cancelled', 'completed'].includes(s)), done = previous.includes('completed')
@@ -130,7 +130,7 @@ async function settle(callRunIds: string[]) {
   for (const id of callRunIds) {
     const call = await callRow(id)
     if (!call || call.receipt) continue
-    await q('INSERT INTO learning_concept_assessment_receipts(run_id,receipt) VALUES($1,$2::jsonb) ON CONFLICT DO NOTHING', [id, JSON.stringify({ status: call.reserved_at ? 'uncertain' : 'failed', assessment: null, raw: '',
+    await q('INSERT INTO learning_concept_assessment_receipts(run_id,receipt) VALUES($1,$2::text::jsonb) ON CONFLICT DO NOTHING', [id, JSON.stringify({ status: call.reserved_at ? 'uncertain' : 'failed', assessment: null, raw: '',
       error: call.reserved_at ? 'Queue job ended after reserving the paid call without a receipt.' : 'Queue job ended before any paid call.', durationMs: 0, inputTokens: null, outputTokens: null, completedAt: new Date().toISOString(), masteryWrites: 0 })])
   }
 }

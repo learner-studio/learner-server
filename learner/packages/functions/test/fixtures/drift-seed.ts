@@ -24,9 +24,9 @@ export async function seedDriftReading(q: Q, userId: string, i: number, percent:
   const built = buildIncrementalAssessmentInput(concept, evidence, null, [], LIVE_INCREMENTAL_VARIANT)
   const prompt = opts.shape === 'v5' ? `Learning assessment.\n\nINPUT:\n${JSON.stringify({ nodeStates: [concept], evidence })}` : built.prompt
   const runId = randomUUID()
-  await q(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot,created_at) VALUES($1,$2,$1,$3,$4,$1,$5::jsonb,now() - interval '20 days')`,
+  await q(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot,created_at) VALUES($1,$2,$1,$3,$4,$1,$5::text::jsonb,now() - interval '20 days')`,
     [runId, userId, conceptId, built.nodeVersion, JSON.stringify({ prompt, evidence, schema: built.schema, context: built.context, prior: null, model: ASSESSMENT_MODEL, promptRevision: LIVE_INCREMENTAL_VARIANT.revision })])
-  await q(`INSERT INTO learning_concept_assessment_receipts(run_id,receipt,completed_at) VALUES($1,$2::jsonb,now() - interval '20 days')`, [runId, JSON.stringify({ status: 'completed',
+  await q(`INSERT INTO learning_concept_assessment_receipts(run_id,receipt,completed_at) VALUES($1,$2::text::jsonb,now() - interval '20 days')`, [runId, JSON.stringify({ status: 'completed',
     completedAt: new Date(Date.now() - 20 * 86_400_000).toISOString(), assessment: { conceptId, understandingPercent: percent, confidence: 'medium',
       demonstrated: [{ quote: 'Synthetic', sourceId: evidence[0]!.id, description: 'd' }], gaps: [], nextCheck: 'n', needsReview: true } })])
   return { runId, conceptId }

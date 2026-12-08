@@ -94,8 +94,8 @@ export class LearningExposureWorkService {
     counters: Record<string, unknown>,
   ): Promise<void> {
     await this.fenced(claim, async (trx) => {
-      await sql`UPDATE learning_exposure_work SET cursor=${JSON.stringify(cursor)}::jsonb,
-        counters=${JSON.stringify(counters)}::jsonb,token=NULL,lease_until=NULL,last_error=NULL,updated_at=NOW()
+      await sql`UPDATE learning_exposure_work SET cursor=${JSON.stringify(cursor)}::text::jsonb,
+        counters=${JSON.stringify(counters)}::text::jsonb,token=NULL,lease_until=NULL,last_error=NULL,updated_at=NOW()
         WHERE work_key=${claim.key} AND token=${claim.token}::uuid`.execute(
         trx,
       );

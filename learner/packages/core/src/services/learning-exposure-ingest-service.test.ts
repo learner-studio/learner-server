@@ -243,7 +243,7 @@ describePostgres("LearningExposureIngestService projection bookkeeping", () => {
     await sql`INSERT INTO learning_exposure_projection_cursors
       (source_id,generation,cursor_offset,source_order,parser_state)
       VALUES(${source.sourceId}::uuid,${source.generation},${bytes.length},1500,
-        ${JSON.stringify({ sessionId: "legacy-session" })}::jsonb)`.execute(
+        ${JSON.stringify({ sessionId: "legacy-session" })}::text::jsonb)`.execute(
       kysely,
     );
     const spoolRoot = await emptySpool();

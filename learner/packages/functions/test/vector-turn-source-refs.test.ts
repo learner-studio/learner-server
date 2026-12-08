@@ -37,8 +37,8 @@ describe.skipIf(!url)('vector-turn pass stores message references (learner_vte_t
         const raw = (await sql<{ payload: unknown }>`SELECT payload FROM learning_exposure_observations WHERE observation_id=${id}::uuid`.execute(services.kysely)).rows[0]!
         const observation = LearningExposureObservation.parse(raw.payload), m = canonicalSemanticMessage(observation, turn.rawVersionId)
         await sql`INSERT INTO learning_semantic_index_messages(message_id,observation_id,logical_message_key,raw_version_id,conversation_id,role,observed_at,payload,source_text,source_sha256,parts,media_count,status)
-          VALUES(${m.messageId},${m.observationId}::uuid,${m.logicalMessageKey},${m.rawVersionId}::uuid,${m.conversationId},${m.role},${m.observedAt}::timestamptz,${JSON.stringify(observation)}::jsonb,
-            ${m.text},${m.sourceSha256},${JSON.stringify(m.parts)}::jsonb,0,'indexed')`.execute(services.kysely)
+          VALUES(${m.messageId},${m.observationId}::uuid,${m.logicalMessageKey},${m.rawVersionId}::uuid,${m.conversationId},${m.role},${m.observedAt}::timestamptz,${JSON.stringify(observation)}::text::jsonb,
+            ${m.text},${m.sourceSha256},${JSON.stringify(m.parts)}::text::jsonb,0,'indexed')`.execute(services.kysely)
       }
     }
     await services.learningCurriculumStore.syncSeed(COMPUTER_SCIENCE)
@@ -98,7 +98,7 @@ describe.skipIf(!url)('vector-turn pass stores message references (learner_vte_t
     const whole = randomUUID()
     await services.learningVectorTurns.create(whole, userId, config)
     const before = await select(whole)
-    await sql`UPDATE learning_vector_turn_experiments SET snapshot=${JSON.stringify(before)}::jsonb,status='running' WHERE run_id=${whole}::uuid`.execute(services.kysely)
+    await sql`UPDATE learning_vector_turn_experiments SET snapshot=${JSON.stringify(before)}::text::jsonb,status='running' WHERE run_id=${whole}::uuid`.execute(services.kysely)
     const reused = await pass(whole)
     console.log(`[vte] whole-message pass row: ${(await stored(whole)).bytes} bytes`)
     expect({ inputHash: reused.inputHash, prompt: reused.prompt, evidence: reused.evidence }).toEqual({ inputHash: graded.inputHash, prompt: graded.prompt, evidence: graded.evidence })

@@ -61,7 +61,7 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
   beforeAll(async () => {
     db = new Client({ connectionString: url! })
     await db.connect()
-    await q(`INSERT INTO learning_policy_settings(config_key,settings,updated_by,updated_at) VALUES('default',$1::jsonb,'restart-test',now())
+    await q(`INSERT INTO learning_policy_settings(config_key,settings,updated_by,updated_at) VALUES('default',$1::text::jsonb,'restart-test',now())
       ON CONFLICT(config_key) DO UPDATE SET settings=EXCLUDED.settings`, [JSON.stringify({ ...DEFAULT_LEARNING_POLICY, gradingReplicates: 2 })])
   })
   // A failed test leaves its worker running on the shared queue schema, where it would take the next test's jobs.
@@ -87,7 +87,7 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
     const runId = randomUUID()
     const userId = `restart-user-${randomUUID()}`
     const snapshot = { ...built, evidence, prior: null, model: ASSESSMENT_MODEL, promptRevision: 'restart-test', indexStartedAt: new Date().toISOString() }
-    await q(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,$2,$1,$3,$4,$5,$6::jsonb)`,
+    await q(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,$2,$1,$3,$4,$5,$6::text::jsonb)`,
       [runId, userId, conceptId, built.nodeVersion, `${built.inputHash}-${runId}`, JSON.stringify(snapshot)])
     const answer = JSON.stringify({ proposals: [{ conceptId, nodeVersion: built.nodeVersion, understandingPercent: 40, confidence: 'medium', demonstrated: [], gaps: [], nextCheck: 'Explain it.', needsReview: true }] })
     return { runId, answer, calls: fakeCli(scratch, runId, answer, 0).calls }

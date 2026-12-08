@@ -22,7 +22,7 @@ export const startLearningHindsightNativePilot = pikkuFunc({
     await startPilotWorkflowOnce({
       reserve: async () => {
         const reserved = await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET
-          config=jsonb_set(config,'{nativePilot}',COALESCE(config->'nativePilot','{}'::jsonb)||$2::jsonb)
+          config=jsonb_set(config,'{nativePilot}',COALESCE(config->'nativePilot','{}'::jsonb)||$2::text::jsonb)
           WHERE run_id=$1 AND status='queued' AND config->>'contextStrategy'=$3
             AND config->'nativePilot'->>'workflowStartState' IS NULL RETURNING run_id`,
         [input.runId, JSON.stringify({ workflowStartState: 'reserved', workflowStartReservedAt: new Date().toISOString() }), HINDSIGHT_AGY_NATIVE_PILOT_STRATEGY])
@@ -31,12 +31,12 @@ export const startLearningHindsightNativePilot = pikkuFunc({
       start: async () => (await rpc.startWorkflow('learningHindsightNativePilotWorkflow', input, { wire: { type: 'http', pikkuUserId: session.userId } })).runId,
       checkpointStarted: async workflowRunId => {
         await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET config=jsonb_set(config,'{nativePilot}',
-          COALESCE(config->'nativePilot','{}'::jsonb)||$2::jsonb) WHERE run_id=$1`,
+          COALESCE(config->'nativePilot','{}'::jsonb)||$2::text::jsonb) WHERE run_id=$1`,
         [input.runId, JSON.stringify({ workflowStartState: 'started', workflowRunId })])
       },
       markUncertain: async message => {
         await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET config=jsonb_set(config,'{nativePilot}',
-          COALESCE(config->'nativePilot','{}'::jsonb)||$2::jsonb) WHERE run_id=$1`,
+          COALESCE(config->'nativePilot','{}'::jsonb)||$2::text::jsonb) WHERE run_id=$1`,
         [input.runId, JSON.stringify({ workflowStartState: 'uncertain', workflowStartError: message.slice(0, 4_000) })])
       },
     })

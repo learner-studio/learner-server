@@ -16,7 +16,7 @@ export async function tagRun(runId:string,caseId?:string,arm?:TagArm):Promise<Ta
 }
 export async function saveTagManifest(runId:string,userId:string,manifest:TagManifest){
  await metaDbWithClient(async c=>{await c.query('BEGIN');try{
- await c.query('INSERT INTO learning_concept_tag_experiments(run_id,user_id,manifest) VALUES($1,$2,$3::jsonb) ON CONFLICT DO NOTHING',[runId,userId,JSON.stringify(manifest)])
+ await c.query('INSERT INTO learning_concept_tag_experiments(run_id,user_id,manifest) VALUES($1,$2,$3::text::jsonb) ON CONFLICT DO NOTHING',[runId,userId,JSON.stringify(manifest)])
  for(const item of manifest.cases)for(const arm of manifest.arms)await c.query('INSERT INTO learning_concept_tag_items(run_id,case_id,arm) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[runId,item.id,arm])
  await c.query('COMMIT')
  }catch(e){await c.query('ROLLBACK');throw e}})
@@ -45,6 +45,6 @@ export async function executeTagOnce(runId:string,caseId:string,arm:TagArm,provi
  let value:{ids:string[];raw:string;request:unknown;returnedModel:string|null;usage:unknown}={ids:[],raw:'',request:null,returnedModel:null,usage:null},error:string|null=null
  try{value=await provider()}catch(e){error=e instanceof Error?e.message:'Provider failure';if(e instanceof TagProviderFailure)value={...value,raw:e.raw,request:e.request}}
  const receipt:TagReceipt={...value,error,valid:error===null,startedAt,completedAt:new Date().toISOString(),latencyMs:performance.now()-start,queueWaitMs:Date.parse(startedAt)-queued,endToEndMs:Date.now()-queued,providerMode:row.manifest.providerMode,synthetic:row.manifest.synthetic}
- await q('UPDATE learning_concept_tag_items SET receipt=$4::jsonb WHERE run_id=$1 AND case_id=$2 AND arm=$3 AND receipt IS NULL',[runId,caseId,arm,JSON.stringify(receipt)])
+ await q('UPDATE learning_concept_tag_items SET receipt=$4::text::jsonb WHERE run_id=$1 AND case_id=$2 AND arm=$3 AND receipt IS NULL',[runId,caseId,arm,JSON.stringify(receipt)])
  return receipt
 }

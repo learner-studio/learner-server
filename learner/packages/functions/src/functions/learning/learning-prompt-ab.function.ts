@@ -73,12 +73,12 @@ export const startLearningPromptAb = pikkuFunc({title:'Freeze Consolidator v2 pa
                 const prompt=arm==='old'?snap.prompt:breadcrumbPrompt(snap.prompt,breadcrumbs)
                 const snapshot={...snap,prompt,experimentId:data.runId,model:ASSESSMENT_MODEL,promptRevision:arm==='old'?snap.promptRevision:'curriculum-grounded-v1',indexStartedAt:new Date().toISOString()}
                 await client.query(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot)
-                  VALUES($1,$2,$1,$3,$4,$5,$6::jsonb)`,[id,session.userId,conceptId,source.nodeVersion,promptAbHash([data.runId,arm,inputHash,prompt]),JSON.stringify(snapshot)])
+                  VALUES($1,$2,$1,$3,$4,$5,$6::text::jsonb)`,[id,session.userId,conceptId,source.nodeVersion,promptAbHash([data.runId,arm,inputHash,prompt]),JSON.stringify(snapshot)])
               }
               items.push({conceptId,title,ordinal,sourceRunId:source.runId,inputHash,breadcrumbs,baselineRunId,treatmentRunId})
             }
             const manifest={name:`Consolidator v2 — 50 concepts · ${data.runId.slice(0,8)}`,description:'Added curriculum breadcrumbs, explicit learning-objective scope and citation-grounding instructions. Matcher, evidence, prior state, model and output schema unchanged. Uniform seeded random 50 from all current concepts with saved assessment inputs; frozen latest saved input per concept, not a fresh retrieval. No live mastery writes.',seed:data.seed,eligibleConcepts:rows.length,items,model:ASSESSMENT_MODEL,concurrency:9,code:{gitRevision,sourceHash:promptAbHash(codeFiles),files:codeFiles}}
-            await client.query('INSERT INTO learning_consolidator_prompt_experiments(run_id,user_id,seed,manifest) VALUES($1,$2,$3,$4::jsonb)',[data.runId,session.userId,data.seed,JSON.stringify(manifest)])
+            await client.query('INSERT INTO learning_consolidator_prompt_experiments(run_id,user_id,seed,manifest) VALUES($1,$2,$3,$4::text::jsonb)',[data.runId,session.userId,data.seed,JSON.stringify(manifest)])
             await client.query('COMMIT')
           }catch(error){await client.query('ROLLBACK');throw error}
         })

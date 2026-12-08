@@ -39,7 +39,7 @@ export async function freezeCurriculumPurge(curriculumId: string, requestedBy: s
   return metaDbWithClient(async (client) => {
     await client.query('BEGIN')
     try {
-      await client.query('INSERT INTO learning_curriculum_purges(purge_id,curriculum_id,title,source_kind,requested_by,options) VALUES($1,$2,$3,$4,$5,$6::jsonb)',
+      await client.query('INSERT INTO learning_curriculum_purges(purge_id,curriculum_id,title,source_kind,requested_by,options) VALUES($1,$2,$3,$4,$5,$6::text::jsonb)',
         [purgeId, curriculumId, curriculum?.title ?? null, curriculum?.source_kind ?? null, requestedBy, JSON.stringify(options)])
       // Members of the tree, plus anything still carrying the generated id
       // prefix (a curriculum removed by an older path left those behind).
@@ -77,7 +77,7 @@ async function inPurge(purgeId: string, fn: (client: MetaPgClient, concepts: str
     try {
       await client.query("SELECT set_config('learner.curriculum_purge',$1,true)", [purgeId])
       const counts = await fn(client, `(SELECT concept_id FROM learning_curriculum_purge_concepts WHERE purge_id='${purgeId}'::uuid)`)
-      await client.query("UPDATE learning_curriculum_purges SET counts=counts||$2::jsonb WHERE purge_id=$1", [purgeId, JSON.stringify(counts)])
+      await client.query("UPDATE learning_curriculum_purges SET counts=counts||$2::text::jsonb WHERE purge_id=$1", [purgeId, JSON.stringify(counts)])
       await client.query('COMMIT')
       return counts
     } catch (error) { await client.query('ROLLBACK'); throw error }

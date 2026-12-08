@@ -54,8 +54,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('mastery notifications (learner_
     const messageId = `msg-${runId}`
     const withEvidence = { ...snapshot, evidence: [{ id: messageId, role: 'user', occurredAt: said(r), text: 't' }] }
     await query(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot,created_at)
-      VALUES($1,$2,$1,$3,'v','h',$4::jsonb,$5)`, [runId, user, conceptId, JSON.stringify(withEvidence), at(r.day, 11)])
-    await query('INSERT INTO learning_concept_assessment_receipts(run_id,receipt,completed_at) VALUES($1,$2::jsonb,$3)', [runId, JSON.stringify({ ...JSON.parse(receipt(conceptId, r, messageId)), ...extra }), r.time ?? at(r.day)])
+      VALUES($1,$2,$1,$3,'v','h',$4::text::jsonb,$5)`, [runId, user, conceptId, JSON.stringify(withEvidence), at(r.day, 11)])
+    await query('INSERT INTO learning_concept_assessment_receipts(run_id,receipt,completed_at) VALUES($1,$2::text::jsonb,$3)', [runId, JSON.stringify({ ...JSON.parse(receipt(conceptId, r, messageId)), ...extra }), r.time ?? at(r.day)])
     return runId
   }
   const manual = (conceptId: string, r: Reading, user = userId) => run(conceptId, { prompt: 'p' }, r, user)
@@ -64,7 +64,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('mastery notifications (learner_
   /** A vector-turn pass of one or more parts; `status` is the pass's own. */
   const pass = async (conceptId: string, parts: Reading[], status = 'completed', purpose = 'live') => {
     const passId = randomUUID()
-    await query(`INSERT INTO learning_vector_turn_experiments(run_id,user_id,config,status) VALUES($1,$2,$3::jsonb,$4)`, [passId, userId, JSON.stringify({ purpose }), status])
+    await query(`INSERT INTO learning_vector_turn_experiments(run_id,user_id,config,status) VALUES($1,$2,$3::text::jsonb,$4)`, [passId, userId, JSON.stringify({ purpose }), status])
     const ids: string[] = []
     for (const [part, r] of parts.entries()) {
       const id = await run(conceptId, { experimentId: passId }, r)
@@ -206,8 +206,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('mastery notifications (learner_
     const runAs = async (runId: string, source: string, day: number) => {
       const messageId = `msg-${runId}`
       await query(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot,created_at)
-        VALUES($1,$2,$1,$3,'v','h',$4::jsonb,$5)`, [runId, userId, loop, JSON.stringify({ prompt: 'p', evidence: [{ id: messageId, role: 'user', occurredAt: at(day, 10), text: 't' }] }), at(day, 11)])
-      await query('INSERT INTO learning_concept_assessment_receipts(run_id,receipt,completed_at) VALUES($1,$2::jsonb,$3)',
+        VALUES($1,$2,$1,$3,'v','h',$4::text::jsonb,$5)`, [runId, userId, loop, JSON.stringify({ prompt: 'p', evidence: [{ id: messageId, role: 'user', occurredAt: at(day, 10), text: 't' }] }), at(day, 11)])
+      await query('INSERT INTO learning_concept_assessment_receipts(run_id,receipt,completed_at) VALUES($1,$2::text::jsonb,$3)',
         [runId, JSON.stringify({ ...JSON.parse(receipt(loop, { pct: 40, conf: 'medium', day, status: 'unchanged' }, messageId)), reusedRunId: source }), at(day)])
     }
     await runAs(a, b, 1)

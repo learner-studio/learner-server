@@ -59,10 +59,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('mastery change statistics (lear
     const snapshot = { prompt, ...(opts.prior === undefined ? {} : { prior: { understandingPercent: opts.prior, confidence: 'medium' } }), promptRevision: opts.revision ?? 'rev', model: { backend: LIVE_GRADER_MODEL.split('/')[0], model: LIVE_GRADER_MODEL.split('/')[1], effort: LIVE_GRADER_MODEL.split('/')[2] },
       evidence: [{ id: opts.evidenceKey ?? `m-${runId}`, role: opts.role ?? 'user', occurredAt: said, text: 't' }], ...(opts.experimentId ? { experimentId: opts.experimentId } : {}) }
     if (opts.model) snapshot.model = { backend: 'x', model: opts.model, effort: 'y' }
-    await query(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot,created_at) VALUES($1,$2,$1,$3,'v','h',$4::jsonb,$5)`, [runId, userId, conceptId, JSON.stringify(snapshot), graded])
+    await query(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot,created_at) VALUES($1,$2,$1,$3,'v','h',$4::text::jsonb,$5)`, [runId, userId, conceptId, JSON.stringify(snapshot), graded])
     if (opts.replicates) await query('INSERT INTO learning_concept_assessment_replicate_plans(run_id,replicates) VALUES($1,$2)', [runId, opts.replicates])
     const receipt = { status: 'completed', completedAt: graded, assessment: { conceptId, understandingPercent: pct, confidence: conf, demonstrated: opts.uncited ? [] : [{ quote: 'q', sourceId: snapshot.evidence[0]!.id, description: 'd' }], gaps: [], nextCheck: 'n', needsReview: true } }
-    await query('INSERT INTO learning_concept_assessment_receipts(run_id,receipt,completed_at) VALUES($1,$2::jsonb,$3)', [runId, JSON.stringify(receipt), graded])
+    await query('INSERT INTO learning_concept_assessment_receipts(run_id,receipt,completed_at) VALUES($1,$2::text::jsonb,$3)', [runId, JSON.stringify(receipt), graded])
     if (opts.replicates) await query(`INSERT INTO learning_concept_assessment_replicate_summaries(run_id,replicates,mean_percent,display_percent,sd,confidence,combined_at) VALUES($1,$2,$3,$4,0,$5,$6)`,
       [runId, opts.replicates, opts.mean ?? pct, Math.round((opts.mean ?? pct) / 5) * 5, conf, opts.combinedAt ?? graded])
     return runId
@@ -140,7 +140,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('mastery change statistics (lear
 
   /** A live turn of `session` at `when`; `probe` delivers a probe of that concept, `taught` lists the concepts its guidance taught. */
   const turn = (session: string, when: string, opts: { probe?: string; taught?: string[] } = {}) => query(`INSERT INTO learning_live_feedback_turns(user_id,session_id,turn_id,message,foundation_first,catalog_version,feedback,created_at,probe_concept_id,probe_outcome)
-    VALUES($1,$2,$3,'m',false,'v',$4::jsonb,$5,$6,$7)`, [userId, `${tag}-${session}`, randomUUID(), JSON.stringify({ matches: [], taughtConceptIds: opts.taught ?? [] }), when, opts.probe ?? null, opts.probe ? 'delivered' : null])
+    VALUES($1,$2,$3,'m',false,'v',$4::text::jsonb,$5,$6,$7)`, [userId, `${tag}-${session}`, randomUUID(), JSON.stringify({ matches: [], taughtConceptIds: opts.taught ?? [] }), when, opts.probe ?? null, opts.probe ? 'delivered' : null])
   const plus = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString()
 
   test('probe answers (S-A): a cited learner message by two minutes after the next turn began; not later that day, not another clock', async () => {
@@ -404,7 +404,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('mastery change statistics (lear
       const mine = cases.filter((c) => c.noise === noise && c.drift === drift)
       // The window sums come from BLIND_BEFORE itself, as the feed and the strip compute them.
       const rows = (await query<{ i: number; g: boolean; w: boolean }>(
-        `WITH x AS (SELECT v.*, to_timestamp(v.ms / 1000.0) AS at, to_timestamp(v.gms / 1000.0) AS graded FROM jsonb_to_recordset($6::jsonb) AS v(i int, j int, ms bigint, gms bigint, blind_percent numeric, blind_gradings int, blind_runs int, blind_confidence text, blind_revision text)),
+        `WITH x AS (SELECT v.*, to_timestamp(v.ms / 1000.0) AS at, to_timestamp(v.gms / 1000.0) AS graded FROM jsonb_to_recordset($6::text::jsonb) AS v(i int, j int, ms bigint, gms bigint, blind_percent numeric, blind_gradings int, blind_runs int, blind_confidence text, blind_revision text)),
          h AS (SELECT v.*, ${BLIND_BEFORE('v', 'v.blind_runs', 'v.at', 'v.graded')} FROM x v WINDOW blind_before AS (PARTITION BY v.i, v.blind_revision ORDER BY v.j ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING))
          SELECT h.i, ${BLIND_GAIN(P, GAIN_MIN_POINTS, 'h', 'h.blind_runs', 'h.at', 'h.graded')} AS g, ${BLIND_WITHHELD_FOR_DRIFT(P, GAIN_MIN_POINTS, 'h', 'h.blind_runs', 'h.at', 'h.graded')} AS w
          FROM h WHERE h.j = (SELECT max(j) FROM x WHERE x.i = h.i)`,

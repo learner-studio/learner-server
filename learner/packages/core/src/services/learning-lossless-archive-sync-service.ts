@@ -316,10 +316,10 @@ export class LearningLosslessArchiveSyncService {
     for (const gap of gaps) {
       const details = JSON.stringify({ provider: gap.provider, rootId: gap.rootId, relativePathDigest: gap.relativePathDigest })
       await sql`INSERT INTO learning_archive_errors (run_id,error_code,error_message,retryable,is_gap,details)
-        SELECT ${runId}::uuid, ${gap.code}, 'Inventory coverage gap', true, true, ${details}::jsonb
+        SELECT ${runId}::uuid, ${gap.code}, 'Inventory coverage gap', true, true, ${details}::text::jsonb
         WHERE NOT EXISTS (
           SELECT 1 FROM learning_archive_errors
-           WHERE run_id = ${runId}::uuid AND error_code = ${gap.code} AND details = ${details}::jsonb
+           WHERE run_id = ${runId}::uuid AND error_code = ${gap.code} AND details = ${details}::text::jsonb
         )`.execute(this.kysely)
     }
   }
@@ -348,17 +348,17 @@ export class LearningLosslessArchiveSyncService {
       const next = JSON.stringify({ generation, cursor: scan.nextOffset,
         discardingOversizeRecord: scan.discardingOversizeRecord })
       await sql`UPDATE learning_archive_sources
-        SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{referenceScan}',${next}::jsonb,true), updated_at=NOW()
+        SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),'{referenceScan}',${next}::text::jsonb,true), updated_at=NOW()
         WHERE source_id=${plan.sourceId}::uuid AND generation=${generation}`.execute(this.kysely)
       for (const gap of scan.gaps) {
         const details = JSON.stringify({ provenanceUri: gap.provenanceUri, locatorDigest: gap.locatorDigest ?? null })
         await sql`INSERT INTO learning_archive_errors
           (run_id,source_id,generation,error_code,error_message,retryable,is_gap,details)
           SELECT ${runId}::uuid,${plan.sourceId}::uuid,${generation},${`reference-${gap.code}`},
-            'Structured attachment reference could not be covered automatically',true,true,${details}::jsonb
+            'Structured attachment reference could not be covered automatically',true,true,${details}::text::jsonb
           WHERE NOT EXISTS (SELECT 1 FROM learning_archive_errors
             WHERE run_id=${runId}::uuid AND source_id=${plan.sourceId}::uuid
-              AND generation=${generation} AND error_code=${`reference-${gap.code}`} AND details=${details}::jsonb)`.execute(this.kysely)
+              AND generation=${generation} AND error_code=${`reference-${gap.code}`} AND details=${details}::text::jsonb)`.execute(this.kysely)
       }
       return { gaps: scan.gaps.length, bytesRead: scan.bytesScanned }
     } catch (error) {
@@ -368,10 +368,10 @@ export class LearningLosslessArchiveSyncService {
       await sql`INSERT INTO learning_archive_errors
         (run_id,source_id,generation,error_code,error_message,retryable,is_gap,details)
         SELECT ${runId}::uuid,${plan.sourceId}::uuid,${generation},${code},
-          'Bounded attachment reference metadata scan could not complete',true,true,${details}::jsonb
+          'Bounded attachment reference metadata scan could not complete',true,true,${details}::text::jsonb
         WHERE NOT EXISTS (SELECT 1 FROM learning_archive_errors
           WHERE run_id=${runId}::uuid AND source_id=${plan.sourceId}::uuid
-            AND generation=${generation} AND error_code=${code} AND details=${details}::jsonb)`.execute(this.kysely)
+            AND generation=${generation} AND error_code=${code} AND details=${details}::text::jsonb)`.execute(this.kysely)
       return { gaps: 1, bytesRead: 0 }
     }
   }

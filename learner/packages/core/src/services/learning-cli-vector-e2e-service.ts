@@ -319,7 +319,7 @@ export class LearningCliVectorE2EService {
           if (row.archiveRunId) counts.archiveRuns = await affected(sql`DELETE FROM learning_archive_runs WHERE run_id=${row.archiveRunId}::uuid`)
           counts.archiveBlobs = await affected(sql`DELETE FROM learning_archive_blobs blob WHERE encode(blob.sha256,'hex')=ANY(${row.blobSha256}::text[])
             AND NOT EXISTS(SELECT 1 FROM learning_archive_version_chunks chunk WHERE chunk.blob_sha256=blob.sha256)`)
-          await sql`UPDATE learning_cli_vector_e2e_runs SET status='cleanup_pending',cleanup_counts=${JSON.stringify(counts)}::jsonb,updated_at=NOW()
+          await sql`UPDATE learning_cli_vector_e2e_runs SET status='cleanup_pending',cleanup_counts=${JSON.stringify(counts)}::text::jsonb,updated_at=NOW()
             WHERE run_id=${runId}::uuid`.execute(trx)
         })
         return true

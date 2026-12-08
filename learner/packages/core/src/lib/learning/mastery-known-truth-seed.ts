@@ -68,13 +68,13 @@ export async function seedSimLearner(query: QueryFn, s: SimLearner, opts: { phas
       evidence,
     }
     await query(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot,created_at)
-      VALUES($1,$2,$1,$3,'v',$1,$4::jsonb,$5)`, [runId, userId, conceptId, JSON.stringify(snapshot), new Date(graded).toISOString()])
+      VALUES($1,$2,$1,$3,'v',$1,$4::text::jsonb,$5)`, [runId, userId, conceptId, JSON.stringify(snapshot), new Date(graded).toISOString()])
     const replicated = s.k > 1
     if (replicated) await query('INSERT INTO learning_concept_assessment_replicate_plans(run_id,replicates) VALUES($1,$2)', [runId, s.k])
     const receipt = { status: 'completed', completedAt: new Date(graded).toISOString(), assessment: {
       conceptId, understandingPercent: r.anchored, confidence: r.counted ? 'medium' : 'low',
       demonstrated: uncited ? [] : [{ quote: 'q', sourceId: messageId, description: 'd' }], gaps: [], nextCheck: 'n', needsReview: true } }
-    await query('INSERT INTO learning_concept_assessment_receipts(run_id,receipt,completed_at) VALUES($1,$2::jsonb,$3)', [runId, JSON.stringify(receipt), new Date(graded).toISOString()])
+    await query('INSERT INTO learning_concept_assessment_receipts(run_id,receipt,completed_at) VALUES($1,$2::text::jsonb,$3)', [runId, JSON.stringify(receipt), new Date(graded).toISOString()])
     if (replicated) {
       // An uncounted reading's blind gradings are uncounted too (the simulator draws one confidence per reading).
       const c = combineReplicates(r.blind.map((percent) => ({ percent, confidence: r.counted ? 'medium' : 'low' })))
@@ -84,7 +84,7 @@ export async function seedSimLearner(query: QueryFn, s: SimLearner, opts: { phas
     if (r.probe) {
       const session = `kt-${opts.tag}-${runId}`
       await query(`INSERT INTO learning_live_feedback_turns(user_id,session_id,turn_id,message,foundation_first,catalog_version,feedback,created_at,probe_concept_id,probe_outcome)
-        VALUES($1,$2,$3,'m',false,'v',$4::jsonb,$5,$6,'delivered'), ($1,$2,$7,'m',false,'v',$4::jsonb,$8,NULL,NULL)`,
+        VALUES($1,$2,$3,'m',false,'v',$4::text::jsonb,$5,$6,'delivered'), ($1,$2,$7,'m',false,'v',$4::text::jsonb,$8,NULL,NULL)`,
         [userId, session, randomUUID(), JSON.stringify({ matches: [], taughtConceptIds: [] }), new Date(said - 60_000).toISOString(), conceptId, randomUUID(), new Date(said + 30_000).toISOString()])
     }
   }

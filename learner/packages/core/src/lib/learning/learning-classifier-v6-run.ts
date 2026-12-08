@@ -85,7 +85,7 @@ export async function runClassifierV6Attempt(llm: Llm, runId: string, attempt: n
           const claimed = await client.query(
             `UPDATE learning_extraction_benchmark_cases SET status='running',
              judge_output=jsonb_set(COALESCE(judge_output, '{"judged":false,"classifierVersion":6,"attempts":[]}'::jsonb),
-               '{attempts}', COALESCE(judge_output->'attempts','[]'::jsonb) || $3::jsonb)
+               '{attempts}', COALESCE(judge_output->'attempts','[]'::jsonb) || $3::text::jsonb)
              WHERE run_id=$1 AND case_id=$2 AND status IN ('pending','running')
                AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(judge_output->'attempts','[]'::jsonb)) a WHERE (a->>'number')::int >= $4)`,
             [runId, item.caseId, JSON.stringify([{ number: attempt, batchId, state: 'started' }]), attempt],
@@ -100,7 +100,7 @@ export async function runClassifierV6Attempt(llm: Llm, runId: string, attempt: n
     const previous = (await metaDbQuery<{ raw: string; error: string }>(
       `SELECT a->>'raw' AS raw,a->>'error' AS error FROM learning_extraction_benchmark_runs,
        jsonb_array_elements(COALESCE(config->'attemptAudit','[]'::jsonb)) a
-       WHERE run_id=$1 AND a->>'state'='rejected' AND a->'caseIds' @> $2::jsonb ORDER BY (a->>'attempt')::int DESC LIMIT 1`, [runId, JSON.stringify([batch[0]!.caseId])],
+       WHERE run_id=$1 AND a->>'state'='rejected' AND a->'caseIds' @> $2::text::jsonb ORDER BY (a->>'attempt')::int DESC LIMIT 1`, [runId, JSON.stringify([batch[0]!.caseId])],
     )).rows[0]
     const prompt = classifierV6PromptForConfig(batch, run.config, previous ? { raw: previous.raw.slice(0, 12_000), error: previous.error.slice(0, 4_000) } : undefined)
     const outputSchema = classifierV6OutputSchema(batch)
@@ -151,7 +151,7 @@ export async function runClassifierV6Attempt(llm: Llm, runId: string, attempt: n
         const currentRun = await client.query<{ status: string }>('SELECT status FROM learning_extraction_benchmark_runs WHERE run_id=$1 FOR UPDATE', [runId])
         if (!currentRun.rows[0] || currentRun.rows[0].status === 'cancelled') throw new Error('Run cancelled before persistence')
         await client.query(
-          `UPDATE learning_extraction_benchmark_runs SET config=jsonb_set(config,'{attemptAudit}',COALESCE(config->'attemptAudit','[]'::jsonb) || $2::jsonb) WHERE run_id=$1`,
+          `UPDATE learning_extraction_benchmark_runs SET config=jsonb_set(config,'{attemptAudit}',COALESCE(config->'attemptAudit','[]'::jsonb) || $2::text::jsonb) WHERE run_id=$1`,
           [runId, JSON.stringify([{ attempt, batchId, caseIds: batch.map((item) => item.caseId), state, raw, error, inputTokens, outputTokens, durationMs,
             prompt, promptHash: createHash('sha256').update(prompt).digest('hex'), promptHashAlgorithm: 'sha256', promptBytes: Buffer.byteLength(prompt, 'utf8'),
             promptReconstruction: { classifierPromptRevision: run.config.classifierPromptRevision ?? 4, contextStrategy: run.config.contextStrategy ?? 'preceding-conversation-v1', catalogHash: run.config.catalogHash, caseIds: batch.map((item) => item.caseId) },
@@ -163,10 +163,10 @@ export async function runClassifierV6Attempt(llm: Llm, runId: string, attempt: n
           const itemError = classification ? null : rowErrors.get(item.caseId) ?? error
           const audit: Audit = { judged: false, classifierVersion: 6, attempts: [...(audits.get(item.caseId)?.attempts ?? []), { number: attempt, batchId, state: itemState, ...(itemError ? { error: itemError } : {}) }] }
           const status = classification ? 'completed' : attempt === maxAttempts ? 'failed' : 'pending'
-          await client.query('UPDATE learning_extraction_benchmark_cases SET status=$3, judge_output=$4::jsonb,error=$5 WHERE run_id=$1 AND case_id=$2', [runId, item.caseId, status, JSON.stringify(audit), itemError])
+          await client.query('UPDATE learning_extraction_benchmark_cases SET status=$3, judge_output=$4::text::jsonb,error=$5 WHERE run_id=$1 AND case_id=$2', [runId, item.caseId, status, JSON.stringify(audit), itemError])
           if (status !== 'pending') await client.query(
             `INSERT INTO learning_extraction_benchmark_results (run_id,case_id,model,effort,status,extraction,duration_ms,input_tokens,output_tokens,error)
-             VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10) ON CONFLICT (run_id,case_id,model,effort) DO NOTHING`,
+             VALUES ($1,$2,$3,$4,$5,$6::text::jsonb,$7,$8,$9,$10) ON CONFLICT (run_id,case_id,model,effort) DO NOTHING`,
             [runId, item.caseId, run.config.model, run.config.effort, status, classification ? JSON.stringify(classification) : null, durationMs, inputTokens, outputTokens, itemError],
           )
         }
@@ -228,7 +228,7 @@ export async function finalizeClassifierV6(runId: string) {
   const summary = { classifierVersion: 6, total: cases.length, completed, failed, ...comparison, semanticReview: 'pending', masteryPromotions: 0 }
   const runOutputTokens = typeof (comparison.arm as { outputTokens?: unknown } | undefined)?.outputTokens === 'number'
     ? (comparison.arm as { outputTokens: number }).outputTokens : null
-  await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status=$2,summary=$3::jsonb,output_tokens=$4,completed_at=now() WHERE run_id=$1 AND status <> 'cancelled'`,
+  await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status=$2,summary=$3::text::jsonb,output_tokens=$4,completed_at=now() WHERE run_id=$1 AND status <> 'cancelled'`,
     [runId, summary.failed ? 'partial' : 'completed', JSON.stringify(summary), runOutputTokens])
   return summary
 }

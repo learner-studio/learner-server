@@ -66,7 +66,7 @@ export async function callRow(runId: string) {
 }
 async function insertCall(query: typeof q, input: { runId: string; userId: string; conceptId: string; nodeVersion: string; inputHash: string; snapshot: unknown }) {
   await query(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot)
-    VALUES($1,$2,$1,$3,$4,$5,$6::jsonb) ON CONFLICT DO NOTHING`, [input.runId, input.userId, input.conceptId, input.nodeVersion, input.inputHash, JSON.stringify(input.snapshot)])
+    VALUES($1,$2,$1,$3,$4,$5,$6::text::jsonb) ON CONFLICT DO NOTHING`, [input.runId, input.userId, input.conceptId, input.nodeVersion, input.inputHash, JSON.stringify(input.snapshot)])
 }
 /** The frozen history lives in the baseline call's snapshot, which the immutability trigger protects. */
 export async function frozenHistory(item: GradingItem) {
@@ -93,7 +93,7 @@ export async function freezeIncrementalGrading(runId: string, deps: { vectors: L
     if (!ownsSample(sample) || sample.user_id !== row.user_id) throw new Error('Sample round must be an owned round that froze its own sample')
     const manifest: GradingManifest = { ...row.manifest, frozen: true, sampleRunId: sample.run_id, increments: request.increments, items: sample.manifest.items, skipped: [], code,
       description: `${row.manifest.description} Reuses sample ${sample.run_id}: same frozen histories, v5 baseline and golden set.` }
-    await q('UPDATE learning_consolidator_prompt_experiments SET manifest=$2::jsonb,status=$3 WHERE run_id=$1 AND NOT (manifest->>\'frozen\')::boolean', [runId, JSON.stringify(manifest), 'frozen'])
+    await q('UPDATE learning_consolidator_prompt_experiments SET manifest=$2::text::jsonb,status=$3 WHERE run_id=$1 AND NOT (manifest->>\'frozen\')::boolean', [runId, JSON.stringify(manifest), 'frozen'])
     return summaryOfFreeze((await gradingExperiment(runId)).manifest)
   }
   const graphs = await deps.curricula.listGraphs()
@@ -150,7 +150,7 @@ export async function freezeIncrementalGrading(runId: string, deps: { vectors: L
       const manifest: GradingManifest = { ...row.manifest, frozen: true, sampleRunId: runId, increments: request.increments, items, skipped, code,
         selection: { rule: request.conceptIds?.length ? 'probe-slice: the named concepts, in order' : SAMPLE_RULE, poolSize: pool.length, eligible: eligible.length, quotas: choice.quotas, strata: choice.strata, bands },
         description: `${row.manifest.description} Sample: ${items.length} concepts (${JSON.stringify(bands)}), each history = newest whole matching turns within ${request.historyBytes} bytes, replayed in time order.` }
-      await client.query('UPDATE learning_consolidator_prompt_experiments SET manifest=$2::jsonb,status=$3 WHERE run_id=$1', [runId, JSON.stringify(manifest), 'frozen'])
+      await client.query('UPDATE learning_consolidator_prompt_experiments SET manifest=$2::text::jsonb,status=$3 WHERE run_id=$1', [runId, JSON.stringify(manifest), 'frozen'])
       await client.query('COMMIT')
     } catch (error) { await client.query('ROLLBACK'); throw error }
   })
@@ -182,7 +182,7 @@ async function freezePooled(row: GradingRow, sources: string[], cache: Awaited<R
     selection: { rule: 'pooled: the union of the named rounds\' frozen samples, first occurrence wins', sources, bands, ceiling: items.filter(i => i.ceilingRunId).map(i => i.conceptId),
       warmPrior: { source: 'learning_concept_assessment_cache at freeze', newestAssessedAt: assessedAt.length ? new Date(Math.max(...assessedAt)).toISOString() : null, missing: items.filter(i => !i.warmPrior).length, driftFromFrozenPublished: drift } },
     description: `${row.manifest.description} Pooled sample of ${items.length} concepts from ${sources.join(', ')} (${JSON.stringify(bands)}): same frozen histories and v5 baselines; golden graded afresh by this round.` }
-  await q('UPDATE learning_consolidator_prompt_experiments SET manifest=$2::jsonb,status=$3 WHERE run_id=$1 AND NOT (manifest->>\'frozen\')::boolean', [runId, JSON.stringify(manifest), 'frozen'])
+  await q('UPDATE learning_consolidator_prompt_experiments SET manifest=$2::text::jsonb,status=$3 WHERE run_id=$1 AND NOT (manifest->>\'frozen\')::boolean', [runId, JSON.stringify(manifest), 'frozen'])
   return summaryOfFreeze((await gradingExperiment(runId)).manifest)
 }
 const summaryOfFreeze = (m: GradingManifest) => ({ items: m.items.length, increments: Array.from({ length: m.increments }, (_, i) => i), arms: m.arms.map(a => a.name), sampleRunId: m.sampleRunId })
@@ -319,7 +319,7 @@ export async function executeIncrementCall(runId: string, llm: Pick<LLMService, 
   if (row.snapshot.callKind !== 'increment') throw new Error('Not an increment call')
   const blank = (status: string, error: string | null) => ({ status, assessment: null, raw: '', error, durationMs: 0, inputTokens: null, outputTokens: null, completedAt: new Date().toISOString(), masteryWrites: 0 as const })
   if (!row.snapshot.evidence.some((m: { role: string; text: string }) => m.role === 'user' && m.text.trim())) {
-    await q('INSERT INTO learning_concept_assessment_receipts(run_id,receipt) VALUES($1,$2::jsonb) ON CONFLICT DO NOTHING', [runId, JSON.stringify(blank('no_evidence', null))])
+    await q('INSERT INTO learning_concept_assessment_receipts(run_id,receipt) VALUES($1,$2::text::jsonb) ON CONFLICT DO NOTHING', [runId, JSON.stringify(blank('no_evidence', null))])
     return { runId, status: 'no_evidence' }
   }
   return fencedCall(row, leases, async (durable) => {
@@ -363,7 +363,7 @@ export async function labelGolden(runId: string) {
         : { percent: null, status: 'failed', runId: item.ceilingRunId }
     }
   }
-  await q(`UPDATE learning_consolidator_prompt_experiments SET manifest=jsonb_set(manifest,'{golden}',$2::jsonb),status='golden_labelled' WHERE run_id=$1 AND manifest->'golden' IS NULL`, [runId, JSON.stringify(golden)])
+  await q(`UPDATE learning_consolidator_prompt_experiments SET manifest=jsonb_set(manifest,'{golden}',$2::text::jsonb),status='golden_labelled' WHERE run_id=$1 AND manifest->'golden' IS NULL`, [runId, JSON.stringify(golden)])
   return (await gradingExperiment(runId)).manifest.golden!
 }
 

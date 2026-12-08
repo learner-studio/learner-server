@@ -55,8 +55,8 @@ export class LearningEpisodeStore {
       ) VALUES (
         ${parsed.artifactId}::uuid, ${parsed.sourceEpisodeKey}, ${parsed.sourceFingerprint},
         ${parsed.groupingVersion}, 'canonical', ${providerThreadIds}::text[],
-        ${harnessTaskIds}::text[], ${JSON.stringify(parsed.domains)}::jsonb,
-        ${JSON.stringify(parsed)}::jsonb, ${JSON.stringify(parsed)}::jsonb,
+        ${harnessTaskIds}::text[], ${JSON.stringify(parsed.domains)}::text::jsonb,
+        ${JSON.stringify(parsed)}::text::jsonb, ${JSON.stringify(parsed)}::text::jsonb,
         ${parsed.startedAt}::timestamptz, ${parsed.endedAt}::timestamptz
       )
       ON CONFLICT (source_fingerprint) DO UPDATE SET
@@ -142,8 +142,8 @@ export class LearningEpisodeStore {
       const updated = await sql<{ evaluation_id: string }>`
         UPDATE learning_outcome_steering_evaluations
            SET status = ${parsed.overallStatus === 'abstained' ? 'abstained' : 'completed'},
-               raw_judgment = ${JSON.stringify(parsed)}::jsonb,
-               summary = ${parsed.summary}, limitations = ${JSON.stringify(parsed.limitations)}::jsonb,
+               raw_judgment = ${JSON.stringify(parsed)}::text::jsonb,
+               summary = ${parsed.summary}, limitations = ${JSON.stringify(parsed.limitations)}::text::jsonb,
                claim_token = NULL, lease_expires_at = NULL,
                completed_at = NOW(), updated_at = NOW()
          WHERE evaluation_id = ${evaluationId}::uuid AND claim_token = ${claimToken}::uuid
@@ -157,7 +157,7 @@ export class LearningEpisodeStore {
             evaluation_id, dimension, status, estimate, confidence, rationale, observed_domains
           ) VALUES (
             ${evaluationId}::uuid, ${dimension.dimension}, ${dimension.status}, ${dimension.estimate},
-            ${dimension.confidence}, ${dimension.rationale}, ${JSON.stringify(dimension.observedDomains)}::jsonb
+            ${dimension.confidence}, ${dimension.rationale}, ${JSON.stringify(dimension.observedDomains)}::text::jsonb
           )
         `.execute(trx)
         for (const refId of dimension.evidenceRefs) {

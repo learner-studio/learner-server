@@ -31,7 +31,7 @@ export async function setupTagLangfuse(runId:string){
  if(exact.name!==name||exact.dataType!==dataType)throw new Error('Score config mismatch')
  configs[key]=found.id
  }
- await q('UPDATE learning_concept_tag_experiments SET score_configs=$2::jsonb WHERE run_id=$1',[runId,JSON.stringify(configs)])
+ await q('UPDATE learning_concept_tag_experiments SET score_configs=$2::text::jsonb WHERE run_id=$1',[runId,JSON.stringify(configs)])
  for(const c of m.cases){const id=tagIds(runId,c.id,m.arms[0]!).datasetItemId,input=tagInput(m,c),expectedOutput={ids:[...c.gold].sort()};await api('/api/public/dataset-items','POST',{id,datasetName:m.name,input,expectedOutput,metadata:{synthetic:true,providerMode:m.providerMode,goldRevision:'synthetic-v1',caseId:c.id,manifestHash:tagHash(m)}});const got=await api(`/api/public/dataset-items/${id}`);if(tagCanonical(got.input)!==tagCanonical(input)||tagCanonical(got.expectedOutput)!==tagCanonical(expectedOutput))throw new Error('Dataset readback differs')}
  return {datasetId:dataset.id,scoreConfigs:configs}
 }

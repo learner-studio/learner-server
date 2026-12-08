@@ -57,7 +57,7 @@ export async function executeHistoricalItem(row:TagStoredRun,caseId:string,arm:T
  if(arm==='baseline-import'){
  const b=h.baselineResults.find((b:any)=>b.case_id===caseId),now=new Date().toISOString()
  const receipt={ids:b.extraction.matches.map((m:any)=>m.conceptId).sort(),valid:b.status==='completed',raw:JSON.stringify(b.extraction),request:{sourceRunId:h.sourceRunId,promptHash:h.sourceAudit.promptHash},returnedModel:b.model,usage:null,error:b.error,startedAt:now,completedAt:now,latencyMs:null,queueWaitMs:null,endToEndMs:null,providerMode:'imported',synthetic:false,provenance:'Imported existing batch prediction; timestamps describe import only. No provider call or per-message latency.'}
- await q('UPDATE learning_concept_tag_items SET receipt=$4::jsonb WHERE run_id=$1 AND case_id=$2 AND arm=$3 AND receipt IS NULL',[row.run_id,caseId,arm,JSON.stringify(receipt)])
+ await q('UPDATE learning_concept_tag_items SET receipt=$4::text::jsonb WHERE run_id=$1 AND case_id=$2 AND arm=$3 AND receipt IS NULL',[row.run_id,caseId,arm,JSON.stringify(receipt)])
  return receipt
  }
  if(arm!=='jev-live')throw new Error('Unapproved historical arm')

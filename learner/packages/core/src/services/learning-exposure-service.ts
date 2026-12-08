@@ -75,7 +75,7 @@ export class LearningExposureService {
         (observation_id,dedupe_key,logical_message_key,direction,visible,observed_at,raw_version_id,payload,payload_sha256)
         VALUES (${observation.observationId}::uuid,${observation.dedupeKey ?? null},${observation.logicalMessageKey},
           ${observation.direction},${exposureIsVisible(observation)},${observation.observedAt}::timestamptz,
-          ${rawVersionId}::uuid,${serialized}::jsonb,${payloadHash})
+          ${rawVersionId}::uuid,${serialized}::text::jsonb,${payloadHash})
         ON CONFLICT DO NOTHING RETURNING observation_id AS "observationId"`.execute(trx)
       if (inserted.rows.length) return { observationId: observation.observationId, inserted: true }
       const existing = await sql<{ observationId: string; payloadHash: string }>`SELECT observation_id AS "observationId",

@@ -376,7 +376,7 @@ export class LearningLosslessArchiveService {
           ${proposedSourceId}::uuid, ${input.host}, ${input.provider}, ${input.rootPath}, ${input.relativePath}, ${input.fileKind},
           ${input.deviceId ?? null}, ${input.inodeId ?? null}, 0, 'first-observation', 'discovered', ${input.sourceSize ?? null},
           ${input.sourceMtimeNs ?? null}, ${input.sourceCtimeNs ?? null}, ${input.observedAt}::timestamptz,
-          ${input.observedAt}::timestamptz, ${JSON.stringify(input.metadata ?? {})}::jsonb
+          ${input.observedAt}::timestamptz, ${JSON.stringify(input.metadata ?? {})}::text::jsonb
         ) ON CONFLICT (host, provider, root_path, relative_path) DO NOTHING
       `.execute(trx);
       const locked = await sql<{
@@ -416,7 +416,7 @@ export class LearningLosslessArchiveService {
           END,
           source_size = ${input.sourceSize ?? null},
           source_mtime_ns = ${input.sourceMtimeNs ?? null}, source_ctime_ns = ${input.sourceCtimeNs ?? null},
-          last_observed_at = ${input.observedAt}::timestamptz, metadata = metadata || ${JSON.stringify(input.metadata ?? {})}::jsonb,
+          last_observed_at = ${input.observedAt}::timestamptz, metadata = metadata || ${JSON.stringify(input.metadata ?? {})}::text::jsonb,
           lease_owner = CASE WHEN generation <> ${generation} THEN NULL ELSE lease_owner END,
           lease_token = CASE WHEN generation <> ${generation} THEN NULL ELSE lease_token END,
           lease_expires_at = CASE WHEN generation <> ${generation} THEN NULL ELSE lease_expires_at END,
@@ -621,7 +621,7 @@ export class LearningLosslessArchiveService {
   }): Promise<string> {
     const result = await sql<{ runId: string }>`
       INSERT INTO learning_archive_runs (run_id, run_kind, metadata)
-      VALUES (${runId}::uuid, ${runKind}, ${JSON.stringify(metadata)}::jsonb)
+      VALUES (${runId}::uuid, ${runKind}, ${JSON.stringify(metadata)}::text::jsonb)
       ON CONFLICT (run_id) DO UPDATE SET run_id = EXCLUDED.run_id
       RETURNING run_id AS "runId"
     `.execute(this.kysely);
@@ -633,7 +633,7 @@ export class LearningLosslessArchiveService {
     metadata: Record<string, unknown>,
   ): Promise<void> {
     const result = await sql`
-      UPDATE learning_archive_runs SET metadata = metadata || ${JSON.stringify(metadata)}::jsonb, updated_at = NOW()
+      UPDATE learning_archive_runs SET metadata = metadata || ${JSON.stringify(metadata)}::text::jsonb, updated_at = NOW()
       WHERE run_id = ${runId}::uuid AND status = 'running'
     `.execute(this.kysely);
     if (Number(result.numAffectedRows ?? 0) !== 1)
@@ -691,7 +691,7 @@ export class LearningLosslessArchiveService {
     },
   ): Promise<void> {
     const updated = await sql`
-      UPDATE learning_archive_runs SET status = ${status}, summary = ${summary}, result = ${JSON.stringify(result)}::jsonb, completed_at = NOW(),
+      UPDATE learning_archive_runs SET status = ${status}, summary = ${summary}, result = ${JSON.stringify(result)}::text::jsonb, completed_at = NOW(),
         sources_discovered = ${metrics.sourcesDiscovered ?? 0}, sources_captured = ${metrics.sourcesCaptured ?? 0},
         versions_sealed = ${metrics.versionsSealed ?? 0}, gaps_recorded = ${metrics.gapsRecorded ?? 0},
         errors_recorded = ${metrics.errorsRecorded ?? 0}, bytes_read = ${metrics.bytesRead ?? 0},
@@ -1203,7 +1203,7 @@ export class LearningLosslessArchiveService {
           ${versionNumber}, ${captureKind}, ${consistencyStatus}, ${coverageStatus}, 0, ${expectedRawLength},
           decode(${aggregateSha256}, 'hex'), ${source.deviceId}, ${source.inodeId}, ${source.mode}, ${source.size},
           ${source.mtimeNs}, ${source.ctimeNs}, ${captureStartedAt}::timestamptz, ${captureStartedAt}::timestamptz,
-          ${JSON.stringify(limitations)}::jsonb
+          ${JSON.stringify(limitations)}::text::jsonb
         )
       `.execute(trx);
       return {
@@ -1652,7 +1652,7 @@ export class LearningLosslessArchiveService {
           ${byteOffset}, ${capturedByteLength}, decode(${aggregateSha256}, 'hex'), ${capture.source.deviceId},
           ${capture.source.inodeId}, ${capture.source.mode}, ${capture.source.size}, ${capture.source.mtimeNs},
           ${capture.source.ctimeNs}, ${capture.captureStartedAt}::timestamptz, ${capture.captureEndedAt}::timestamptz,
-          ${JSON.stringify(capture.limitations)}::jsonb
+          ${JSON.stringify(capture.limitations)}::text::jsonb
         )
       `.execute(trx);
       for (const ref of baseRefs) {
@@ -1735,7 +1735,7 @@ export class LearningLosslessArchiveService {
           run_id, source_id, generation, error_code, error_message, retryable, is_gap, details
         ) VALUES (
           ${runId}::uuid, ${claim.sourceId}::uuid, ${claim.generation}, ${errorCode}, ${boundedMessage},
-          ${retryable}, ${isGap}, ${JSON.stringify(details)}::jsonb
+          ${retryable}, ${isGap}, ${JSON.stringify(details)}::text::jsonb
         )
       `.execute(trx);
       return true;

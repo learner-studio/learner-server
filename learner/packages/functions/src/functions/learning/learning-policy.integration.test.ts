@@ -34,7 +34,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Learning intervention policy, e
   }, 600_000)
   afterAll(async () => {
     try {
-      if (saved) await metaDbQuery(`INSERT INTO learning_policy_settings (config_key, settings, updated_by, updated_at) VALUES ('default', $1::jsonb, $2, $3)
+      if (saved) await metaDbQuery(`INSERT INTO learning_policy_settings (config_key, settings, updated_by, updated_at) VALUES ('default', $1::text::jsonb, $2, $3)
         ON CONFLICT (config_key) DO UPDATE SET settings = EXCLUDED.settings, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`, [JSON.stringify(saved.settings), saved.updated_by, saved.updated_at])
       else await metaDbQuery(`DELETE FROM learning_policy_settings WHERE config_key = 'default'`)
     } finally {
@@ -145,7 +145,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Learning intervention policy, e
     const submit = { ...stuck, catalogVersion: LIVE_CATALOG_VERSION, taughtConceptIds: [], matches: [{ conceptId: target, quote: target, relationship: 'task_context' as const, outcome: 'not_assessed' as const, reason: 'The task is about it.' }] }
     await call(beginLearningFeedbackTurn, s, { ...stuck, message: `Please help me with ${target} in this code.`, foundationFirst: true }, context)
     const injected = async () => (await metaDbQuery<{ injected: boolean | null }>(`SELECT injected FROM learning_live_feedback_turns WHERE user_id=$1 AND turn_id=$2`, [userId, stuck.turnId])).rows[0]!.injected
-    const submittedAgo = (seconds: number) => metaDbQuery(`UPDATE learning_live_feedback_turns SET feedback=$3::jsonb, submitted_at=now() - make_interval(secs => $4) WHERE user_id=$1 AND turn_id=$2`, [userId, stuck.turnId, JSON.stringify({ matches: submit.matches, taughtConceptIds: [] }), seconds])
+    const submittedAgo = (seconds: number) => metaDbQuery(`UPDATE learning_live_feedback_turns SET feedback=$3::text::jsonb, submitted_at=now() - make_interval(secs => $4) WHERE user_id=$1 AND turn_id=$2`, [userId, stuck.turnId, JSON.stringify({ matches: submit.matches, taughtConceptIds: [] }), seconds])
     await submittedAgo(30) // inside the hook's retry window: left for the retry
     await turn(`policy-next-${crypto.randomUUID()}`, target)
     expect(await injected()).toBeNull()

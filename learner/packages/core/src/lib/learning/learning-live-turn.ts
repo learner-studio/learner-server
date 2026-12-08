@@ -61,9 +61,9 @@ export async function submitLiveTurnFeedback(services: LiveTurnServices, userId:
   if (row.catalog_version !== input.catalogVersion) throw new Error('Turn catalog version mismatch')
   validateLiveFeedbackMessage(input, row.message, row.catalog_version, catalog)
   const payload = JSON.stringify({ matches: input.matches, taughtConceptIds: input.taughtConceptIds })
-  const inserted = await metaDbQuery(`UPDATE learning_live_feedback_turns SET feedback=$4::jsonb,submitted_at=$5 WHERE user_id=$1 AND session_id=$2 AND turn_id=$3 AND feedback IS NULL RETURNING turn_id`, [userId, input.sessionId, input.turnId, payload, now.toISOString()])
+  const inserted = await metaDbQuery(`UPDATE learning_live_feedback_turns SET feedback=$4::text::jsonb,submitted_at=$5 WHERE user_id=$1 AND session_id=$2 AND turn_id=$3 AND feedback IS NULL RETURNING turn_id`, [userId, input.sessionId, input.turnId, payload, now.toISOString()])
   if (!inserted.rowCount) {
-    const same = (await metaDbQuery<{ same: boolean }>(`SELECT feedback=$4::jsonb AS same FROM learning_live_feedback_turns WHERE user_id=$1 AND session_id=$2 AND turn_id=$3`, [userId, input.sessionId, input.turnId, payload])).rows[0]?.same
+    const same = (await metaDbQuery<{ same: boolean }>(`SELECT feedback=$4::text::jsonb AS same FROM learning_live_feedback_turns WHERE user_id=$1 AND session_id=$2 AND turn_id=$3`, [userId, input.sessionId, input.turnId, payload])).rows[0]?.same
     if (!same) throw new Error('Conflicting feedback for an already submitted turn')
   }
   const started = Date.now()

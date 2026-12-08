@@ -44,8 +44,8 @@ export async function recordFeedbackTrace(userId:string,input:TraceInput) {
   // JSON Schema cannot encode the exact-byte hash or conditional payload checks.
   input=LearningFeedbackTraceInput.parse(input)
   const id=randomUUID(),payload=JSON.stringify(input)
-  await metaDbQuery(`INSERT INTO learning_feedback_traces(id,user_id,session_id,turn_id,phase,payload) VALUES($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT DO NOTHING`,[id,userId,input.sessionId,input.turnId,input.phase,payload])
-  const row=(await metaDbQuery<{id:string;state:string;same:boolean}>(`SELECT id,state,payload=$5::jsonb AS same FROM learning_feedback_traces WHERE user_id=$1 AND session_id=$2 AND turn_id=$3 AND phase=$4`,[userId,input.sessionId,input.turnId,input.phase,payload])).rows[0]
+  await metaDbQuery(`INSERT INTO learning_feedback_traces(id,user_id,session_id,turn_id,phase,payload) VALUES($1,$2,$3,$4,$5,$6::text::jsonb) ON CONFLICT DO NOTHING`,[id,userId,input.sessionId,input.turnId,input.phase,payload])
+  const row=(await metaDbQuery<{id:string;state:string;same:boolean}>(`SELECT id,state,payload=$5::text::jsonb AS same FROM learning_feedback_traces WHERE user_id=$1 AND session_id=$2 AND turn_id=$3 AND phase=$4`,[userId,input.sessionId,input.turnId,input.phase,payload])).rows[0]
   if(!row?.same) throw new Error('Conflicting immutable hook trace')
   return exportFeedbackTrace(row.id)
 }
@@ -72,6 +72,6 @@ export async function exportFeedbackTrace(traceId:string) {
   const batch=feedbackTraceBatch(traceId,row.user_id,LearningFeedbackTraceInput.parse(row.payload),new Date(row.created_at).toISOString())
   const result=await enqueueFeedbackBatch(batch,{environment:'learning-dev'})
   const state=result.state==='delivered'?'exported':'queued'
-  await metaDbQuery(`UPDATE learning_feedback_traces SET state=$2,exported_at=CASE WHEN $2='exported' THEN now() ELSE NULL END,export_result=$3::jsonb WHERE id=$1 AND state IN ('pending','queued')`,[traceId,state,JSON.stringify({outboxIds:result.outboxIds})])
+  await metaDbQuery(`UPDATE learning_feedback_traces SET state=$2,exported_at=CASE WHEN $2='exported' THEN now() ELSE NULL END,export_result=$3::text::jsonb WHERE id=$1 AND state IN ('pending','queued')`,[traceId,state,JSON.stringify({outboxIds:result.outboxIds})])
   return LearningFeedbackTraceOutput.parse({traceId,state})
 }

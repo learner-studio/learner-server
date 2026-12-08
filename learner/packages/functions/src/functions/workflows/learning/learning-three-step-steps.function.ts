@@ -36,11 +36,11 @@ const load = async (runId: string, maxBatchTokens: number) => {
 }
 const json = async <T>(path: string): Promise<T> => JSON.parse(await readFile(path, 'utf8')) as T
 const appendAudit = (runId: string, value: unknown) => metaDbQuery(`UPDATE learning_extraction_benchmark_runs
-  SET config=jsonb_set(config,'{callAudit}',COALESCE(config->'callAudit','[]'::jsonb) || $2::jsonb),status='running' WHERE run_id=$1`, [runId, JSON.stringify([value])])
+  SET config=jsonb_set(config,'{callAudit}',COALESCE(config->'callAudit','[]'::jsonb) || $2::text::jsonb),status='running' WHERE run_id=$1`, [runId, JSON.stringify([value])])
 const reserveAttempt = async (runId: string, step: string) => {
   const value = { step, state: 'started', attempt: 1, model: THREE_STEP_MODEL, effort: THREE_STEP_EFFORT, deadlineMs: THREE_STEP_DEADLINE_MS }
   const reserved = await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET
-    config=jsonb_set(config,'{callAudit}',COALESCE(config->'callAudit','[]'::jsonb) || $3::jsonb),status='running'
+    config=jsonb_set(config,'{callAudit}',COALESCE(config->'callAudit','[]'::jsonb) || $3::text::jsonb),status='running'
     WHERE run_id=$1 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(config->'callAudit','[]'::jsonb)) a
       WHERE a->>'step'=$2 AND a->>'state'='started') RETURNING run_id`, [runId, step, JSON.stringify([value])])
   if (reserved.rows.length !== 1) throw new Error(`${step} attempt was already reserved; refusing a concurrent or hidden retry`)
@@ -194,8 +194,8 @@ export const finalizeLearningThreeStepProof = pikkuSessionlessFunc({
       nodeStateBaseline: config.nodeStateBaseline ?? 'synthetic-empty-v1', nodeStateBaselineLimitation: config.nodeStateBaselineLimitation ?? 'No persisted nonempty learner-assessment state was available.',
       nativeLineageLimitation: 'The single native source fact proves bundled-feed lineage only; individual concept/case/human source IDs are revalidated against frozen originals by step 3.',
       semanticReview: priorSummary?.semanticReview ?? 'pending', rawTranscriptPublication: 'private-only' }
-    await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status='completed',summary=$2::jsonb,completed_at=now(),
-      config=jsonb_set(jsonb_set(config,'{assessmentProposals}',$3::jsonb),'{nativeObservations}',$4::jsonb) WHERE run_id=$1`,
+    await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status='completed',summary=$2::text::jsonb,completed_at=now(),
+      config=jsonb_set(jsonb_set(config,'{assessmentProposals}',$3::text::jsonb),'{nativeObservations}',$4::text::jsonb) WHERE run_id=$1`,
     [runId, JSON.stringify(summary), JSON.stringify(assessment.proposals), JSON.stringify(consolidation.native?.observations?.body?.items ?? [])])
     await metaDbQuery(`UPDATE learning_extraction_benchmark_cases SET status='completed',error=NULL WHERE run_id=$1`, [runId])
     return summary

@@ -13,7 +13,9 @@
     "pg": "8.23.1",
     "zod": "4.6.7",
     "@learner/contract": "workspace:*",
-    "@learner/llm": "workspace:*"
+    "@learner/llm": "workspace:*",
+    "@pikku/kysely-postgres": "0.12.33",
+    "postgres": "3.4.9"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.12",

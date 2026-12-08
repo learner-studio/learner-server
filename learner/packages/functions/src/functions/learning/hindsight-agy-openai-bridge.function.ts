@@ -177,7 +177,7 @@ export const hindsightAgyOpenAIChat = pikkuFunc({
                ${HINDSIGHT_AGY_BRIDGE_BACKEND},${HINDSIGHT_AGY_BRIDGE_MODEL},${HINDSIGHT_AGY_BRIDGE_EFFORT},
                ${HINDSIGHT_AGY_BRIDGE_TIMEOUT_SECONDS},1,${prepared.requestedMaxOutputTokens},
                ${prepared.maxOutputTokensEnforced},${prepared.requestedTemperature},${prepared.temperatureEnforced},
-               ${JSON.stringify(request)}::jsonb)
+               ${JSON.stringify(request)}::text::jsonb)
           `.execute(trx)
           return { existing: null, inserted: true }
         })
@@ -229,8 +229,8 @@ export const hindsightAgyOpenAIChat = pikkuFunc({
           const response = HindsightAgyOpenAIChatOutput.parse(openAIResponse(identity.requestId, prepared, parsed, usage))
           const settled = await sql<{ request_id: string }>`
             UPDATE learning_hindsight_agy_bridge_requests
-            SET status='completed',response_body=${JSON.stringify(response)}::jsonb,
-                usage=${JSON.stringify(usage)}::jsonb,completed_at=NOW()
+            SET status='completed',response_body=${JSON.stringify(response)}::text::jsonb,
+                usage=${JSON.stringify(usage)}::text::jsonb,completed_at=NOW()
             WHERE request_id=${identity.requestId} AND request_sha256=${identity.requestHash} AND status='running'
             RETURNING request_id
           `.execute(kysely)
@@ -240,7 +240,7 @@ export const hindsightAgyOpenAIChat = pikkuFunc({
           const message = error instanceof Error ? error.message : String(error)
           await sql`
             UPDATE learning_hindsight_agy_bridge_requests
-            SET status='failed',error=${message.slice(0, 8_000)},usage=${JSON.stringify(usage)}::jsonb,completed_at=NOW()
+            SET status='failed',error=${message.slice(0, 8_000)},usage=${JSON.stringify(usage)}::text::jsonb,completed_at=NOW()
             WHERE request_id=${identity.requestId} AND request_sha256=${identity.requestHash} AND status='running'
           `.execute(kysely)
           throw error

@@ -118,7 +118,7 @@ export class LearningConceptAssessmentService {
     const runId = randomUUID()
     const snapshot: Snapshot = { ...built, evidence, provenance, prior: prior.assessment, model: ASSESSMENT_MODEL, promptRevision: GRADUAL_ASSESSMENT_REVISION, indexStartedAt }
     const inserted = await metaDbQuery<{ run_id: string }>(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot)
-      VALUES($1,$2,$3,$4,$5,$6,$7::jsonb) ON CONFLICT(user_id,request_id) DO NOTHING RETURNING run_id`, [runId,userId,requestId,conceptId,built.nodeVersion,built.inputHash,JSON.stringify(snapshot)])
+      VALUES($1,$2,$3,$4,$5,$6,$7::text::jsonb) ON CONFLICT(user_id,request_id) DO NOTHING RETURNING run_id`, [runId,userId,requestId,conceptId,built.nodeVersion,built.inputHash,JSON.stringify(snapshot)])
     if (!inserted.rowCount) return this.prepare(userId, conceptId, requestId, vectors)
     await metaDbQuery('INSERT INTO learning_concept_assessment_active(user_id,concept_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [userId,conceptId])
     return { runId }
@@ -145,7 +145,7 @@ export class LearningConceptAssessmentService {
       evidence:(evidence as Array<AssessmentSource&{sourceVersion?:string}>).map(({id,role,occurredAt,sourceVersion})=>({id,role,occurredAt,sourceVersion}))} : {...built,evidence,...common}
     const runId = randomUUID()
     const result = await metaDbQuery<{run_id:string}>(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot)
-      VALUES($1,$2,$3,$4,$5,$6,$7::jsonb) ON CONFLICT(user_id,request_id) DO NOTHING RETURNING run_id`,
+      VALUES($1,$2,$3,$4,$5,$6,$7::text::jsonb) ON CONFLICT(user_id,request_id) DO NOTHING RETURNING run_id`,
       [runId,userId,requestId,concept.conceptId,built.nodeVersion,inputHash,JSON.stringify(snapshot)])
     if (result.rows[0]) return result.rows[0].run_id
     const previous=(await metaDbQuery<{run_id:string;input_hash:string}>('SELECT run_id,input_hash FROM learning_concept_assessment_runs WHERE user_id=$1 AND request_id=$2',[userId,requestId])).rows[0]
@@ -321,7 +321,7 @@ export class LearningConceptAssessmentService {
     const existing = (await query<{ receipt: Receipt | null; reserved_at: Date }>('SELECT receipt,reserved_at FROM learning_concept_assessment_replicates WHERE run_id=$1 AND replicate=$2', [runId, replicate])).rows[0]
     const uncertain = async (reason: string) => {
       const receipt: Receipt = { status: 'uncertain', assessment: null, raw: '', error: `A replicate grading was reserved and never recorded (the process stopped during the call); it is not repeated: ${reason}.`, durationMs: 0, inputTokens: null, outputTokens: null, completedAt: new Date().toISOString(), masteryWrites: 0 }
-      await query('UPDATE learning_concept_assessment_replicates SET receipt=$3::jsonb WHERE run_id=$1 AND replicate=$2 AND receipt IS NULL', [runId, replicate, JSON.stringify(receipt)])
+      await query('UPDATE learning_concept_assessment_replicates SET receipt=$3::text::jsonb WHERE run_id=$1 AND replicate=$2 AND receipt IS NULL', [runId, replicate, JSON.stringify(receipt)])
       return { runId, replicate, status: 'uncertain' as const }
     }
     // An 'uncertain' stamp is not final while the call it gave up on may still record (S5): it goes through the
@@ -342,7 +342,7 @@ export class LearningConceptAssessmentService {
         const full = await this.frozen(row, query)
         return this.grade(full, `Learning concept assessment ${runId} replicate ${replicate}`, priorBlindPrompt(full.snapshot.prompt), durable)
       },
-      record: async (receipt) => { await query(`UPDATE learning_concept_assessment_replicates SET receipt=$3::jsonb WHERE run_id=$1 AND replicate=$2 AND (receipt IS NULL OR receipt->>'status' = 'uncertain')`, [runId, replicate, JSON.stringify(receipt)]) },
+      record: async (receipt) => { await query(`UPDATE learning_concept_assessment_replicates SET receipt=$3::text::jsonb WHERE run_id=$1 AND replicate=$2 AND (receipt IS NULL OR receipt->>'status' = 'uncertain')`, [runId, replicate, JSON.stringify(receipt)]) },
     })
     if (outcome.kind === 'refused') return uncertain(outcome.reason)
     const recorded = (await query<{ receipt: Receipt | null }>('SELECT receipt FROM learning_concept_assessment_replicates WHERE run_id=$1 AND replicate=$2', [runId, replicate])).rows[0]?.receipt
@@ -413,7 +413,7 @@ export class LearningConceptAssessmentService {
   }
 
   private async receipt(runId: string, receipt: NonNullable<LearningAssessmentRun['receipt']>, query=metaDbQuery) {
-    await query('INSERT INTO learning_concept_assessment_receipts(run_id,receipt) VALUES($1,$2::jsonb) ON CONFLICT DO NOTHING', [runId, JSON.stringify(receipt)])
+    await query('INSERT INTO learning_concept_assessment_receipts(run_id,receipt) VALUES($1,$2::text::jsonb) ON CONFLICT DO NOTHING', [runId, JSON.stringify(receipt)])
   }
 
   async publish(runId: string) {

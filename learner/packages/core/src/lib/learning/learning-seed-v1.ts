@@ -196,13 +196,13 @@ export async function freezeSeedV1Dataset(runId: string): Promise<Record<string,
         await client.query(
           `INSERT INTO learning_extraction_benchmark_cases
            (run_id,case_id,ordinal,provider,agent,thread_id,turn_id,occurred_at,input_hash,input_snapshot,status)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,'pending') ON CONFLICT (run_id,case_id) DO NOTHING`,
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::text::jsonb,'pending') ON CONFLICT (run_id,case_id) DO NOTHING`,
           [runId, caseId, ordinal, snapshot.current.provider, snapshot.current.agent, snapshot.current.threadId, snapshot.current.id, snapshot.current.timestamp, sha(snapshot), JSON.stringify(snapshot)],
         )
       }
       await client.query(
         `UPDATE learning_extraction_benchmark_runs
-         SET status='queued',source_counts=$2::jsonb,config=config || jsonb_build_object('dataset',$3::jsonb)
+         SET status='queued',source_counts=$2::text::jsonb,config=config || jsonb_build_object('dataset',$3::text::jsonb)
          WHERE run_id=$1 AND status='queued'`,
         [runId, JSON.stringify(dataset.providers), JSON.stringify(dataset)],
       )
@@ -230,7 +230,7 @@ export async function createSeedV1Run(): Promise<string> {
     corpusAdmission: 'verified-human-user-plus-final-assistant-before-next-user-boundary', masteryPromotions: 0,
   }
   await metaDbQuery(
-    `INSERT INTO learning_extraction_benchmark_runs (run_id,status,sample_size,config) VALUES ($1,'queued',$2,$3::jsonb)`,
+    `INSERT INTO learning_extraction_benchmark_runs (run_id,status,sample_size,config) VALUES ($1,'queued',$2,$3::text::jsonb)`,
     [runId, SEED_V1_PAIR_COUNT, JSON.stringify(config)],
   )
   return runId
@@ -257,7 +257,7 @@ export async function createSeedV1HindsightRerun(sourceRunId: string, requestedR
     await client.query('BEGIN')
     try {
       await client.query(`INSERT INTO learning_extraction_benchmark_runs (run_id,status,sample_size,source_counts,config)
-        VALUES ($1,'queued',100,$2::jsonb,$3::jsonb)`, [requestedRunId, JSON.stringify(source.source_counts), JSON.stringify(config)])
+        VALUES ($1,'queued',100,$2::text::jsonb,$3::text::jsonb)`, [requestedRunId, JSON.stringify(source.source_counts), JSON.stringify(config)])
       await client.query(`INSERT INTO learning_extraction_benchmark_cases
         (run_id,case_id,ordinal,provider,agent,thread_id,turn_id,occurred_at,input_hash,input_snapshot,status)
         SELECT $1,case_id,ordinal,provider,agent,thread_id,turn_id,occurred_at,input_hash,input_snapshot,'pending'

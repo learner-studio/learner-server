@@ -693,7 +693,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
    */
   type Plant = { id: string; onPlan: 'plan' | 'brief'; perArm?: number; drop?: (arm: string, pair: number) => boolean }
   const plantNotebook = async (rid: string, learnerId: string, t: number, held: string[]) => (await booted).db.query(`INSERT INTO learning_sim_messages(run_id,learner_id,session,seq,role,text,meta)
-    VALUES($1,$2,$3,0,'notebook','planted',$4::jsonb)`, [rid, learnerId, t, JSON.stringify({ held: Object.fromEntries(held.map((id) => [id, 0])) })])
+    VALUES($1,$2,$3,0,'notebook','planted',$4::text::jsonb)`, [rid, learnerId, t, JSON.stringify({ held: Object.fromEntries(held.map((id) => [id, 0])) })])
   const factText = (id: string) => EXAM_FACTS.find((f) => f.id === id)!.fact
   const hashed = (key: string, ids: string[]) => [...ids].sort((a, b) => createHash('sha256').update(`${key}|${a}`).digest('hex').localeCompare(createHash('sha256').update(`${key}|${b}`).digest('hex')))
   const plant = async ({ id: rid, onPlan, perArm = 12, drop = () => false }: Plant) => {
@@ -705,7 +705,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
       const learnerId = `l3${String(slot.index).padStart(3, '0')}`
       const config = SimLearnerConfigSchema.parse({ runId: rid, learnerId, arm: slot.arm, lane: 'fast', sessions: 5, turns: 3, transport: 'stub', learnerModel: model('low'), agentModel: model('low'),
         heldOut: slot.heldOut, taskOrder: slot.taskOrder, factBudget: slot.factBudget, dayGap: slot.dayGap, pair: slot.cellIndex })
-      await services.db.query(`INSERT INTO learning_sim_learners(run_id,learner_id,user_id,arm,lane,config) VALUES($1,$2,$3,$4,'fast',$5::jsonb)`, [rid, learnerId, `sim-${rid.slice(0, 8)}-${learnerId}`, slot.arm, JSON.stringify(config)])
+      await services.db.query(`INSERT INTO learning_sim_learners(run_id,learner_id,user_id,arm,lane,config) VALUES($1,$2,$3,$4,'fast',$5::text::jsonb)`, [rid, learnerId, `sim-${rid.slice(0, 8)}-${learnerId}`, slot.arm, JSON.stringify(config)])
       const planned = slot.taskOrder.map((t) => { const named = HALYARD_TASKS[t]!.named
         return slot.arm === 'anchor' || (slot.arm === 'on' && onPlan === 'plan') ? staticPlan(named, slot.heldOut, 8)
           : hashed(learnerId, EXAM_FACTS.filter((f) => named.includes(f.conceptId) && !slot.heldOut.includes(f.conceptId)).map((f) => f.id)).slice(0, 8) })
@@ -716,7 +716,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
         for (const [k, factId] of facts.entries()) {
           const meta = { decision: 'none', conceptIds: [], statedFactIds: [factId], statedFacts: [{ factId, path: 'matched' }], claimedFactIds: [factId], attributedFacts: [], withheldFacts: [],
             sheets: [], budgetLeft: slot.factBudget, overBudget: 0, invalidFacts: 0, review: null, unofferedFacts: [], overBudgetFacts: [], redacted: 0 }
-          await services.db.query(`INSERT INTO learning_sim_messages(run_id,learner_id,session,seq,role,text,meta) VALUES($1,$2,$3,$4,'agent',$5,$6::jsonb)`, [rid, learnerId, s + 1, k + 1, `Here is the plan. ${factText(factId)}`, JSON.stringify(meta)])
+          await services.db.query(`INSERT INTO learning_sim_messages(run_id,learner_id,session,seq,role,text,meta) VALUES($1,$2,$3,$4,'agent',$5,$6::text::jsonb)`, [rid, learnerId, s + 1, k + 1, `Here is the plan. ${factText(factId)}`, JSON.stringify(meta)])
         }
         if (!(dropped && s === 4)) await plantNotebook(rid, learnerId, s + 1, Object.entries(exams[s]!.points).filter(([, x]) => x === 2).map(([id]) => id))
       }
@@ -724,7 +724,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
     // The never-learns control (lane none, arm on, budget 0), which the main batch includes: nothing delivered or held.
     const control = SimLearnerConfigSchema.parse({ runId: rid, learnerId: 'l0001', arm: 'on', lane: 'none', sessions: 5, turns: 3, transport: 'stub', learnerModel: model('low'), agentModel: model('low'),
       heldOut: [], taskOrder: [0, 1, 2, 3, 4], factBudget: 0, dayGap: SIM_DAY_GAP })
-    await services.db.query(`INSERT INTO learning_sim_learners(run_id,learner_id,user_id,arm,lane,config) VALUES($1,$2,$3,'on','none',$4::jsonb)`, [rid, 'l0001', `sim-${rid.slice(0, 8)}-l0001`, JSON.stringify(control)])
+    await services.db.query(`INSERT INTO learning_sim_learners(run_id,learner_id,user_id,arm,lane,config) VALUES($1,$2,$3,'on','none',$4::text::jsonb)`, [rid, 'l0001', `sim-${rid.slice(0, 8)}-l0001`, JSON.stringify(control)])
     for (let t = 1; t <= 5; t++) await plantNotebook(rid, 'l0001', t, [])
     // The primary, computed here independently of the analysis code: the mean over complete pairs of G(on) - G(off),
     // G the mean of the 5 planted exams' item means.

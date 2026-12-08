@@ -153,7 +153,7 @@ export async function finalizePromptAbLangfuse(runId:string) {
   const failed=Object.values(metrics).flat().some(item=>!['completed','no_evidence','unchanged'].includes(item.status)||item.structurallyGrounded===false)
   const summary={...links(runId,row.dataset_id,row.manifest.items[0]!),verifiedItems:50,verifiedArmItems:100,arms:{baseline:aggregate(metrics.baseline),treatment:aggregate(metrics.treatment)},pairs,pairedPercentageDelta:promptAbStats(pairs.flatMap(p=>p.percentageDelta===null?[]:[p.percentageDelta])),elapsedMs:Date.now()-row.created_at.getTime(),timing:'elapsed includes setup, queueing, model calls and export read-back; arm latencies use receipt duration',providerAttemptCount:'not-observed; reservedAttempts are application attempts, not an assertion of exactly 100 provider calls',semanticReview:'pending',code:codeMetadata(row.manifest)}
   await q(`UPDATE learning_consolidator_prompt_experiments SET status=$2,
-    summary=$3::jsonb || CASE WHEN jsonb_typeof(summary->'semanticReview')='object' THEN jsonb_build_object('semanticReview',summary->'semanticReview') ELSE '{}'::jsonb END,
+    summary=$3::text::jsonb || CASE WHEN jsonb_typeof(summary->'semanticReview')='object' THEN jsonb_build_object('semanticReview',summary->'semanticReview') ELSE '{}'::jsonb END,
     completed_at=now() WHERE run_id=$1`,[runId,failed?'completed_with_failures':'completed',JSON.stringify(summary)])
   return summary
 }

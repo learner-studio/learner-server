@@ -50,7 +50,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive routing isolates an ar
   beforeEach(async () => {
     await q(`TRUNCATE pg_temp.learning_reactive_settings,pg_temp.learning_vector_arrivals,pg_temp.learning_reactive_routes,pg_temp.learning_reactive_route_holds,pg_temp.learning_reactive_embeddings,
       pg_temp.learning_reactive_targets,pg_temp.learning_reactive_admission,pg_temp.learning_reactive_notifications,pg_temp.learning_semantic_index_messages,pg_temp.learning_semantic_index_chunks`)
-    await q(`INSERT INTO learning_reactive_settings(user_id,enabled,activated_at,config,revision) VALUES($1,true,now()-interval '1 hour',$2::jsonb,'rev-1')`,
+    await q(`INSERT INTO learning_reactive_settings(user_id,enabled,activated_at,config,revision) VALUES($1,true,now()-interval '1 hour',$2::text::jsonb,'rev-1')`,
       [user, JSON.stringify({ enabled: true, conceptIds: [concept], threshold: 0.5 })])
     absent = new Set()
   })

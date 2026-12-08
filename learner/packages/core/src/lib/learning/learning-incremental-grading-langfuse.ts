@@ -198,7 +198,7 @@ export async function finalizeIncrementalGrading(runId: string) {
   const ended = (await q<{ at: Date | null }>(`SELECT max((t.receipt->>'completedAt')::timestamptz) AS at FROM learning_concept_assessment_runs r JOIN learning_concept_assessment_receipts t USING(run_id)
     WHERE r.snapshot->>'experimentId'=$1 AND r.snapshot->>'callKind' IN ('baseline','increment','golden-review')`, [runId])).rows[0]?.at ?? null
   const summary = { ...summarize(row, prepared.map(p => p.result), golden, ended), langfuse: { status: 'pending' as string, error: null as string | null, at: new Date().toISOString() } }
-  await q("UPDATE learning_consolidator_prompt_experiments SET status='scored',summary=$2::jsonb WHERE run_id=$1", [runId, JSON.stringify(summary)])
+  await q("UPDATE learning_consolidator_prompt_experiments SET status='scored',summary=$2::text::jsonb WHERE run_id=$1", [runId, JSON.stringify(summary)])
   let langfuse: typeof summary.langfuse
   try {
     await exportToLangfuse(row, runId, arms, prepared)
@@ -206,7 +206,7 @@ export async function finalizeIncrementalGrading(runId: string) {
   } catch (error) {
     langfuse = { status: 'failed', error: `${(error as Error).name}: ${(error as Error).message}`.slice(0, 500), at: new Date().toISOString() }
   }
-  await q("UPDATE learning_consolidator_prompt_experiments SET summary=jsonb_set(summary,'{langfuse}',$2::jsonb) WHERE run_id=$1", [runId, JSON.stringify(langfuse)])
+  await q("UPDATE learning_consolidator_prompt_experiments SET summary=jsonb_set(summary,'{langfuse}',$2::text::jsonb) WHERE run_id=$1", [runId, JSON.stringify(langfuse)])
   return { runId, failures: summary.failures, arms: Object.keys(summary.arms), langfuse: langfuse.status }
 }
 
@@ -302,7 +302,7 @@ export async function recordFeedbackCandidate(runId: string) {
   if (!call.receipt) throw new Error('Feedback call has no receipt yet')
   if (call.receipt.status !== 'completed') {
     const feedback = { runId: id, status: call.receipt.status, error: call.receipt.error }
-    await q("UPDATE learning_consolidator_prompt_experiments SET summary=jsonb_set(summary,'{feedback}',$2::jsonb) WHERE run_id=$1", [runId, JSON.stringify(feedback)])
+    await q("UPDATE learning_consolidator_prompt_experiments SET summary=jsonb_set(summary,'{feedback}',$2::text::jsonb) WHERE run_id=$1", [runId, JSON.stringify(feedback)])
     return feedback
   }
   const result = validateFeedbackCandidate(call.receipt.result) as z.infer<typeof FeedbackCandidateSchema> & { variant: { revision: string } }
@@ -311,6 +311,6 @@ export async function recordFeedbackCandidate(runId: string) {
     config: { candidateId: id, sourceRunId: runId, revision: candidate.revision, contextAllowanceBytes: candidate.contextAllowanceBytes, changes: candidate.changes, rationale: candidate.rationale, approved: false },
     commitMessage: `Opus 5.5 candidate from round ${runId}; operator approval required, nothing promotes automatically` })
   const feedback = { runId: id, status: 'completed', candidate, langfusePrompt: { name: PROMPT_NAME, version: prompt.version } }
-  await q("UPDATE learning_consolidator_prompt_experiments SET summary=jsonb_set(summary,'{feedback}',$2::jsonb) WHERE run_id=$1", [runId, JSON.stringify(feedback)])
+  await q("UPDATE learning_consolidator_prompt_experiments SET summary=jsonb_set(summary,'{feedback}',$2::text::jsonb) WHERE run_id=$1", [runId, JSON.stringify(feedback)])
   return feedback
 }

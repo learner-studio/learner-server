@@ -72,7 +72,7 @@ export const startLearningMasteryModelComparison=pikkuFunc({title:'Freeze a mast
                 const snapshot={...built,prompt:jev?JSON.stringify(jevMasteryRequest(concept,trimmed.kept)):built.prompt,evidence:trimmed.kept,prior:null,experimentId:data.runId,
                   model:MASTERY_AB_MODELS[arm],promptRevision:jev?'jev-score-mastery-v1':GRADUAL_ASSESSMENT_REVISION,indexStartedAt:new Date().toISOString(),
                   provenance:{origin:'mastery-model-comparison',sourceRunId:source.runId,trimRule:trimmed.rule,droppedIds:trimmed.droppedIds}}
-                await client.query(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,$2,$1,$3,$4,$5,$6::jsonb)`,
+                await client.query(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,$2,$1,$3,$4,$5,$6::text::jsonb)`,
                   [runIds[arm],session.userId,conceptId,built.nodeVersion,promptAbHash([data.runId,arm,inputHash]),JSON.stringify(snapshot)])
               }
               items.push({conceptId,title:concept.title,ordinal:items.length,sourceRunId:source.runId,inputHash,runIds,trim:{kept:trimmed.kept.length,dropped:trimmed.droppedIds.length,estimatedTokens:trimmed.estimatedTokens,maxEvidenceTokens:budget.maxEvidenceTokens}})
@@ -84,7 +84,7 @@ export const startLearningMasteryModelComparison=pikkuFunc({title:'Freeze a mast
               seed:data.seed,sampleSize:data.sampleSize,eligiblePool:byConcept.size,labelStatus:LABEL_STATUS,models:MASTERY_AB_MODELS as unknown as MasteryAbManifest['models'],concurrency:MASTERY_AB_CONCURRENCY,
               trim:{rule:'newest-first-whole-items-v1',charsPerToken:CHARS_PER_TOKEN},skipped,
               code:{gitRevision,sourceHash:promptAbHash(codeFiles),files:codeFiles},items}
-            await client.query('INSERT INTO learning_consolidator_prompt_experiments(run_id,user_id,seed,manifest) VALUES($1,$2,$3,$4::jsonb)',[data.runId,session.userId,data.seed,JSON.stringify(manifest)])
+            await client.query('INSERT INTO learning_consolidator_prompt_experiments(run_id,user_id,seed,manifest) VALUES($1,$2,$3,$4::text::jsonb)',[data.runId,session.userId,data.seed,JSON.stringify(manifest)])
             await client.query('COMMIT')
           }catch(error){await client.query('ROLLBACK');throw error}
         })

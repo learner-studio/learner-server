@@ -32,7 +32,7 @@ test('five distinct cases may hold active reservations and replay never duplicat
  const id=await fixture();let calls=0,release!:()=>void,ready!:()=>void
  const held=new Promise<void>(resolve=>{release=resolve}),started=new Promise<void>(resolve=>{ready=resolve})
  const row=await tagRun(id);row.manifest.cases=Array.from({length:5},(_,i)=>({...row.manifest.cases[0]!,id:`case-${i}`}));row.manifest.historical.budget=historicalBatchPlan(catalog,5,15,100,5).budget
- await q('UPDATE learning_concept_tag_experiments SET manifest=$2::jsonb WHERE run_id=$1',[id,JSON.stringify(row.manifest)])
+ await q('UPDATE learning_concept_tag_experiments SET manifest=$2::text::jsonb WHERE run_id=$1',[id,JSON.stringify(row.manifest)])
  for(const c of row.manifest.cases)await q("INSERT INTO learning_concept_tag_items(run_id,case_id,arm) VALUES($1,$2,'jev-live')",[id,c.id])
  const service=new TypeSafeDecisionService('test-only',async(_url,init)=>{calls++;if(calls===5)ready();await held;const r=JSON.parse(String(init.body));return new Response(JSON.stringify({model:r.model,answers:Object.fromEntries(Object.keys(r.questions).map(k=>[k,{type:'noul',noul:0}])),usage:{input_tokens:1,output_tokens:1}}))})
  try{
@@ -98,7 +98,7 @@ test('no full run receipt reads or repeated legacy journal scans on chunk hot pa
 })
 async function multiCase(id:string,count:number,concurrency:number){
  const row=await tagRun(id);row.manifest.cases=Array.from({length:count},(_,i)=>({...row.manifest.cases[0]!,id:`case-${i}`}));row.manifest.historical.budget=historicalBatchPlan(catalog,count,count,470,concurrency).budget
- await q('UPDATE learning_concept_tag_experiments SET manifest=$2::jsonb WHERE run_id=$1',[id,JSON.stringify(row.manifest)])
+ await q('UPDATE learning_concept_tag_experiments SET manifest=$2::text::jsonb WHERE run_id=$1',[id,JSON.stringify(row.manifest)])
  for(const c of row.manifest.cases)await q("INSERT INTO learning_concept_tag_items(run_id,case_id,arm) VALUES($1,$2,'jev-live')",[id,c.id])
  return row
 }
@@ -108,7 +108,7 @@ test('legacy partial journals adopt once without rewriting completed chunks or r
  try{
  const row=await tagRun(id),concepts=catalog.slice(0,100),request=historicalDecisionRequest(concepts,'hello',[]),now=new Date().toISOString()
  const prior={index:0,requestHash:tagHash(request),reservedAt:now,receipt:{ids:[],raw:'legacy exact raw',request,returnedModel:'jev-1.13.0',usage:{input_tokens:7,output_tokens:2},valid:true,error:null,startedAt:now,completedAt:now,latencyMs:1,providerMode:'live',synthetic:false}}
- await q('UPDATE learning_concept_tag_items SET reserved_at=now(),receipt=$2::jsonb WHERE run_id=$1',[id,JSON.stringify({chunkJournal:true,complete:false,chunks:[prior]})])
+ await q('UPDATE learning_concept_tag_items SET reserved_at=now(),receipt=$2::text::jsonb WHERE run_id=$1',[id,JSON.stringify({chunkJournal:true,complete:false,chunks:[prior]})])
  const service=new TypeSafeDecisionService('test-only',async(_url,init)=>{calls++;return success(init)})
  const receipt=await executeHistoricalChunks(row,'one',service)
  assert.equal(calls,2);assert.deepEqual(receipt.chunks[0],prior);assert.equal(receipt.valid,true)
@@ -120,7 +120,7 @@ test('cancellation lets already leased calls settle but prevents every next chun
  const held=new Promise<void>(r=>release=r),started=new Promise<void>(r=>ready=r)
  try{
  const row=await multiCase(id,5,5);row.manifest.historical.budget=historicalBatchPlan(catalog,5,15,100,5).budget
- await q('UPDATE learning_concept_tag_experiments SET manifest=$2::jsonb WHERE run_id=$1',[id,JSON.stringify(row.manifest)])
+ await q('UPDATE learning_concept_tag_experiments SET manifest=$2::text::jsonb WHERE run_id=$1',[id,JSON.stringify(row.manifest)])
  const service=new TypeSafeDecisionService('test-only',async(_url,init)=>{calls++;if(calls===5)ready();await held;return success(init)})
  work=row.manifest.cases.map(c=>executeHistoricalChunks(row,c.id,service));const settled=Promise.allSettled(work)
  await Promise.race([started,settled]);assert.equal(calls,5)
@@ -143,7 +143,7 @@ test('chunks persist before next HTTP call and replay cannot repeat paid calls',
 })
 test('uncertain chunk reservation fences recovery and never redispatches',async()=>{
  const id=await fixture();let calls=0;const service=new TypeSafeDecisionService('test-only',async()=>{calls++;throw new Error('must not dispatch')})
- try{await q('UPDATE learning_concept_tag_items SET reserved_at=now(),receipt=$2::jsonb WHERE run_id=$1',[id,JSON.stringify({chunkJournal:true,complete:false,chunks:[{index:0,reservedAt:new Date().toISOString(),receipt:null}]})]);await assert.rejects(executeHistoricalChunks(await tagRun(id),'one',service),/uncertain/);assert.equal(calls,0)}finally{await q('DELETE FROM learning_concept_tag_experiments WHERE run_id=$1',[id])}
+ try{await q('UPDATE learning_concept_tag_items SET reserved_at=now(),receipt=$2::text::jsonb WHERE run_id=$1',[id,JSON.stringify({chunkJournal:true,complete:false,chunks:[{index:0,reservedAt:new Date().toISOString(),receipt:null}]})]);await assert.rejects(executeHistoricalChunks(await tagRun(id),'one',service),/uncertain/);assert.equal(calls,0)}finally{await q('DELETE FROM learning_concept_tag_experiments WHERE run_id=$1',[id])}
 })
 test('in-flight journal serializes paid calls and cancellation blocks later chunks',async()=>{
  const id=await fixture();let calls=0

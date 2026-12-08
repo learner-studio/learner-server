@@ -49,10 +49,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('mastery readings dated by evide
     const runId = randomUUID()
     const snapshot = { prompt: 'p', ...(r.evidence ? { evidence: r.evidence.map((e) => ({ id: e.id, role: e.role ?? 'user', occurredAt: e.at, text: 't' })) } : {}) }
     await query(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot,created_at)
-      VALUES($1,$2,$1,$3,'v','h',$4::jsonb,$5)`, [runId, userId, conceptId, JSON.stringify(snapshot), r.graded])
+      VALUES($1,$2,$1,$3,'v','h',$4::text::jsonb,$5)`, [runId, userId, conceptId, JSON.stringify(snapshot), r.graded])
     const receipt = { status: r.reused ? 'unchanged' : 'completed', completedAt: r.graded, ...(r.reused ? { reusedRunId: r.reused } : {}),
       assessment: { conceptId, understandingPercent: r.pct, confidence: r.conf, demonstrated: (r.cites ?? []).map((sourceId) => ({ quote: 'q', sourceId, description: 'd' })), gaps: [], nextCheck: 'n', needsReview: true } }
-    await query('INSERT INTO learning_concept_assessment_receipts(run_id,receipt,completed_at) VALUES($1,$2::jsonb,$3)', [runId, JSON.stringify(receipt), r.graded])
+    await query('INSERT INTO learning_concept_assessment_receipts(run_id,receipt,completed_at) VALUES($1,$2::text::jsonb,$3)', [runId, JSON.stringify(receipt), r.graded])
     return runId
   }
   /**

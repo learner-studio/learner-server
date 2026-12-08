@@ -52,7 +52,7 @@ export async function executeHistoricalChunks(row:TagStoredRun,caseId:string,ser
    const reservedAt=new Date().toISOString()
    await client.query("INSERT INTO learning_concept_tag_reservations(run_id,case_id,chunk_index,request_hash,owner_token,reserved_at,lease_until,state) VALUES($1,$2,$3,$4,$5,$6,now()+interval '90 seconds','active')",[row.run_id,caseId,index,requestHash,token,reservedAt])
    await client.query('UPDATE learning_concept_tag_budgets SET reserved_count=reserved_count+1 WHERE run_id=$1',[row.run_id])
-   const updated=await client.query(`UPDATE learning_concept_tag_items SET reserved_at=COALESCE(reserved_at,now()),receipt=jsonb_set(COALESCE(receipt,'{"chunkJournal":true,"complete":false,"chunks":[]}'::jsonb),'{chunks}',COALESCE(receipt->'chunks','[]'::jsonb)||$3::jsonb)
+   const updated=await client.query(`UPDATE learning_concept_tag_items SET reserved_at=COALESCE(reserved_at,now()),receipt=jsonb_set(COALESCE(receipt,'{"chunkJournal":true,"complete":false,"chunks":[]}'::jsonb),'{chunks}',COALESCE(receipt->'chunks','[]'::jsonb)||$3::text::jsonb)
     WHERE run_id=$1 AND case_id=$2 AND arm='jev-live' AND COALESCE(receipt->>'complete','false')='false' AND jsonb_array_length(COALESCE(receipt->'chunks','[]'::jsonb))=$4 RETURNING case_id`,[row.run_id,caseId,JSON.stringify([{index,requestHash,reservedAt,receipt:null}]),index])
    if(!updated.rowCount)throw new Error('Completed or inconsistent chunk journal')
    await client.query('COMMIT');return null
@@ -66,9 +66,9 @@ export async function executeHistoricalChunks(row:TagStoredRun,caseId:string,ser
   // Result + circuit + compatible journal are one transaction; no telemetry in between.
   await db.withClient(async client=>{await client.query('BEGIN');try{
    await client.query('SELECT run_id FROM learning_concept_tag_experiments WHERE run_id=$1 FOR UPDATE',[row.run_id])
-   const written=await client.query("UPDATE learning_concept_tag_reservations SET receipt=$5::jsonb,state=$6 WHERE run_id=$1 AND case_id=$2 AND chunk_index=$3 AND owner_token=$4 AND state='active' AND receipt IS NULL RETURNING receipt::text AS journal",[row.run_id,caseId,index,token,JSON.stringify(receipt),error?'failed':'succeeded'])
+   const written=await client.query("UPDATE learning_concept_tag_reservations SET receipt=$5::text::jsonb,state=$6 WHERE run_id=$1 AND case_id=$2 AND chunk_index=$3 AND owner_token=$4 AND state='active' AND receipt IS NULL RETURNING receipt::text AS journal",[row.run_id,caseId,index,token,JSON.stringify(receipt),error?'failed':'succeeded'])
    if(written.rowCount!==1||tagHash(JSON.parse(written.rows[0].journal))!==tagHash(receipt))throw new Error('Chunk receipt persistence mismatch; no redispatch')
-   const itemWrite=await client.query("UPDATE learning_concept_tag_items SET receipt=jsonb_set(receipt,$3::text[],$4::jsonb) WHERE run_id=$1 AND case_id=$2 AND arm='jev-live' AND receipt#> $3::text[]='null'::jsonb RETURNING case_id",[row.run_id,caseId,['chunks',String(index),'receipt'],JSON.stringify(receipt)])
+   const itemWrite=await client.query("UPDATE learning_concept_tag_items SET receipt=jsonb_set(receipt,$3::text[],$4::text::jsonb) WHERE run_id=$1 AND case_id=$2 AND arm='jev-live' AND receipt#> $3::text[]='null'::jsonb RETURNING case_id",[row.run_id,caseId,['chunks',String(index),'receipt'],JSON.stringify(receipt)])
    if(itemWrite.rowCount!==1)throw new Error('Chunk journal persistence mismatch; no redispatch')
    if(error)await client.query('UPDATE learning_concept_tag_budgets SET failed_count=failed_count+1 WHERE run_id=$1',[row.run_id])
    await client.query('COMMIT')
@@ -81,7 +81,7 @@ export async function executeHistoricalChunks(row:TagStoredRun,caseId:string,ser
  if(calls.some((r:any)=>!r))throw new Error('Provider chunk attempt uncertain')
  const valid=calls.length===plan.chunks.length&&calls.every((r:any)=>r.valid),first=calls[0],last=calls.at(-1),queued=new Date(item.enqueued_at??item.created_at).getTime()
  const aggregate={...journal,complete:true,valid,ids:valid?calls.flatMap((r:any)=>r.ids).sort():[],raw:JSON.stringify({chunkResponses:calls.map((r:any)=>r.raw)}),request:{chunked:true,questionsPerCall:h.budget.questionBatchSize,chunkCount:plan.chunks.length},returnedModel:valid?first.returnedModel:null,usage:calls.every((r:any)=>r.usage)?{input_tokens:calls.reduce((n:number,r:any)=>n+r.usage.input_tokens,0),output_tokens:calls.reduce((n:number,r:any)=>n+r.usage.output_tokens,0)}:null,error:valid?null:calls.find((r:any)=>r.error)?.error??'Incomplete chunk coverage',startedAt:first.startedAt,completedAt:last.completedAt,latencyMs:calls.reduce((n:number,r:any)=>n+r.latencyMs,0),queueWaitMs:Date.parse(first.startedAt)-queued,endToEndMs:Date.parse(last.completedAt)-queued,providerMode:'live',synthetic:false}
- const written=await db.query("UPDATE learning_concept_tag_items SET receipt=$3::jsonb WHERE run_id=$1 AND case_id=$2 AND arm='jev-live' AND receipt->>'complete'='false' RETURNING receipt::text AS journal",[row.run_id,caseId,JSON.stringify(aggregate)])
+ const written=await db.query("UPDATE learning_concept_tag_items SET receipt=$3::text::jsonb WHERE run_id=$1 AND case_id=$2 AND arm='jev-live' AND receipt->>'complete'='false' RETURNING receipt::text AS journal",[row.run_id,caseId,JSON.stringify(aggregate)])
  if(written.rowCount)return JSON.parse(written.rows[0].journal)
  return (await tagItem(row.run_id,caseId,'jev-live',db.query)).receipt
 }

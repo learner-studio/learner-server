@@ -1,4 +1,5 @@
 import type { Kysely } from 'kysely'
+import { jsonbValue } from '@pikku/kysely-postgres'
 import type { DB } from '../types/db.types.js'
 import type { CurriculumRows } from '../lib/learning/curriculum-writer.js'
 // CurriculumOutline is imported as a VALUE, not a type: the read path parses
@@ -264,10 +265,9 @@ export class LearningCurriculumGenerationStore {
 
       await trx.insertInto('learningCurriculumModules').values(rows.modules.map((module) => ({
         ...module,
-        // The generated column type is `unknown`, so node-postgres would
-        // otherwise send this array as a Postgres array literal and jsonb
-        // would reject it (SQLSTATE 22P02).
-        masteryGoals: JSON.stringify(module.masteryGoals),
+        // node-postgres sends a bare array as a Postgres array literal, postgres.js double-encodes a JSON string:
+        // jsonbValue binds it right on both (CLEANUP #34).
+        masteryGoals: jsonbValue(module.masteryGoals),
       }))).execute()
 
       if (rows.concepts.length > 0) {

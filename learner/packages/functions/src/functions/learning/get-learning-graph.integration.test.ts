@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { jsonbValue } from '@pikku/kysely-postgres'
 import { getKysely } from '@learner/core/db.js'
 import { LearningConceptAssessmentService } from '@learner/core/services/learning-concept-assessment.js'
 import { LearningCurriculumStore } from '@learner/core/services/learning-curriculum-store.js'
@@ -75,7 +76,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('getLearningGraph conceptId hint
       const id = curriculumOf(owner)
       await db.insertInto('learningCurricula').values({ id, title: id, description: id, domain: 'test', status: 'draft', sourceKind: 'generated', ownerUserId: owner, provenance }).execute()
       await db.insertInto('learningCurriculumLanes').values({ curriculumId: id, id: `${id}-lane`, title: 'Lane', summary: 'Lane', laneOrder: 1, color: '#123456', provenance }).execute()
-      await db.insertInto('learningCurriculumModules').values({ curriculumId: id, id: `${id}-m`, laneId: `${id}-lane`, step: 1, title: 'M', summary: 'M', parentId: null, masteryGoals: JSON.stringify(['Explain it.']), provenance }).execute()
+      await db.insertInto('learningCurriculumModules').values({ curriculumId: id, id: `${id}-m`, laneId: `${id}-lane`, step: 1, title: 'M', summary: 'M', parentId: null, masteryGoals: jsonbValue(['Explain it.']), provenance }).execute()
       await db.insertInto('learningConcepts').values({ id: conceptOf(owner), title: 'C', summary: 'C', explanation: 'C', example: 'C', domain: 'test', capability: 'explain', x: 0, y: 0, sourceKind: 'generated', provenance }).execute()
       await db.insertInto('learningCurriculumModuleConcepts').values({ curriculumId: id, moduleId: `${id}-m`, conceptId: conceptOf(owner), position: 1 }).execute()
     }

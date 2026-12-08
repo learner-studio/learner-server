@@ -13,7 +13,7 @@ export type RecordedLook = { look: number; plannedPairs: number; decision: LookD
 
 /** Writes look k of the run unless it exists; returns what is recorded (the existing look wins: never revised). */
 export async function recordLook(runId: string, look: Omit<RecordedLook, 'at'>): Promise<RecordedLook> {
-  await q(`INSERT INTO learning_sim_looks(run_id,look,entry) VALUES($1,$2,$3::jsonb) ON CONFLICT DO NOTHING`, [runId, look.look, JSON.stringify({ ...look, at: new Date().toISOString() })])
+  await q(`INSERT INTO learning_sim_looks(run_id,look,entry) VALUES($1,$2,$3::text::jsonb) ON CONFLICT DO NOTHING`, [runId, look.look, JSON.stringify({ ...look, at: new Date().toISOString() })])
   return (await q<{ entry: RecordedLook }>('SELECT entry FROM learning_sim_looks WHERE run_id=$1 AND look=$2', [runId, look.look])).rows[0]!.entry
 }
 

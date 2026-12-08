@@ -76,7 +76,7 @@ type Manifest = {
 const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 const json = async <T>(path: string): Promise<T> => JSON.parse(await readFile(path, 'utf8')) as T
 const appendAudit = (runId: string, value: unknown) => metaDbQuery(`UPDATE learning_extraction_benchmark_runs
-  SET config=jsonb_set(config,'{callAudit}',COALESCE(config->'callAudit','[]'::jsonb) || $2::jsonb),status='running' WHERE run_id=$1`, [runId, JSON.stringify([value])])
+  SET config=jsonb_set(config,'{callAudit}',COALESCE(config->'callAudit','[]'::jsonb) || $2::text::jsonb),status='running' WHERE run_id=$1`, [runId, JSON.stringify([value])])
 
 const load = async (runId: string) => {
   const row = (await metaDbQuery<{ status: string; count: string; config: ComparisonConfig; summary: Record<string, unknown> | null }>(`SELECT r.status,count(c.*)::text count,r.config,r.summary
@@ -123,7 +123,7 @@ const armContract = (arm: ArmConfig, promptSha256: string, schemaSha256: string)
 const reserveAttempt = async (runId: string, arm: ArmConfig, contract: ReturnType<typeof armContract>) => {
   const value = { step: 'assessment', state: 'started', attempt: 1, ...contract }
   const reserved = await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET
-    config=jsonb_set(config,'{callAudit}',COALESCE(config->'callAudit','[]'::jsonb) || $3::jsonb),status='running'
+    config=jsonb_set(config,'{callAudit}',COALESCE(config->'callAudit','[]'::jsonb) || $3::text::jsonb),status='running'
     WHERE run_id=$1 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(config->'callAudit','[]'::jsonb)) a
       WHERE a->>'step'='assessment' AND a->>'armId'=$2 AND a->>'state'='started') RETURNING run_id`, [runId, arm.armId, JSON.stringify([value])])
   if (reserved.rows.length !== 1) throw new Error(`${arm.armId} attempt was already reserved; refusing a concurrent or hidden retry`)
@@ -168,7 +168,7 @@ export const preflightLearningGradualAssessmentComparison = pikkuSessionlessFunc
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || await readFile(config.promptContractPath!, 'utf8') !== commonBytes) throw error
     }
     await chmod(config.promptContractPath!, 0o600)
-    await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET config=jsonb_set(config,'{promptContract}',$2::jsonb) WHERE run_id=$1`, [runId, JSON.stringify(promptContract)])
+    await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET config=jsonb_set(config,'{promptContract}',$2::text::jsonb) WHERE run_id=$1`, [runId, JSON.stringify(promptContract)])
     return { ready: true, zeroModelCalls: true, promptContract }
   },
 })
@@ -272,8 +272,8 @@ export const finalizeLearningGradualAssessmentComparison = pikkuSessionlessFunc(
       ...(priorSummary?.reportUrl ? { reportUrl: priorSummary.reportUrl } : {}),
       rawTranscriptPublication: 'private-only' }
     const commonPromptSchema = await json<unknown>(config.promptContractPath!)
-    await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status=$2,summary=$3::jsonb,completed_at=now(),output_tokens=$7,
-      config=jsonb_set(jsonb_set(jsonb_set(config,'{gradualAssessmentOutputs}',$4::jsonb),'{gradualAssessmentReceipts}',$5::jsonb),'{gradualAssessmentPromptSchema}',$6::jsonb)
+    await metaDbQuery(`UPDATE learning_extraction_benchmark_runs SET status=$2,summary=$3::text::jsonb,completed_at=now(),output_tokens=$7,
+      config=jsonb_set(jsonb_set(jsonb_set(config,'{gradualAssessmentOutputs}',$4::text::jsonb),'{gradualAssessmentReceipts}',$5::text::jsonb),'{gradualAssessmentPromptSchema}',$6::text::jsonb)
       WHERE run_id=$1`,
     [runId, complete ? 'completed' : 'partial', JSON.stringify(summary), JSON.stringify(Object.fromEntries(config.arms!.map((arm, index) => [arm.armId, armReceipts[index].proposals ?? []]))),
       JSON.stringify(Object.fromEntries(config.arms!.map((arm, index) => [arm.armId, armReceipts[index]]))), JSON.stringify(commonPromptSchema), outputTokens])

@@ -170,7 +170,7 @@ export async function finalizeMasteryAb(runId:string) {
   if(scoreIds.length)await flushLangfuseWrites(scoreIds)
   await q("UPDATE learning_consolidator_prompt_exports SET state='exported',updated_at=now() WHERE experiment_id=$1 AND state='queued'",[runId])
   const summary=summarizeMasteryAb(row,perArm)
-  await q("UPDATE learning_consolidator_prompt_experiments SET status=$2,summary=$3::jsonb,completed_at=now() WHERE run_id=$1",[runId,summary.failures?'completed_with_failures':'completed',JSON.stringify(summary)])
+  await q("UPDATE learning_consolidator_prompt_experiments SET status=$2,summary=$3::text::jsonb,completed_at=now() WHERE run_id=$1",[runId,summary.failures?'completed_with_failures':'completed',JSON.stringify(summary)])
   return summary
 }
 

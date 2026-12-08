@@ -51,7 +51,7 @@ export class LearningVectorTurnService {
         seen.add(ancestor);ancestor=(await this.row(ancestor,userId)).config.baseRunId
       }
     }
-    await metaDbQuery('INSERT INTO learning_vector_turn_experiments(run_id,user_id,config) VALUES($1,$2,$3::jsonb) ON CONFLICT DO NOTHING',[runId,userId,JSON.stringify(config)])
+    await metaDbQuery('INSERT INTO learning_vector_turn_experiments(run_id,user_id,config) VALUES($1,$2,$3::text::jsonb) ON CONFLICT DO NOTHING',[runId,userId,JSON.stringify(config)])
     const row=await this.row(runId,userId)
     if(JSON.stringify(row.config)!==JSON.stringify(config) && assessmentHash(VectorTurnConfig.parse(row.config))!==assessmentHash(config)) throw new Error('Run ID reused with different configuration')
   }
@@ -79,7 +79,7 @@ export class LearningVectorTurnService {
     // ~2 MB of copied text per pass filled the disk (2.9 GB/day on 2026-11-13); the pass now stores references.
     const snapshot={...selected,messages:selected.messages.map(sourceRef)}
     // unverified_chunks mirrors counts.unverifiedChunks outside the (large, TOASTed) snapshot so the health check can count it cheaply.
-    await metaDbQuery("UPDATE learning_vector_turn_experiments SET snapshot=$2::jsonb,status='running',unverified_chunks=$3 WHERE run_id=$1 AND snapshot IS NULL",[runId,JSON.stringify(snapshot),Number(snapshot.counts.unverifiedChunks??0)])
+    await metaDbQuery("UPDATE learning_vector_turn_experiments SET snapshot=$2::text::jsonb,status='running',unverified_chunks=$3 WHERE run_id=$1 AND snapshot IS NULL",[runId,JSON.stringify(snapshot),Number(snapshot.counts.unverifiedChunks??0)])
     return {batches:snapshot.batches,concurrency:row.config.concurrency}
   }
 
@@ -321,7 +321,7 @@ export class LearningVectorTurnService {
     }
     const settled=(await metaDbQuery('SELECT a.run_id FROM learning_vector_turn_assessments a JOIN learning_concept_assessment_receipts t USING(run_id) WHERE a.experiment_id=$1',[runId])).rowCount
     const change:ExecutionChange={requestId,at:new Date().toISOString(),concurrency,previousConcurrency:row.snapshot.metadata.executionChanges?.at(-1)?.concurrency??row.config.concurrency,previousWorkflowId:latest.workflow_run_id,settledParts:settled??0,scheduling:'rolling'}
-    await metaDbQuery(`UPDATE learning_vector_turn_experiments SET snapshot=jsonb_set(snapshot,'{metadata,executionChanges}',COALESCE(snapshot#>'{metadata,executionChanges}','[]'::jsonb)||$2::jsonb),status='running',finished_at=NULL WHERE run_id=$1`,[runId,JSON.stringify([change])])
+    await metaDbQuery(`UPDATE learning_vector_turn_experiments SET snapshot=jsonb_set(snapshot,'{metadata,executionChanges}',COALESCE(snapshot#>'{metadata,executionChanges}','[]'::jsonb)||$2::text::jsonb),status='running',finished_at=NULL WHERE run_id=$1`,[runId,JSON.stringify([change])])
   }
   async inspect(runId:string,userId?:string):Promise<import('../lib/learning/learning-vector-turn-schemas.js').VectorExperiment & {metadata:(Snapshot['metadata'] & {baseRunId:string|null;inheritedConceptIds:string[]})|null}> {
     const row=await this.row(runId,userId)

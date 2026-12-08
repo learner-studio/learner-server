@@ -6,7 +6,7 @@ const concept = { conceptId: 'control-group', title: 'Control groups', descripti
 
 describe('canonical concept version', () => {
   test('a concept hashes the same after a real JSONB round trip, which reorders its keys', async () => {
-    const stored = (await metaDbQuery<{ c: typeof concept }>('SELECT $1::jsonb AS c', [JSON.stringify(concept)])).rows[0]!.c
+    const stored = (await metaDbQuery<{ c: typeof concept }>('SELECT $1::text::jsonb AS c', [JSON.stringify(concept)])).rows[0]!.c
     // The bug this replaces: JSONB orders keys by length, so a hash of the serialized object moved.
     expect(Object.keys(stored)).not.toEqual(Object.keys(concept))
     expect(assessmentHash(stored)).not.toBe(assessmentHash(concept))

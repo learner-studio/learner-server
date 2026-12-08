@@ -16,8 +16,8 @@ export async function loadLearningPolicy(query = metaDbQuery): Promise<LearningP
  */
 export async function saveLearningPolicy(update: LearningPolicyUpdate, updatedBy: string, query = metaDbQuery): Promise<LearningPolicyConfig> {
   const parsed = LearningPolicyUpdate.parse(update)
-  const row = (await query<Row>(`INSERT INTO learning_policy_settings (config_key, settings, updated_by, updated_at) VALUES ('default', $1::jsonb || $2::jsonb, $3, now())
-    ON CONFLICT (config_key) DO UPDATE SET settings = learning_policy_settings.settings || $2::jsonb, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
+  const row = (await query<Row>(`INSERT INTO learning_policy_settings (config_key, settings, updated_by, updated_at) VALUES ('default', $1::text::jsonb || $2::text::jsonb, $3, now())
+    ON CONFLICT (config_key) DO UPDATE SET settings = learning_policy_settings.settings || $2::text::jsonb, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
     RETURNING settings, updated_at`, [JSON.stringify(DEFAULT_LEARNING_POLICY), JSON.stringify(parsed), updatedBy])).rows[0]!
   return { ...LearningPolicySettings.parse(row.settings), updatedAt: row.updated_at.toISOString() }
 }

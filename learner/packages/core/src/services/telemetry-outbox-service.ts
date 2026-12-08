@@ -65,7 +65,7 @@ export class TelemetryOutboxService {
     if (Buffer.byteLength(payload) > TELEMETRY_MAX_ENVELOPE_BYTES) throw new Error('Telemetry payload too large')
     const result = await this.query<{ id: string; state: TelemetryOutboxState }>(`
       INSERT INTO telemetry_outbox (id, destination, dedupe_key, payload, payload_fingerprint)
-      VALUES ($1,$2,$3,$4::jsonb,encode(sha256(convert_to(($4::jsonb)::text,'UTF8')),'hex'))
+      VALUES ($1,$2,$3,$4::text::jsonb,encode(sha256(convert_to(($4::text::jsonb)::text,'UTF8')),'hex'))
       ON CONFLICT (destination, dedupe_key) DO UPDATE SET dedupe_key = EXCLUDED.dedupe_key
       WHERE telemetry_outbox.payload_fingerprint = EXCLUDED.payload_fingerprint
       RETURNING id, state`, [randomUUID(), input.destination, input.dedupeKey, payload])

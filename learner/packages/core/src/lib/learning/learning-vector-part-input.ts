@@ -30,7 +30,7 @@ export async function vectorPartInput(query: Query, config: Pick<VectorConfig, '
     return [ref.parentLogicalMessageKey !== undefined && m.correlation.parentLogicalMessageKey === undefined ? { ...m, correlation: { ...m.correlation, parentLogicalMessageKey: ref.parentLogicalMessageKey } } : m]
   })
   // Through jsonb, as a pass's selection and whole messages are stored and read back: key order is part of the prompt and input hash.
-  const { read, selected } = (await query<{ read: VectorMessage[]; selected: PartSelection }>('SELECT $1::jsonb AS read,$2::jsonb AS selected', [JSON.stringify(resolved), JSON.stringify(selection)])).rows[0]!
+  const { read, selected } = (await query<{ read: VectorMessage[]; selected: PartSelection }>('SELECT $1::text::jsonb AS read,$2::text::jsonb AS selected', [JSON.stringify(resolved), JSON.stringify(selection)])).rows[0]!
   const sources = new Map(read.map(m => [m.id, m]))
   const evidence = [...new Set(selected.parts[part])].map(id => { const source = sources.get(id); if (!source) throw new Error('A selected source is missing from the immutable snapshot'); return source })
   const incremental = config.incremental ? { revision: LIVE_INCREMENTAL_VARIANT.revision, built: liveIncrementalInput({ concept: selected.concept, prior, parts: selected.parts, part, turns: selected.turns,

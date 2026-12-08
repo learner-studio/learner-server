@@ -251,7 +251,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive grading health reads t
   afterAll(async () => { await client.end() })
   beforeEach(async () => {
     await q(`TRUNCATE ${[...tables, 'learning_mastery_readings'].map(t => `pg_temp.${t}`).join(',')}`)
-    await q(`INSERT INTO learning_reactive_settings(user_id,enabled,activated_at,config,revision) VALUES($1,true,$2,$3::jsonb,'rev-1')`,
+    await q(`INSERT INTO learning_reactive_settings(user_id,enabled,activated_at,config,revision) VALUES($1,true,$2,$3::text::jsonb,'rev-1')`,
       [user, ago(400), JSON.stringify({ enabled: true, assessmentEnabled: true })])
   })
   const admit = (session: string, notified: Date, { attempts = 0, failure = null, finished = null, waitingSince = null, failedAt = null, unpaid = 0 }:
@@ -275,7 +275,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive grading health reads t
     await q(`INSERT INTO learning_vector_arrivals(message_id,created_at) SELECT $3||'-'||g,$1::timestamptz+g*$4*interval '1 minute'
       FROM generate_series(0,floor(extract(epoch FROM $2::timestamptz-$1::timestamptz)/($4*60))::int) g`, [ago(fromH), ago(toH), tag, every])
     if (routed) await q(`INSERT INTO learning_reactive_routes(user_id,message_id,revision,matches,event_id,routed_at)
-      SELECT $1,message_id,$4,$3::jsonb,event_id,created_at FROM learning_vector_arrivals WHERE message_id LIKE $2||'-%'`,
+      SELECT $1,message_id,$4,$3::text::jsonb,event_id,created_at FROM learning_vector_arrivals WHERE message_id LIKE $2||'-%'`,
       [user, tag, JSON.stringify({ embeddingRevision: 'e', conceptIds: matched ? [concept] : [] }), revision])
   }
 
@@ -804,7 +804,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive grading health reads t
       expect((await readReactiveGradingHealth(user, q, clock)).grading.stoppedAttempts).toBe(1)
     })
     test('S3 reader: today is the last 24 h by route time, the baseline the 30 d before, a route at the boundary is baseline, older ones are not read', async () => {
-      const route = (h: number, conceptIds: string[], owner = user) => q(`INSERT INTO learning_reactive_routes(user_id,message_id,revision,matches,event_id,routed_at) VALUES($1,'m','rev-1',$2::jsonb,$3,$4)`,
+      const route = (h: number, conceptIds: string[], owner = user) => q(`INSERT INTO learning_reactive_routes(user_id,message_id,revision,matches,event_id,routed_at) VALUES($1,'m','rev-1',$2::text::jsonb,$3,$4)`,
         [owner, JSON.stringify({ embeddingRevision: 'e', conceptIds }), randomUUID(), ago(h)])
       await route(1, []); await route(23.9, ['c'])
       await route(24, ['c']); await route(24 + 30 * 24 - 0.1, [])

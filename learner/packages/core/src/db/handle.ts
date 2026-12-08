@@ -1,5 +1,6 @@
-import { CamelCasePlugin, CompiledQuery, Kysely, PostgresDialect } from 'kysely'
-import { Pool } from 'pg'
+import { CompiledQuery, type Kysely } from 'kysely'
+import { PikkuKysely } from '@pikku/kysely-postgres'
+import postgres from 'postgres'
 import type { DB } from './db.types.js'
 
 /**
@@ -36,12 +37,30 @@ const toResult = <R>(res: { rows: readonly R[]; numAffectedRows?: bigint }): Que
   rowCount: res.numAffectedRows != null ? Number(res.numAffectedRows) : res.rows.length,
 })
 
-/** A handle on its own pool (scripts, tests, a second database); the runtime's comes from `databaseOf`. */
+/**
+ * postgres.js's json/jsonb serializer, except that a JavaScript string is refused. Bound to a json/jsonb parameter
+ * (an uncast column, or `$1::jsonb`), node-postgres stores the JSON the string holds and postgres.js stores a JSON
+ * string, so on the release driver it lands double-encoded and reads back as a string. Throwing makes every such
+ * write fail in tests and scripts; bind JSON as `$1::text::jsonb` or through `jsonbValue` instead.
+ */
+const REFUSE_JSON_TEXT = {
+  to: 114, from: [114, 3802], parse: JSON.parse,
+  serialize: (value: unknown) => {
+    if (typeof value === 'string') throw new TypeError('A string bound as json/jsonb is double-encoded by postgres.js (the release driver): cast the parameter `::text::jsonb` or bind it with jsonbValue')
+    return JSON.stringify(value)
+  },
+}
+
+/**
+ * A handle on its own connection (scripts, tests, a second database); the runtime's comes from `databaseOf`. It is
+ * the connection the release build opens (`@pikku/deploy-standalone`: `PikkuKysely`, postgres.js), so tests run on
+ * the driver that ships. `pikku dev` / `pikku serve` open node-postgres instead (CLEANUP #34): code that must hold on
+ * both binds JSON through `jsonbValue` / `jsonbText` (`@pikku/kysely-postgres`), never a bare `JSON.stringify`.
+ */
 export function createDatabase(url: string, options: { max?: number; applicationName?: string } = {}): DatabaseHandle {
-  const pool = new Pool({ connectionString: url, max: options.max ?? 20, application_name: options.applicationName ?? 'learner' })
-  // An idle client that errors must not crash the process (pg emits on the pool).
-  pool.on('error', (error) => console.error(JSON.stringify({ event: 'pg-pool-error', message: error.message })))
-  return databaseOf(url, new Kysely<DB>({ dialect: new PostgresDialect({ pool }), plugins: [new CamelCasePlugin()] }))
+  const sql = postgres(url, { max: options.max ?? 20, connection: { application_name: options.applicationName ?? 'learner' }, onnotice: () => {}, types: { json: REFUSE_JSON_TEXT } })
+  const quiet = { info: () => {}, warn: () => {}, error: (...args: unknown[]) => console.error(...args), debug: () => {} }
+  return databaseOf(url, new PikkuKysely(quiet as never, sql).kysely)
 }
 
 /**

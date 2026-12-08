@@ -27,6 +27,6 @@ export async function verifyTagLangfuse(runId:string){
  }
  const web='https://dev.biztoolz.app/experiments/project/learning'
  const summary={providerMode:row.manifest.providerMode,synthetic:true,verdict:'PLUMBING_ONLY_NO_REAL_MODEL_CONCLUSIONS',datasetId:row.dataset_id,datasetUrl:`${web}/datasets/${row.dataset_id}`,compareUrl:row.manifest.providerMode==='live'?`${web}/experiments/results?baseline=${tagIds(runId,'','jev-live').experimentId}`:`${web}/experiments/results?baseline=${tagIds(runId,'','jev-mock').experimentId}&c=${tagIds(runId,'','baseline-mock').experimentId}`,scoreConfigs:row.score_configs,handles,arms,verifiedItems:handles.length,conceptCount:row.manifest.concepts.length}
- await q("UPDATE learning_concept_tag_experiments SET summary=$2::jsonb,status=$3,completed_at=now() WHERE run_id=$1",[runId,JSON.stringify(summary),row.items.every(i=>i.receipt?.valid)?'completed':'completed_with_failures'])
+ await q("UPDATE learning_concept_tag_experiments SET summary=$2::text::jsonb,status=$3,completed_at=now() WHERE run_id=$1",[runId,JSON.stringify(summary),row.items.every(i=>i.receipt?.valid)?'completed':'completed_with_failures'])
  return summary
 }

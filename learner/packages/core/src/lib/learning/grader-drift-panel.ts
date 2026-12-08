@@ -287,7 +287,7 @@ export async function selectDriftPanel(query: MetaPgQueryFn, userId: string, siz
   const inserted = await query(`WITH h AS (INSERT INTO learning_drift_panels(user_id, selection_revision, size, candidates) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING user_id)
     INSERT INTO learning_drift_panel_items(user_id, item, source_run_id, concept_id, level, source_percent, ingredients)
     SELECT h.user_id, x.item, x.source_run_id, x.concept_id, x.level, x.source_percent, x.ingredients
-    FROM h, jsonb_to_recordset($5::jsonb) AS x(item int, source_run_id text, concept_id text, level int, source_percent numeric, ingredients jsonb)
+    FROM h, jsonb_to_recordset($5::text::jsonb) AS x(item int, source_run_id text, concept_id text, level int, source_percent numeric, ingredients jsonb)
     RETURNING item`,
     [userId, PANEL_SELECTION_REVISION, items.length, eligible.size, JSON.stringify(items)])
   return (await stored(inserted.rowCount > 0))!
@@ -409,7 +409,7 @@ export async function regradePanelItem(query: MetaPgQueryFn, grader: PanelGrader
   const read = async () => (await query<{ status: string | null; percent: string | null; calls: number | null; reserved_at: Date }>('SELECT status, percent, calls, reserved_at FROM learning_drift_panel_regrades WHERE user_id=$1 AND item=$2 AND week=$3::date', key)).rows[0]
   const recorded = (r: Awaited<ReturnType<typeof read>>) => out((r?.status ?? 'uncertain') as RegradeStatus, r?.percent == null ? null : Number(r.percent), r?.calls ?? 1)
   // A reservation whose outcome is unknown: its started call counts as spend (calls 1).
-  const markUncertain = (error: string) => query(`UPDATE learning_drift_panel_regrades SET status='uncertain', calls=1, completed_at=now(), receipt=$4::jsonb WHERE user_id=$1 AND item=$2 AND week=$3::date AND status IS NULL`,
+  const markUncertain = (error: string) => query(`UPDATE learning_drift_panel_regrades SET status='uncertain', calls=1, completed_at=now(), receipt=$4::text::jsonb WHERE user_id=$1 AND item=$2 AND week=$3::date AND status IS NULL`,
     [...key, JSON.stringify({ status: 'uncertain', error })])
   const existing = await read()
   // 'uncertain' is not final: a repeat-free backend finishes the call; a metered one refuses again (restart safety).
@@ -422,7 +422,7 @@ export async function regradePanelItem(query: MetaPgQueryFn, grader: PanelGrader
     // Reserved earlier and its input can no longer be rebuilt: the call's outcome stays unknown.
     if (existing) return (await markUncertain(`Reserved, never recorded, and the input cannot be rebuilt: ${error}`), out('uncertain', null, 1))
     await query(`INSERT INTO learning_drift_panel_regrades(user_id, item, week, window_id, prompt_revision, model, status, calls, receipt, completed_at)
-      VALUES ($1, $2, $3::date, $4, $5, $6, 'failed', 0, $7::jsonb, now()) ON CONFLICT DO NOTHING`,
+      VALUES ($1, $2, $3::date, $4, $5, $6, 'failed', 0, $7::text::jsonb, now()) ON CONFLICT DO NOTHING`,
       [...key, input.windowId, LIVE_INCREMENTAL_VARIANT.revision, PANEL_MODEL, JSON.stringify({ status: 'refused', error })])
     return out('failed')
   }
@@ -458,7 +458,7 @@ export async function regradePanelItem(query: MetaPgQueryFn, grader: PanelGrader
       }
     },
     // A late result replaces an 'uncertain' stamp (review round 1, S1).
-    record: async (g) => { await query(`UPDATE learning_drift_panel_regrades SET status=$4, percent=$5, calls=$6, receipt=$7::jsonb, completed_at=now() WHERE user_id=$1 AND item=$2 AND week=$3::date AND (status IS NULL OR status = 'uncertain')`,
+    record: async (g) => { await query(`UPDATE learning_drift_panel_regrades SET status=$4, percent=$5, calls=$6, receipt=$7::text::jsonb, completed_at=now() WHERE user_id=$1 AND item=$2 AND week=$3::date AND (status IS NULL OR status = 'uncertain')`,
       [...key, g.status, g.percent, g.calls, JSON.stringify(g.receipt)]) },
   })
   if (outcome.kind === 'refused') await markUncertain(`Reserved and never recorded (the process stopped during the call); not repeated: ${outcome.reason}.`)

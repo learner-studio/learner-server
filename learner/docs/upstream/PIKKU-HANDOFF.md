@@ -78,6 +78,7 @@ Each item's number is its entry in Learner's `CLEANUP.md`.
 | 11 | db | `defineTables` has no numeric, smallint, bytea, date, array or identity column types | 23 tables `declareOnly` | — |
 | 26 | serve | `pikku serve` runs codegen inspection at boot | accepted (dev only) | — |
 | 20 | inspector | PKU563 counts only workflow starts in function bodies; a test-only workflow looks unused | admin starter kept | — |
+| 34 | db drivers | `pikku dev`/`serve` inject node-postgres, the standalone build postgres.js; a JSON string bound to jsonb is stored double-encoded in the release only | `$n::text::jsonb` / `jsonbValue`; tests on the release driver | — |
 
 Suggested priority for Pikku:
 
@@ -695,7 +696,25 @@ expect(drift).toEqual({ pending: false, refusals: [], destructive: [], notes: []
 Exporting `computeDeclaredTablesDrift`, or adding a `pikku db check --json`, would let projects stop reaching into
 `dist`.
 
-### 5.11 Smaller items
+### 5.11 Two Postgres drivers (#34)
+
+`pikku dev` / `pikku serve` build the injected `kysely` with node-postgres (`local-db.js` `createKysely`); the
+standalone build with `PikkuKysely` (postgres.js). Bound to a json/jsonb parameter, a JavaScript string holding JSON is
+stored as that JSON by node-postgres and as a JSON string by postgres.js. Learner wrote `JSON.stringify(x)` into jsonb
+everywhere (node-postgres needs it for arrays), so the release stored curricula and hook payloads double-encoded and
+the graph route answered 500, while dev and the whole suite were green.
+
+| Bound value | `$1::jsonb`, node-postgres | `$1::jsonb`, postgres.js | `$1::text::jsonb`, both |
+|---|---|---|---|
+| `'["a","b"]'` | array | **string** | array |
+| `{ a: 1 }` | object | object | object |
+| `['a', 'b']` | error | array | error |
+
+**Learner's fix.** Tests and scripts open the release's connection, whose json serializer throws on a JavaScript string.
+Raw SQL binds JSON as `$n::text::jsonb`, and the query builder binds it through `jsonbValue`. **Fix in Pikku:** one
+driver for dev, serve and the release.
+
+### 5.12 Smaller items
 
 | # | Item | Suggested change in Pikku |
 |---|---|---|

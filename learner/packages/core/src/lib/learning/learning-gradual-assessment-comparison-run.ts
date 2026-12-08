@@ -188,7 +188,7 @@ export async function createGradualAssessmentComparisonRun(
     await client.query('BEGIN')
     try {
       await client.query(`INSERT INTO learning_extraction_benchmark_runs (run_id,status,sample_size,source_counts,config)
-        VALUES ($1,'queued',100,$2::jsonb,$3::jsonb)`, [requestedRunId, JSON.stringify(source.source_counts), JSON.stringify(config)])
+        VALUES ($1,'queued',100,$2::text::jsonb,$3::text::jsonb)`, [requestedRunId, JSON.stringify(source.source_counts), JSON.stringify(config)])
       await client.query(`INSERT INTO learning_extraction_benchmark_cases
         (run_id,case_id,ordinal,provider,agent,thread_id,turn_id,occurred_at,input_hash,input_snapshot,status)
         SELECT $1,case_id,ordinal,provider,agent,thread_id,turn_id,occurred_at,input_hash,input_snapshot,'pending'

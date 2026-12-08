@@ -10,7 +10,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('vector-turn continuation (learn
   const passRow = async (status: string) => {
     const runId = randomUUID()
     ids.push(runId)
-    await metaDbQuery(`INSERT INTO learning_vector_turn_experiments(run_id,user_id,config,status,snapshot,finished_at) VALUES($1,$2,$3::jsonb,$4,$5::jsonb,now())`,
+    await metaDbQuery(`INSERT INTO learning_vector_turn_experiments(run_id,user_id,config,status,snapshot,finished_at) VALUES($1,$2,$3::text::jsonb,$4,$5::text::jsonb,now())`,
       [runId, userId, JSON.stringify({ purpose: 'live' }), status, JSON.stringify({ selections: [], metadata: {} })])
     return runId
   }

@@ -171,7 +171,7 @@ suite('archive admission durability and race boundaries',()=>{
       const state=(await q('SELECT dispatch_id,run_id FROM learning_reactive_admission WHERE session_id=$1',[sessionId])).rows[0]
       const part=randomUUID()
       await q('INSERT INTO learning_vector_turn_assessments VALUES($1,$2)',[state.dispatch_id,part])
-      await q(`INSERT INTO learning_concept_assessment_runs VALUES($1,$2,'c','h',$3::jsonb)`,[part,user,JSON.stringify({model:{backend}})])
+      await q(`INSERT INTO learning_concept_assessment_runs VALUES($1,$2,'c','h',$3::text::jsonb)`,[part,user,JSON.stringify({model:{backend}})])
       await q('INSERT INTO learning_concept_assessment_attempts(run_id,scope_key) VALUES($1,$2)',[part,`scope-${part}`])
       if(takeovers!==undefined)await q('INSERT INTO learning_llm_attempt_leases VALUES($1,$2)',[`assessment:${part}`,takeovers])
       await q("UPDATE workflow_runs SET status='failed' WHERE workflow_run_id=$1",[state.run_id])

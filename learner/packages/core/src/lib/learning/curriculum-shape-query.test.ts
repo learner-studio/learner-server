@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { jsonbValue } from '@pikku/kysely-postgres'
 import type { Kysely } from 'kysely'
 
 import { getKysely } from '../../db.js'
@@ -37,7 +38,7 @@ async function seedFixture(db: Kysely<DB>): Promise<void> {
     // node-postgres turns a JS ARRAY into a Postgres array literal, which jsonb
     // rejects as malformed JSON; an object is serialized correctly. So an
     // array-valued jsonb column needs an explicit stringify, and only that one.
-    masteryGoals: JSON.stringify(['Explain it.']),
+    masteryGoals: jsonbValue(['Explain it.']),
     // Only the first module is grounded, so groundedShare must read 1/3.
     provenance: n === 0 ? { ...provenance, kind: 'external-material' } : provenance,
   }))).execute()

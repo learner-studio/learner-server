@@ -119,9 +119,9 @@ export const seedMasteryGain = pikkuFunc({
       const receipt = { status: 'completed', completedAt, assessment: { conceptId: concept, understandingPercent: percent, confidence,
         demonstrated: cited ? [{ quote: SEED_QUOTE, sourceId: messageId, description: 'seeded' }] : [], gaps: [], nextCheck: 'none: seeded', needsReview: false } }
       await q(`INSERT INTO learning_concept_assessment_runs(run_id, user_id, request_id, concept_id, node_version, input_hash, snapshot, created_at)
-        VALUES ($1, $2, $1, $3, 'test-device-seed', 'test-device-seed', $4::jsonb, $5)`, [runId, device.user_id, concept, JSON.stringify(snapshot), completedAt])
+        VALUES ($1, $2, $1, $3, 'test-device-seed', 'test-device-seed', $4::text::jsonb, $5)`, [runId, device.user_id, concept, JSON.stringify(snapshot), completedAt])
       await q(`INSERT INTO learning_concept_assessment_replicate_plans(run_id, replicates) VALUES ($1, $2)`, [runId, gradings])
-      await q(`INSERT INTO learning_concept_assessment_receipts(run_id, receipt, completed_at) VALUES ($1, $2::jsonb, $3)`, [runId, JSON.stringify(receipt), completedAt])
+      await q(`INSERT INTO learning_concept_assessment_receipts(run_id, receipt, completed_at) VALUES ($1, $2::text::jsonb, $3)`, [runId, JSON.stringify(receipt), completedAt])
       const c = combineReplicates(Array.from({ length: gradings }, () => ({ percent, confidence })))!
       await q(`INSERT INTO learning_concept_assessment_replicate_summaries(run_id, replicates, mean_percent, display_percent, sd, confidence, combined_at)
         VALUES ($1, $2, $3, $4, $5, $6, $7)`, [runId, c.replicates, c.meanPercent, c.displayPercent, c.sd, c.confidence, completedAt])

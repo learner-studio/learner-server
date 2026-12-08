@@ -162,7 +162,7 @@ async function heldAfter(c: SimLearnerConfig, session: number): Promise<Held | n
 /** What Sam reads before session `session`'s turns: the facts held after the previous session, as sheet text. */
 const notebookBefore = async (c: SimLearnerConfig, session: number) => renderHeld((await heldAfter(c, session - 1)) ?? {})
 async function writeMessage(c: SimLearnerConfig, m: SimMessage, meta: Record<string, unknown> = {}, at?: Date) {
-  await q(`INSERT INTO learning_sim_messages(run_id,learner_id,session,seq,role,text,meta,created_at) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,COALESCE($8::timestamptz,now())) ON CONFLICT DO NOTHING`,
+  await q(`INSERT INTO learning_sim_messages(run_id,learner_id,session,seq,role,text,meta,created_at) VALUES($1,$2,$3,$4,$5,$6,$7::text::jsonb,COALESCE($8::timestamptz,now())) ON CONFLICT DO NOTHING`,
     [c.runId, c.learnerId, m.session, m.seq, m.role, m.text, JSON.stringify(meta), at?.toISOString() ?? null])
   return (await q<{ text: string }>(`SELECT text FROM learning_sim_messages WHERE run_id=$1 AND learner_id=$2 AND session=$3 AND seq=$4 AND role=$5`, [c.runId, c.learnerId, m.session, m.seq, m.role])).rows[0]!.text
 }
@@ -181,7 +181,7 @@ export async function prepareSimLearner(s: SimServices, c: SimLearnerConfig) {
 
 /** Writes the learner row once (its config carries the run's record); a learner already there must be equal. */
 export async function pinSimLearner(c: SimLearnerConfig) {
-  await q(`INSERT INTO learning_sim_learners(run_id,learner_id,user_id,arm,lane,config) VALUES($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT DO NOTHING`,
+  await q(`INSERT INTO learning_sim_learners(run_id,learner_id,user_id,arm,lane,config) VALUES($1,$2,$3,$4,$5,$6::text::jsonb) ON CONFLICT DO NOTHING`,
     [c.runId, c.learnerId, simUserId(c.runId, c.learnerId), c.arm, c.lane, JSON.stringify(c)])
   const existing = (await q<{ config: SimLearnerConfig }>('SELECT config FROM learning_sim_learners WHERE run_id=$1 AND learner_id=$2', [c.runId, c.learnerId])).rows[0]!.config
   if (canon(SimLearnerConfig.parse(existing)) !== canon(SimLearnerConfig.parse(c))) throw new Error(`Learner ${c.learnerId} of run ${c.runId} already exists with a different configuration`)
@@ -441,7 +441,7 @@ export async function reserveSimGrading(c: Pick<SimLearnerConfig, 'runId' | 'lea
       if (!(await db.query('SELECT 1 FROM learning_sim_calls WHERE run_id=$1 AND learner_id=$2 AND call_key=$3', [c.runId, c.learnerId, callKey])).rows.length) {
         await assertSimCallBudget(c.runId, invocations, db.query)
         await held?.()
-        await db.query(`INSERT INTO learning_sim_calls(run_id,learner_id,call_key,role,model,effort,duration_ms,attempts,output) VALUES($1,$2,$3,'grader','reserved','',0,0,$4::jsonb)`,
+        await db.query(`INSERT INTO learning_sim_calls(run_id,learner_id,call_key,role,model,effort,duration_ms,attempts,output) VALUES($1,$2,$3,'grader','reserved','',0,0,$4::text::jsonb)`,
           [c.runId, c.learnerId, callKey, JSON.stringify({ pending: true, invocations })])
       }
       await db.query('COMMIT')
@@ -493,7 +493,7 @@ export async function recordSimGrade({ config: c, session, conceptId, probe }: S
   // under-count. The main row replaces the reservation.
   for (const r of rows) {
     const paid = (r.receipt?.validatorRetry ? 2 : 1) + 2 * (takeovers.get(r.lease) ?? 0)
-    await q(`INSERT INTO learning_sim_calls(run_id,learner_id,call_key,role,model,effort,input_tokens,output_tokens,duration_ms,attempts,output) VALUES($1,$2,$3,'grader',$4,$5,$6,$7,$8,$9,$10::jsonb)
+    await q(`INSERT INTO learning_sim_calls(run_id,learner_id,call_key,role,model,effort,input_tokens,output_tokens,duration_ms,attempts,output) VALUES($1,$2,$3,'grader',$4,$5,$6,$7,$8,$9,$10::text::jsonb)
       ON CONFLICT (run_id,learner_id,call_key) DO UPDATE SET model=EXCLUDED.model, effort=EXCLUDED.effort, input_tokens=EXCLUDED.input_tokens, output_tokens=EXCLUDED.output_tokens,
         duration_ms=EXCLUDED.duration_ms, attempts=EXCLUDED.attempts, output=EXCLUDED.output WHERE NOT (learning_sim_calls.output ? 'text')`,
       [c.runId, c.learnerId, r.key, c.transport === 'stub' ? `stub-${run.model.model}` : run.model.model, run.model.effort, r.receipt?.inputTokens ?? null, r.receipt?.outputTokens ?? null,

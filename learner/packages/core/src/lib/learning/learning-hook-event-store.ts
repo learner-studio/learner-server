@@ -15,7 +15,7 @@ export async function storeLearningHookEvent(
        event_id, provider, source_event, kind, role, text, thread_id,
        exchange_id, agent, agent_id, model, transcript_path, cwd, occurred_at,
        received_at, payload
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb)
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::text::jsonb)
      ON CONFLICT (event_id) DO NOTHING
      RETURNING event_id`,
     [

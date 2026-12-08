@@ -164,7 +164,7 @@ export async function extractShadowTurnContext(
   await metaDbQuery(
     `INSERT INTO learning_turn_context_decisions
        (decision_id, event_id, provider, agent, thread_id, turn_id, input_snapshot, extraction, packet, extractor_config, status, latency_ms, error)
-     VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb,$11,$12,$13)
+     VALUES ($1,$2,$3,$4,$5,$6,$7::text::jsonb,$8::text::jsonb,$9::text::jsonb,$10::text::jsonb,$11,$12,$13)
      ON CONFLICT (event_id) DO UPDATE SET
        input_snapshot=EXCLUDED.input_snapshot, extraction=EXCLUDED.extraction, packet=EXCLUDED.packet,
        extractor_config=EXCLUDED.extractor_config, status=EXCLUDED.status, latency_ms=EXCLUDED.latency_ms, error=EXCLUDED.error
