@@ -191,7 +191,8 @@ export const createSingletonServices = pikkuServices(async (config, existing) =>
     sqliteMaxBytesPerPass: drain ? 128 * 1024 * 1024 : 4 * 1024 * 1024,
     ...(env.LEARNING_LOSSLESS_SQLITE_STAGING_ROOT ? { sqliteStagingRoot: env.LEARNING_LOSSLESS_SQLITE_STAGING_ROOT } : {}),
   })
-  const learningCliVectorE2E = new LearningCliVectorE2EService(
+  // A platform module's service wins: the scenario stack replaces it with a stub (scripts/scenarios.ts).
+  const learningCliVectorE2E = existing.learningCliVectorE2E ?? new LearningCliVectorE2EService(
     kysely, learningLosslessArchiveSyncService, learningExposureIngestService, learningSemanticIndex,
     env.LEARNING_ANTHROPIC_LOG_ROOT ?? '/root/.claude/projects',
   )

@@ -79,3 +79,15 @@ describe('client separation', () => {
  * still keep it, and everything else on the server side, out of the hook, the
  * uploader, the web app and the contract.
  */
+
+/**
+ * The scenario stack's fakes (packages/functions/test/scenarios/stub-platform-services.fixture.ts) replace real
+ * services through a second `--platform-services`. Only the scenario runner may name that module: no runtime code
+ * imports it, and no way of starting or building Learner (package.json, the gate, the release build) loads it.
+ */
+test('only scripts/scenarios.ts names the stub platform services', () => {
+  const learner = [...sources(join(root, 'packages')), ...sources(join(root, 'scripts'))].filter((f) => !f.includes('/test/scenarios/'))
+  const naming = [...learner, join(root, '../package.json'), join(root, 'package.json')]
+    .filter((f) => readFileSync(f, 'utf8').includes('stub-platform-services')).map((f) => relative(root, f))
+  expect(naming).toEqual(['scripts/scenarios.ts'])
+})
