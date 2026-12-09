@@ -412,7 +412,7 @@ try {
     try { await sql`INSERT INTO "user"(id, name, email, email_verified) VALUES (${learner.id}, 'Pairing harness learner', ${learner.email}, true)` } finally { await sql.close() }
   }
   // The API as `bun run start` runs it (scripts/migrate.ts has run on the test database).
-  start('api', ['bun', join(ROOT, '../node_modules/@pikku/cli/dist/bin/pikku.js'), 'serve', '--port', String(apiPort)])
+  start('api', ['bun', join(ROOT, '../node_modules/@pikku/cli/dist/bin/pikku.js'), 'serve', '--port', String(apiPort), '--platform-services', './packages/functions/src/platform-services.ts'])
   await until('API health', 180_000, async () => (await fetch(`${directApi}/api/health`)).ok)
   if (!existsSync(pairingDir)) mkdirSync(pairingDir, { recursive: true, mode: 0o700 })
   if (seedGain) seeded = await testDeviceWithGain()

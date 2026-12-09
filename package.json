@@ -14,7 +14,7 @@
     "test:python": "bash learner/scripts/test-python.sh",
     "pikku": "cd learner && PIKKU_INSPECTOR=go bun ../node_modules/@pikku/cli/dist/bin/pikku.js",
     "dev": "cd learner && PIKKU_INSPECTOR=go bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env ../node_modules/@pikku/cli/dist/bin/pikku.js dev --port ${LEARNER_PORT:-3010} --platform-services ./packages/functions/src/platform-services.ts",
-    "dev:worker": "cd learner && PIKKU_INSPECTOR=go LEARNER_RUNTIME_ROLE=learning-worker bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env ../node_modules/@pikku/cli/dist/bin/pikku.js dev --serveOnly --no-watch --port 0",
+    "dev:worker": "cd learner && PIKKU_INSPECTOR=go LEARNER_RUNTIME_ROLE=learning-worker bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env ../node_modules/@pikku/cli/dist/bin/pikku.js dev --serveOnly --no-watch --port 0 --platform-services ./packages/functions/src/platform-services.ts",
     "dev:web": "bun run --filter @learner/web dev",
     "build:web": "bun run --filter @learner/web build",
     "build:web:proxied": "bun run --filter @learner/web build:proxied",
