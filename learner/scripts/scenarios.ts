@@ -83,11 +83,16 @@ try {
     const victim = await startWorker({ LEARNER_FAULT_PAUSE_AFTER_STEP_RPC: 'learningWorkerIdentityStep:600000' })
     const run = runScenarios(['--tags', 'crash'])
     await until('a step paused mid-checkpoint', 120_000, () => /workflow-step-pause/.test(victim.output()))
+    const killed = new Set(Bun.spawnSync(['ps', '-o', 'pid=', '-g', String(victim.pid)]).stdout.toString().split('\n').map(Number).filter(Boolean))
     await stop(victim, signal)
-    console.log(`crash: ${signal} to worker pid ${victim.pid} mid-step; starting a new worker`)
+    console.log(`crash: ${signal} to the worker (pids ${[...killed].join(', ')}) mid-step; starting a new worker`)
     await startWorker()
     const crashed = await run
-    outcomes.push({ name: `crash ${signal}`, ok: crashed.code === 0 })
+    // The scenario returns the probe's identity: the step that paused must have run again, on the new worker.
+    const ranOn = Number(/→ \{"before":\{"pid":(\d+)/.exec(crashed.out)?.[1])
+    const reran = Number.isInteger(ranOn) && !killed.has(ranOn)
+    if (!reran) console.log(`FAIL crash ${signal}: the probe reports pid ${ranOn}, a killed worker's`)
+    outcomes.push({ name: `crash ${signal}`, ok: crashed.code === 0 && reran })
   }
 } catch (error) {
   console.log(`FAIL stack: ${(error as Error).message} (logs: ${WORK})`)
