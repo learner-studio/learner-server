@@ -3,7 +3,7 @@
 Ticket: ALL-41
 Branch: refactor/all-41-starter-layout
 Base: 8490e765f3df81f9ecb2ecb600599449fce1a595
-Head: 43d06b8c32918adba59075492d191213e16cc1c1
+Head: 598a09d703e73d3e0161b230b089beecfce2334e
 Author provider: claude
 Author run: 3c5ada68-ede2-4fcd-b9c1-a3d24499c8eb (this round's builder), 5cf96423-d865-47a8-8003-3e4b593a1621 (stage driver), a3e0683fdb69a74a9 (stage driver subagent)
 
@@ -48,6 +48,7 @@ not part of this review.
 
 ## Triage
 
+- R4-F1 fixed: `598a09d` the sim worker runbook passes `--platform-services`, learner/docs/specs/simulated-learner-experiment.md:1118; round 2 reviewer GO `de86e48` with this as a follow-up
 - R3-F1 fixed: `43d06b8` `dev:worker` and the pairing server now pass `--platform-services` (package.json:17, learner/scripts/pairing-server.ts:415); round 1 reviewer GO `9667415` with this as a follow-up
 - R3-F2 ok: the round 1 note that `Head:` named `df0cf05` was correct; only the packet changed after it. Evidence: `git diff --stat df0cf05 9667415`
 - R1-H1 fixed: `2dc6a66` valid systemd units and deploy from the repository root
@@ -77,4 +78,5 @@ not part of this review.
 - Checklist 5 (Pikku-native): `platform-services.ts` is a `pikkuPlatformServices` + `pikkuServerLifecycle` module;
   `lifecycle.ts` is a `pikkuServerLifecycle`; `services.ts` is `createSingletonServices`.
 - Round 2: after `43d06b8`, `rg -n "pikku\.js\W+(dev|serve)|'serve'" --glob '!node_modules' --glob '!*.md' . | rg -v platform-services` prints nothing; `bun run typecheck` ok.
+- Round 3: the only runnable launch line in Markdown without the flag was the sim runbook; the CLAUDE.md and CLEANUP.md hits describe `bun run` scripts that carry it. Evidence: `rg -n "pikku\.js\W+(dev|serve)\b|pikku (dev|serve) " --glob '*.md' .`
 - Items 6 and `mutants` are Biztools-only for now.
