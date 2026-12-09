@@ -438,6 +438,6 @@ scaffolds off, so read run state from the tables. The
 health RPC and the stall-check workflow do not depend on the Console or the
 graph; they work in a release build that ships neither.
 
-Tests (until ALL-227 removed it, pending an owner decision): `reactive-stall-check.test.ts` ran the
-stall check as a queued run on pg-boss (its own schema,
-`learner_pikku_boss_test_stall_check`, so no other consumer takes its step jobs).
+Tests: `learning-reactive-stall-check.test.ts` runs the stall check's two step
+bodies in the workflow's order on the test database (a stalled owner fails with
+the reason; an idle one passes). The queued run itself is Pikku's.
