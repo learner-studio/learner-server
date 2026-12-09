@@ -11,26 +11,14 @@ import { defineVirtualUsers } from '#pikku/scopes/pikku-virtual-users.gen.js'
 defineVirtualUsers({
   operator: {
     name: 'Operator',
-    jobTitle: 'Runs the Learner server',
-    description: 'Starts and watches the background runs, sets the learning policy and reads the health pages',
+    jobTitle: 'operator who also learns with it',
+    description: 'The learner of a Learner server is its first admin: their coding agent\'s hook reports each turn, and they run the background work',
     account: {},
   },
   otherOperator: {
     name: 'Other operator',
     jobTitle: 'A second operator of the same server',
     description: 'Exists so a run its owner may read is shown to be hidden from another admin',
-    account: {},
-  },
-  learner: {
-    name: 'Learner',
-    jobTitle: 'A developer learning while they code',
-    description: 'Talks to a coding agent whose hook asks Learner for guidance and reports each turn back',
-    account: {},
-  },
-  otherLearner: {
-    name: 'Other learner',
-    jobTitle: 'A second developer on the same server',
-    description: 'Exists so "you see yours, not theirs" is testable',
     account: {},
   },
 })

@@ -2,6 +2,7 @@
  * Learner's scenario steps: the assertions a single RPC result does not make by itself. Each runs in the scenario
  * CLI, over what earlier steps returned or over the API as its virtual user, never against the database.
  */
+import { z } from 'zod'
 import { pikkuScenarioStep } from '#pikku/scenarios'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -35,5 +36,50 @@ export const showsNoProblems = pikkuScenarioStep<{ run: { status: string; proble
   default: async (_services, { run }) => {
     if (run.status !== 'completed' || run.problems?.length !== 0) throw new Error(`run ${JSON.stringify(run)}`)
     return { status: run.status }
+  },
+})
+
+export const Guidance = z.object({ decision: z.string(), context: z.string(), conceptIds: z.array(z.string()) })
+export const Submitted = z.object({ replayed: z.boolean(), guidance: Guidance })
+export const Turn = z.object({ sessionId: z.string(), turnId: z.string(), catalogVersion: z.string(), taughtConceptIds: z.array(z.string()), matches: z.array(z.record(z.string(), z.string())) })
+
+export const GetsABlindProbeInput = z.object({ tries: z.number().int() })
+export const GetsABlindProbeOutput = z.object({ turn: Turn, submitted: Submitted })
+/** Turns on catalog concepts until one is answered with a blind probe; that turn, and what the hook was told. */
+export const getsABlindProbe = pikkuScenarioStep({
+  name: 'getsABlindProbe',
+  input: GetsABlindProbeInput,
+  output: GetsABlindProbeOutput,
+  description: 'works on catalog concepts, one coding turn each, until a turn is answered with a blind probe',
+  template: 'works until a turn gets a blind probe (at most {tries} turns)',
+  virtualUser: true,
+  default: async (_services, { tries }, { virtualUser }) => {
+    const { catalogVersion, catalog } = await virtualUser.invoke('getLearningFeedbackCatalog', {})
+    for (const { id: conceptId } of catalog.slice(0, tries)) {
+      const ids = { sessionId: `scenario-probe-${crypto.randomUUID()}`, turnId: crypto.randomUUID() }
+      await virtualUser.invoke('beginLearningFeedbackTurn', { ...ids, message: `Please help me with ${conceptId} in this code.`, foundationFirst: true })
+      const turn: z.infer<typeof Turn> = { ...ids, catalogVersion, taughtConceptIds: [],
+        matches: [{ conceptId, quote: conceptId, relationship: 'task_context', outcome: 'not_assessed', reason: 'The task is about it.' }] }
+      const submitted = await virtualUser.invoke('submitLearningTurnFeedback', turn as never) as z.infer<typeof Submitted>
+      if (submitted.guidance.context.includes('Blind probe: {"conceptId":')) return { turn, submitted }
+    }
+    throw new Error(`no turn of the first ${tries} catalog concepts got a blind probe`)
+  },
+})
+
+export const AnswersTheStoredDecisionInput = z.object({ first: Submitted, replays: z.array(Submitted) })
+export const AnswersTheStoredDecisionOutput = z.object({ decision: z.string() })
+export const answersTheStoredDecision = pikkuScenarioStep({
+  name: 'answersTheStoredDecision',
+  input: AnswersTheStoredDecisionInput,
+  output: AnswersTheStoredDecisionOutput,
+  description: 'every resubmission of a turn is a replay answering the decision stored for it',
+  template: 'each retry answers the stored decision',
+  default: async (_services, { first, replays }) => {
+    const decided = ({ decision, context, conceptIds }: z.infer<typeof Guidance>) => ({ decision, context, conceptIds })
+    for (const replay of replays) {
+      if (!replay.replayed || !same(decided(replay.guidance), decided(first.guidance))) throw new Error(`replayed ${replay.replayed}: ${replay.guidance.decision} ${replay.guidance.conceptIds} differs from ${first.guidance.decision} ${first.guidance.conceptIds}, or its context does`)
+    }
+    return { decision: first.guidance.decision }
   },
 })
