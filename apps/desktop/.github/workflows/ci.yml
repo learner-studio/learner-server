@@ -28,6 +28,33 @@ env:
   LEARNER_TEST_ENV: runner
 
 jobs:
+  # The Linux build (linux/, Tauri): compile and run its unit tests on a clean Ubuntu runner.
+  linux:
+    name: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: linux/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages (WebKitGTK, GTK, appindicator, D-Bus)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            linux/src-tauri/target
+          key: linux-cargo-${{ hashFiles('linux/src-tauri/Cargo.lock') }}
+      - name: build
+        run: cargo build --release --locked
+      - name: unit tests
+        run: cargo test --locked
+
   mac:
     name: mac
     runs-on: macos-26

@@ -1,0 +1,338 @@
+//! Pairing through Better Auth's device authorization (RFC 8628), then one key exchange.
+//!
+//! check `/api/health` -> request a device code -> show the user code and link -> poll the
+//! token endpoint until approved, denied or expired -> exchange the device session for the
+//! device's API key -> key into the Secret Service, URL and client id pinned.
+//!
+//! Restart-proof: every in-flight step is saved (`pairing-progress.json`, mode 600) before
+//! the call that depends on it, so a kill at any instant resumes where it stopped. The key
+//! is stored before the pin, and the pin before the progress is removed: a kill between any
+//! two of them re-runs the exchange, and the server leaves one live key per device.
+
+use crate::rpc::{self, Kind};
+use crate::store::Store;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::time::Duration;
+
+pub const PROGRESS: &str = "pairing-progress.json";
+pub const PIN: &str = "pairing.json";
+pub const ENDPOINTS: &str = "pairing-endpoints.json";
+/// Secret Service attribute `service` (the Keychain service on macOS); `username` is the client id.
+pub const SECRET_SERVICE: &str = "learner-server";
+const DEVICE_CODE_PATH: &str = "/api/auth/device/code";
+const DEVICE_TOKEN_PATH: &str = "/api/auth/device/token";
+const GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
+const EXCHANGE_RPC: &str = "exchangeDeviceKey";
+
+/// The pinned server and device (pairing.json).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Pin {
+    pub api_url: String,
+    pub client_id: String,
+}
+
+/// A pairing in flight.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "step", rename_all = "camelCase")]
+pub enum Progress {
+    #[serde(rename_all = "camelCase")]
+    Waiting {
+        api_url: String,
+        client_id: String,
+        device_code: String,
+        user_code: String,
+        verification_uri: String,
+        verification_uri_complete: Option<String>,
+        /// Unix seconds.
+        expires_at: i64,
+        /// Seconds between polls (raised by `slow_down`).
+        interval: u64,
+    },
+    /// Approved: the token is the device session, good only for the key exchange.
+    #[serde(rename_all = "camelCase")]
+    Exchanging { api_url: String, client_id: String, access_token: String },
+}
+
+impl Progress {
+    pub fn target(&self) -> (&str, &str) {
+        match self {
+            Progress::Waiting { api_url, client_id, .. } | Progress::Exchanging { api_url, client_id, .. } => (api_url, client_id),
+        }
+    }
+}
+
+/// What one poll of the token endpoint said.
+#[derive(Debug, PartialEq)]
+pub enum Poll {
+    Pending,
+    SlowDown,
+    Approved(String),
+    Denied,
+    Expired,
+    /// No answer or a server error: poll again.
+    Retry(String),
+    /// Anything else: the flow cannot go on.
+    Failed(String),
+}
+
+pub fn classify_token(status: u16, body: &Value) -> Poll {
+    if status == 200 {
+        return match body.get("access_token").and_then(Value::as_str) {
+            Some(t) if !t.is_empty() => Poll::Approved(t.to_string()),
+            _ => Poll::Failed("the token endpoint answered without a token".into()),
+        };
+    }
+    match body.get("error").and_then(Value::as_str) {
+        Some("authorization_pending") => Poll::Pending,
+        Some("slow_down") => Poll::SlowDown,
+        Some("access_denied") => Poll::Denied,
+        Some("expired_token") => Poll::Expired,
+        _ if rpc::classify(status) == Kind::Transient => Poll::Retry(format!("token endpoint: HTTP {status}")),
+        Some(e) => Poll::Failed(format!("token endpoint: {e}")),
+        None => Poll::Failed(format!("token endpoint: HTTP {status}")),
+    }
+}
+
+/// What the flow does after a poll.
+#[derive(Debug, PartialEq)]
+pub enum Next {
+    /// Poll again after this many seconds (the progress may carry a raised interval).
+    Wait(Progress, u64),
+    Exchange(Progress),
+    Denied,
+    Expired,
+    Failed(String),
+}
+
+/// The state machine's one transition (pure): the progress, a poll result and the clock.
+pub fn after_poll(p: Progress, poll: Poll, now: i64) -> Next {
+    let Progress::Waiting { ref api_url, ref client_id, expires_at, interval, .. } = p else {
+        return Next::Exchange(p);
+    };
+    if now >= expires_at && !matches!(poll, Poll::Approved(_)) {
+        return Next::Expired;
+    }
+    match poll {
+        Poll::Approved(token) => {
+            Next::Exchange(Progress::Exchanging { api_url: api_url.clone(), client_id: client_id.clone(), access_token: token })
+        }
+        Poll::Pending | Poll::Retry(_) => Next::Wait(p, interval),
+        Poll::SlowDown => {
+            let mut p = p;
+            if let Progress::Waiting { ref mut interval, .. } = p {
+                *interval += 5;
+            }
+            let i = interval + 5;
+            Next::Wait(p, i)
+        }
+        Poll::Denied => Next::Denied,
+        Poll::Expired => Next::Expired,
+        Poll::Failed(why) => Next::Failed(why),
+    }
+}
+
+/// The contract's DesktopClientId.
+pub fn valid_client_id(id: &str) -> bool {
+    regex::Regex::new(r"^[a-z0-9][a-z0-9-]{0,62}$").unwrap().is_match(id)
+}
+
+/// The contract's PairingUrl: absolute http(s), no credentials, query or fragment.
+pub fn valid_url(url: &str) -> bool {
+    regex::Regex::new(r"^https?://[^/@?#\s]+(/[^?#\s]*)?$").unwrap().is_match(url.trim())
+}
+
+// ---------------------------------------------------------------------------------------
+// The calls. None of them sends the device key: there is none yet.
+
+/// Checks the server and asks for a device code. The progress is saved before it returns.
+pub fn start(store: &Store, api_url: &str, client_id: &str, now: i64) -> Result<Progress, String> {
+    let api_url = rpc::normalized(api_url);
+    if !valid_url(&api_url) {
+        return Err("the server URL must be an http(s) URL without credentials, query or fragment".into());
+    }
+    if !valid_client_id(client_id) {
+        return Err("the device id must be lowercase letters, digits and dashes".into());
+    }
+    rpc::check_server(&api_url)?;
+    let (status, body) = rpc::post(
+        &format!("{api_url}{DEVICE_CODE_PATH}"),
+        &[],
+        &json!({ "client_id": client_id }),
+        Duration::from_secs(15),
+    );
+    if status != 200 {
+        return Err(format!("the server refused a device code (HTTP {status}{})", error_text(&body)));
+    }
+    let s = |k: &str| body.get(k).and_then(Value::as_str).map(str::to_string);
+    let (Some(device_code), Some(user_code), Some(verification_uri)) = (s("device_code"), s("user_code"), s("verification_uri")) else {
+        return Err("the device code answer is missing a field".into());
+    };
+    let p = Progress::Waiting {
+        api_url,
+        client_id: client_id.to_string(),
+        device_code,
+        user_code,
+        verification_uri,
+        verification_uri_complete: s("verification_uri_complete"),
+        expires_at: now + body.get("expires_in").and_then(Value::as_i64).unwrap_or(900),
+        interval: body.get("interval").and_then(Value::as_u64).unwrap_or(5).max(1),
+    };
+    store.write(PROGRESS, &p).map_err(|e| format!("could not save the pairing: {e}"))?;
+    Ok(p)
+}
+
+pub fn poll(p: &Progress) -> Poll {
+    let Progress::Waiting { api_url, client_id, device_code, .. } = p else { return Poll::Pending };
+    let (status, body) = rpc::post(
+        &format!("{api_url}{DEVICE_TOKEN_PATH}"),
+        &[],
+        &json!({ "grant_type": GRANT, "device_code": device_code, "client_id": client_id }),
+        Duration::from_secs(15),
+    );
+    if status == 0 {
+        return Poll::Retry("the server does not answer".into());
+    }
+    classify_token(status, &body)
+}
+
+/// The key exchange: the device session (Bearer) for the device's API key.
+pub fn exchange(p: &Progress) -> Result<String, (Kind, String)> {
+    let Progress::Exchanging { api_url, client_id, access_token } = p else {
+        return Err((Kind::Unexpected, "not approved yet".into()));
+    };
+    let bearer = format!("Bearer {access_token}");
+    let (status, body) = rpc::post(
+        &format!("{api_url}/rpc/{EXCHANGE_RPC}"),
+        &[("authorization", &bearer)],
+        &json!({ "data": { "clientId": client_id } }),
+        Duration::from_secs(20),
+    );
+    let kind = rpc::classify(status);
+    if kind != Kind::Ok {
+        return Err((kind, format!("key exchange: HTTP {status}{}", error_text(&body))));
+    }
+    let data = body.get("data").unwrap_or(&body);
+    match data.get("apiKey").and_then(Value::as_str) {
+        Some(k) if k.len() >= 16 => Ok(k.to_string()),
+        _ => Err((Kind::Rejected, "key exchange answered without a key".into())),
+    }
+}
+
+fn error_text(body: &Value) -> String {
+    ["error_description", "message", "error"]
+        .iter()
+        .find_map(|k| body.get(*k).and_then(Value::as_str))
+        .map(|m| format!(": {m}"))
+        .unwrap_or_default()
+}
+
+/// Key into the Secret Service, then the pin, then the progress removed (in that order).
+pub fn finish(store: &Store, p: &Progress, key: &str) -> Result<Pin, String> {
+    let (api_url, client_id) = p.target();
+    secret_set(client_id, key)?;
+    let previous: Option<Pin> = store.read(PIN);
+    let pin = Pin { api_url: api_url.to_string(), client_id: client_id.to_string() };
+    store.write(PIN, &pin).map_err(|e| format!("could not pin the server: {e}"))?;
+    if let Some(old) = previous {
+        if old.client_id != pin.client_id {
+            secret_delete(&old.client_id);
+        }
+        if old.api_url != pin.api_url {
+            store.remove(ENDPOINTS);
+        }
+    }
+    store.remove(PROGRESS);
+    Ok(pin)
+}
+
+// ---------------------------------------------------------------------------------------
+// The Secret Service (libsecret's store; the macOS Keychain's stand-in).
+
+fn entry(client_id: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(SECRET_SERVICE, client_id).map_err(|e| format!("Secret Service: {e}"))
+}
+
+pub fn secret_get(client_id: &str) -> Result<String, String> {
+    entry(client_id)?.get_password().map_err(|e| format!("no device key in the Secret Service ({e})"))
+}
+
+fn secret_set(client_id: &str, key: &str) -> Result<(), String> {
+    entry(client_id)?.set_password(key).map_err(|e| format!("could not store the key in the Secret Service: {e}"))
+}
+
+fn secret_delete(client_id: &str) {
+    if let Ok(e) = entry(client_id) {
+        let _ = e.delete_credential();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn waiting(expires_at: i64) -> Progress {
+        Progress::Waiting {
+            api_url: "http://127.0.0.1:3019".into(),
+            client_id: "ci-linux".into(),
+            device_code: "dc".into(),
+            user_code: "ABCD-EFGH".into(),
+            verification_uri: "http://127.0.0.1:3019/device".into(),
+            verification_uri_complete: None,
+            expires_at,
+            interval: 5,
+        }
+    }
+
+    #[test]
+    fn token_replies_map_to_polls() {
+        assert_eq!(classify_token(400, &json!({"error": "authorization_pending"})), Poll::Pending);
+        assert_eq!(classify_token(400, &json!({"error": "slow_down"})), Poll::SlowDown);
+        assert_eq!(classify_token(400, &json!({"error": "access_denied"})), Poll::Denied);
+        assert_eq!(classify_token(400, &json!({"error": "expired_token"})), Poll::Expired);
+        assert_eq!(classify_token(200, &json!({"access_token": "t"})), Poll::Approved("t".into()));
+        assert!(matches!(classify_token(503, &Value::Null), Poll::Retry(_)));
+        assert!(matches!(classify_token(400, &json!({"error": "invalid_grant"})), Poll::Failed(_)));
+    }
+
+    #[test]
+    fn the_flow_waits_slows_down_and_ends() {
+        let p = waiting(1000);
+        assert_eq!(after_poll(p.clone(), Poll::Pending, 10), Next::Wait(p.clone(), 5));
+        match after_poll(p.clone(), Poll::SlowDown, 10) {
+            Next::Wait(Progress::Waiting { interval, .. }, wait) => assert_eq!((interval, wait), (10, 10)),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(after_poll(p.clone(), Poll::Denied, 10), Next::Denied);
+        assert_eq!(after_poll(p.clone(), Poll::Expired, 10), Next::Expired);
+        assert_eq!(after_poll(p.clone(), Poll::Pending, 1000), Next::Expired, "the clock expires a code the server has not");
+        match after_poll(p, Poll::Approved("tok".into()), 2000) {
+            Next::Exchange(Progress::Exchanging { access_token, client_id, .. }) => assert_eq!((access_token.as_str(), client_id.as_str()), ("tok", "ci-linux")),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn progress_survives_a_restart_as_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().to_path_buf());
+        let p = Progress::Exchanging { api_url: "http://x".into(), client_id: "c".into(), access_token: "t".into() };
+        store.write(PROGRESS, &p).unwrap();
+        assert_eq!(store.read::<Progress>(PROGRESS), Some(p));
+        let w = waiting(5);
+        store.write(PROGRESS, &w).unwrap();
+        assert_eq!(store.read::<Progress>(PROGRESS), Some(w));
+    }
+
+    #[test]
+    fn ids_and_urls_follow_the_contract() {
+        assert!(valid_client_id("ci-linux-1"));
+        assert!(!valid_client_id("Bad_Id"));
+        assert!(valid_url("https://host.example/learner-api"));
+        assert!(valid_url("http://127.0.0.1:3019"));
+        assert!(!valid_url("https://user:pw@host"));
+        assert!(!valid_url("https://host/?q=1"));
+        assert!(!valid_url("ftp://host"));
+    }
+}

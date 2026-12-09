@@ -1,0 +1,83 @@
+# Learner Desktop for Linux
+
+The server-facing half of the macOS app (`menu-bar-app/`), in Tauri v2: a Rust core
+(`src-tauri/src`) and a small static web UI (`ui/`, no build step). It talks to
+learner-server exactly as the Swift app does, with the wire shapes in `contract/`.
+
+| macOS | Linux |
+|---|---|
+| Keychain item `learner-server` / client id | Secret Service item, attributes `service=learner-server`, `username=<client id>` |
+| `~/Library/Application Support/Learner` | `$LEARNER_CONFIG_DIR`, default `$XDG_CONFIG_HOME/learner` (`~/.config/learner`) |
+| Menu bar icon | Tauri tray icon (green or red, the reason in its title) |
+
+## What it does
+
+- **Pairing** (Better Auth device authorization): the user enters the server URL (prefilled
+  from `LEARNER_API_URL`, else `http://127.0.0.1:3010`) and a device id. The app checks
+  `/api/health` (`product: learner-server`, `contract: 1`), requests a device code, shows
+  the user code and the approval link, polls until approved, denied or expired, exchanges
+  the device session for the device key, stores the key in the Secret Service and pins the
+  URL and client id (`pairing.json`). The key only ever goes to the pinned URL.
+- **Heartbeat** every 5 minutes with the pairing report; a reply with another
+  `endpointsVersion` refetches `getPairingEndpoints` and beats again at once.
+- **Mastery feed** every 5 minutes (`getMasteryNotifications` with a cursor and a 15-minute
+  reach-back), `getBaselineStatus`, and a click on a gain records `opened` once.
+- **Chats**: changed ai-vault `conversation.md` files under `$AI_VAULT_DATA` go to
+  `archiveConversationDocuments` (hourly), a ledger keeps each file from being sent twice.
+- **Transcripts**: when the server says `uploader.required` (remote topology), the app runs
+  learner-server's own uploader (`clients/uploader`, bun) with the key in its environment.
+- **Claude Code hook**: at launch and every 6 hours, learner-server's
+  `clients/hook/src/install.ts` pointed at the paired server, with
+  `learner-desktop key <clientId>` as the key command, then `--check`.
+- **Health**: green, or red with the first problem (not paired, no key, server unreachable,
+  a refused key, a failing job). It recovers on its own when the next run succeeds.
+
+Restart-proof: every in-flight step is saved (atomic, mode 600) before the call that
+depends on it. A kill at any moment resumes pairing where it stopped (an approved pairing
+finishes without a click), never re-adds a notification, resends unacknowledged feedback
+and chats (the server dedupes them), and the uploader child dies with the app.
+
+## Build and test
+
+```bash
+cd linux/src-tauri
+nice -n 19 cargo build --release -j 6      # target/release/learner-desktop
+nice -n 19 cargo test -j 6                 # the pure logic: pairing, feed cursor, ledger, ...
+```
+
+System packages (Debian/Ubuntu): `libwebkit2gtk-4.1-dev libgtk-3-dev
+libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev pkg-config`; to run
+headless also `gnome-keyring dbus-x11 xvfb webkit2gtk-driver` and `cargo install tauri-driver`.
+
+## Driving it headless (the e2e runner's interface)
+
+`linux/scripts/headless.sh <cmd>` runs `<cmd>` in a private D-Bus session with an unlocked
+throwaway gnome-keyring under `$HOME` and a virtual display. Run `tauri-driver` inside it;
+the app inherits **tauri-driver's** environment, so set these on tauri-driver:
+
+| Variable | Meaning |
+|---|---|
+| `HOME` | a throwaway folder (the keyring, `~/.claude`, `~/.codex` live under it) |
+| `LEARNER_CONFIG_DIR` | the app's files (`pairing.json`, `pairing-progress.json`, `feed.json`, ...) |
+| `LEARNER_API_URL`, `LEARNER_CLIENT_ID` | prefill the server URL and device id fields |
+| `LEARNER_TEST_MODE=1` | periods in seconds: health 2 s, heartbeat/feed/chats 3 s, uploader 2 s, backoff from 1 s; the hook once at launch |
+| `LEARNER_SERVER_REPO`, `LEARNER_BUN` | learner-server checkout and bun for the hook installer and the uploader |
+| `AI_VAULT_DATA` | the ai-vault export root for chats |
+
+Element ids:
+
+| Id | What |
+|---|---|
+| `#server-url`, `#client-id`, `#pair-start` | the pairing form |
+| `#pair-status[data-state]` | `idle`, `checking`, `waiting`, `exchanging`, `paired`, `denied`, `expired`, `error` |
+| `#pair-message` | the human-readable outcome |
+| `#user-code`, `#verify-link[href]` | the device code and the approval link |
+| `#health[data-state]`, `#health-reason` | `green` or `red`, and why; the tray shows the same |
+| `#notifications li[data-run-id][data-opened]` | one per gain: "Concept: ▲ 50% → 65% · “quote”"; a click records `opened` |
+| `#baseline` | the learning baseline line |
+| `#heartbeat[data-count][data-endpoints-version][data-pairing-state]` | heartbeats sent, the endpoints version held, the server's pairing state |
+| `#moved` | the server advertises another API URL |
+| `#uploads[data-sent]` | chats sent; the uploader's state |
+| `#hook` | the hook installer's outcome |
+
+A second app on the same `LEARNER_CONFIG_DIR` exits with status 3.
