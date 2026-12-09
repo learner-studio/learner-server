@@ -1,6 +1,8 @@
 // A Learner server process as the units run it, in its own process group so a stop reaches what the launcher starts.
-// Shared by the runtime gate (gate.ts) and the scenario runner (scenarios.ts).
+// Shared by the runtime gate (gate.ts), the scenario runner (scenarios.ts) and the desktop e2e (e2e-desktop.ts).
 import { spawn, type ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { pikkuArgv } from './pikku.js'
 
@@ -49,4 +51,55 @@ export async function until<T>(what: string, timeoutMs: number, probe: () => Pro
     if (Date.now() > deadline) throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}${last ? `: ${(last as Error).message}` : ''}`)
     await sleep(500)
   }
+}
+
+/** The virtual users' address domain (virtual-users.virtual-user.ts; pikku.config.json `scenarios.emailDomain`). */
+export const VIRTUAL_DOMAIN = 'scenario.learner.invalid'
+
+/**
+ * A throwaway server's whole configuration, under `work`: nothing from /etc/learner, HOME empty (so every transcript
+ * root is), and no paid CLI ever runs (`claude`, `codex` and `agy` fail every call).
+ */
+export function throwawayEnv(work: string, url: string, port: number): Record<string, string | undefined> {
+  for (const dir of ['home', 'uploads', 'attempts', 'runtime']) mkdirSync(join(work, dir), { recursive: true })
+  const base = `http://127.0.0.1:${port}`
+  return {
+    PATH: process.env.PATH, HOME: join(work, 'home'), DATABASE_URL: url, LEARNER_PORT: String(port), LEARNER_BASE_URL: base,
+    BETTER_AUTH_SECRET: randomBytes(24).toString('hex'), LEARNER_ADMIN_EMAILS: `operator@${VIRTUAL_DOMAIN},otheroperator@${VIRTUAL_DOMAIN}`,
+    LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNING_LOSSLESS_ARCHIVE_ENABLED: 'true', LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED: 'true',
+    LEARNER_TRANSCRIPT_UPLOAD_ROOT: join(work, 'uploads'), LEARNER_LLM_ATTEMPT_DIR: join(work, 'attempts'), LEARNER_RUNTIME_DIRECTORY: join(work, 'runtime'),
+    LEARNING_PAUSE_FILE: join(work, 'no-pause'), LEARNER_LANGFUSE_ENV_FILE: join(work, 'no-langfuse.env'), LEARNER_ATTEMPT_POLL_MS: '100',
+    LEARNER_POOL_MAX: '6', LEARNER_BOSS_POOL_MAX: '3', PIKKU_MAX_CPUS: process.env.PIKKU_MAX_CPUS ?? '2',
+    CLAUDE_CLI_BIN: '/bin/false', CODEX_CLI_BIN: '/bin/false', AGY_CLI_BIN: '/bin/false', LEARNING_ANTHROPIC_LOG_ROOT: join(work, 'home/.claude/projects'),
+  }
+}
+
+/**
+ * An API (`pikku dev` with no watch: virtual-user sign-in on) and a worker on `env`, logs under `work`. Each start
+ * waits until it serves; `extra` overrides `env` for that process only. Only the first API start runs the codegen
+ * (the worker and every later API serve the tree it wrote): `pikku all` here waits out its own lock for 5 minutes
+ * (the root run holds the lock its main-package pass then waits for, both on packages/functions/.pikku), so a
+ * restart that ran it again would cost 5 minutes each.
+ */
+export function serverStack(env: Record<string, string | undefined>, port: number, work: string) {
+  let apis = 0
+  let workers = 0
+  const stack = {
+    api: undefined as ReturnType<typeof launch> | undefined,
+    worker: undefined as ReturnType<typeof launch> | undefined,
+    async startApi(extra: Record<string, string> = {}) {
+      const first = apis === 0
+      const a = stack.api = launch(['dev', ...(first ? [] : ['--serve-only']), '--no-watch', '--no-hmr', '--no-frontends', '--port', String(port), '--platform-services', PLATFORM_SERVICES],
+        { ...env, LEARNER_RUNTIME_ROLE: 'api', ...extra }, join(work, `api-${++apis}.log`))
+      await until('API health', first ? 600_000 : 120_000, async () => { if (a.exitCode !== null) throw new Error(`api exited ${a.exitCode}`); return (await fetch(`http://127.0.0.1:${port}/api/health`)).ok })
+      return a
+    },
+    async startWorker(extra: Record<string, string> = {}) {
+      const w = stack.worker = launch(['dev', '--serve-only', '--no-watch', '--port', '0', '--platform-services', PLATFORM_SERVICES],
+        { ...env, LEARNER_RUNTIME_ROLE: 'learning-worker', ...extra }, join(work, `worker-${++workers}.log`))
+      await until('the worker to start', 120_000, () => { if (w.exitCode !== null) throw new Error(`worker exited ${w.exitCode}`); return /pikku: ready on/.test(w.output()) })
+      return w
+    },
+  }
+  return stack
 }

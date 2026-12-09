@@ -352,7 +352,11 @@ describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
     await expect(exchange(session, 'td-mac')).rejects.toBeInstanceOf(UnauthorizedError)
     expect(await auth.api.getSession({ headers: new Headers({ authorization: `Bearer ${token.access_token}` }) })).toBeNull()
     expect(await keysOf('td-mac')).toBe(1)
-    expect((await sessionOf(second.apiKey))?.scopes).toEqual(['device'])
+    const paired = await sessionOf(second.apiKey)
+    expect(paired?.scopes).toEqual(['device'])
+    // The owner's dashboard counts the device's live keys (what e2e:desktop reads through the API).
+    await beat(paired!, 'td-mac')
+    expect((await call(getLearnerDesktopStatus, services, {}, ctx())).devices.find((d) => d.clientId === 'td-mac')?.liveKeys).toBe(1)
     expect(await sessionOf(first.key)).toBeUndefined()
     expect(logs.some((line) => line.includes(second.apiKey) || line.includes(token.access_token))).toBe(false)
     await removeDevice('td-mac')

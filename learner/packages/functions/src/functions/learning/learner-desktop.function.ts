@@ -151,6 +151,8 @@ export const LearnerDesktopStatus = z.object({
     clientId: z.string(), appVersion: z.string(), captureState: z.string(), outboxDepth: z.number(),
     lastHeartbeatAt: z.string().nullable(), lastUploadAt: z.string().nullable(), lastVaultExportAt: z.string().nullable(),
     habitEventsReceived: z.number(), callsReceived: z.number(), documentsReceived: z.number(),
+    /** The device's live API keys: 1 once paired; 2 or more means a key to revoke (pair again). */
+    liveKeys: z.number(),
     /** `silent`: no heartbeat for 24 h. `no-exports`: alive, but no vault export for 7 days. */
     health: z.enum(['ok', 'silent', 'no-exports', 'never-seen']),
   })),
@@ -162,15 +164,16 @@ export const getLearnerDesktopStatus = pikkuFunc({
   func: async () => {
     const rows = await metaDbQuery<Record<string, any>>(
       `SELECT client_id, app_version, capture_state, outbox_depth, habit_events_received, calls_received, documents_received,
-              nullif(last_heartbeat_at, '-infinity') AS last_heartbeat_at, last_upload_at, last_vault_export_at
-         FROM learner_desktop_devices WHERE NOT learner_test_user(user_id) ORDER BY client_id`, [])
+              nullif(last_heartbeat_at, '-infinity') AS last_heartbeat_at, last_upload_at, last_vault_export_at,
+              (SELECT count(*)::int FROM apikey k WHERE k.reference_id = d.user_id) AS live_keys
+         FROM learner_desktop_devices d WHERE NOT learner_test_user(user_id) ORDER BY client_id`, [])
     const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null)
     const day = 86_400_000
     return {
       devices: rows.rows.map((r) => ({
         clientId: r.client_id, appVersion: r.app_version, captureState: r.capture_state, outboxDepth: r.outbox_depth,
         lastHeartbeatAt: iso(r.last_heartbeat_at), lastUploadAt: iso(r.last_upload_at), lastVaultExportAt: iso(r.last_vault_export_at),
-        habitEventsReceived: r.habit_events_received, callsReceived: r.calls_received, documentsReceived: r.documents_received,
+        habitEventsReceived: r.habit_events_received, callsReceived: r.calls_received, documentsReceived: r.documents_received, liveKeys: r.live_keys,
         health: !r.last_heartbeat_at ? 'never-seen' as const
           : Date.now() - +new Date(r.last_heartbeat_at) > day ? 'silent' as const
           : !r.last_vault_export_at || Date.now() - +new Date(r.last_vault_export_at) > 7 * day ? 'no-exports' as const : 'ok' as const,
