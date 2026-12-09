@@ -27,3 +27,13 @@ export const answersTheSameRun = pikkuScenarioStep<{ first: { workflowRunId: str
     return { workflowRunId: first.workflowRunId }
   },
 })
+
+export const showsNoProblems = pikkuScenarioStep<{ run: { status: string; problems: string[] | null } }, { status: string }>({
+  name: 'showsNoProblems',
+  description: 'a finished run completed and reports nothing it failed to show',
+  template: 'the run completed with no problems',
+  default: async (_services, { run }) => {
+    if (run.status !== 'completed' || run.problems?.length !== 0) throw new Error(`run ${JSON.stringify(run)}`)
+    return { status: run.status }
+  },
+})

@@ -1,13 +1,13 @@
 import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
 import { z } from 'zod'
-import { ForbiddenError } from '@learner/core/runtime/errors.js'
+import { ForbiddenError, NotFoundError } from '@learner/core/runtime/errors.js'
 import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
 import { LIVE_CATALOG_VERSION } from '@learner/core/lib/learning/learning-live-feedback.js'
 import { submitLiveTurnFeedback } from '@learner/core/lib/learning/learning-live-turn.js'
 import {
   EXPERIMENT_SESSION, SPACED_REPETITION_FIXTURE, SPACED_REPETITION_FIXTURE_HASH, SpacedRepetitionResult, caseById, casePolicy,
   cleanupSpacedRepetitionExperiment, evaluateSpacedRepetitionCase, experimentTurnId, exportSpacedRepetitionExperiment,
-  seedSpacedRepetitionCase, summarizeSpacedRepetition, verifySpacedRepetitionExport,
+  seedSpacedRepetitionCase, spacedRepetitionRunProblems, summarizeSpacedRepetition, verifySpacedRepetitionExport, type SpacedRepetitionSummary,
 } from '@learner/core/lib/learning/learning-spaced-repetition-experiment.js'
 import { beginLearningFeedbackTurn } from './learning-live-feedback.function.js'
 import { priorRun } from '../../runtime/start-once.js'
@@ -76,5 +76,18 @@ export const startSpacedRepetitionExperiment = pikkuFunc({
       if (prior) return { workflowRunId: prior.workflow_run_id }
       return { workflowRunId: (await rpc.startWorkflow('learningSpacedRepetitionExperimentWorkflow', input, { wire: { type: 'http', pikkuUserId: session.userId } })).runId }
     })
+  },
+})
+
+export const SpacedRepetitionOutcome = z.object({ status: z.string(), problems: z.array(z.string()).nullable() })
+/** A run's status and, once it completed, what it failed to show (spacedRepetitionRunProblems; [] for a clean run). */
+export const getSpacedRepetitionExperiment = pikkuFunc({
+  title: 'Read a spaced-repetition experiment run', expose: true, readonly: true, scopes: ['admin'],
+  input: SpacedRepetitionStarted, output: SpacedRepetitionOutcome,
+  func: async ({ workflowRunService }, { workflowRunId }) => {
+    const run = await workflowRunService.getRun(workflowRunId)
+    if (!run || run.workflow !== 'learningSpacedRepetitionExperimentWorkflow') throw new NotFoundError('Spaced-repetition run not found')
+    const exported = (run.input as { export?: boolean }).export === true
+    return { status: run.status, problems: run.status === 'completed' ? spacedRepetitionRunProblems(run.output as SpacedRepetitionSummary, { exported }) : null }
   },
 })
