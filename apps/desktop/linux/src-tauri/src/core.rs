@@ -213,7 +213,7 @@ struct Worker {
 impl Worker {
     fn tick(&mut self) {
         self.pairing();
-        if self.rpc.is_none() {
+        if self.rpc.is_none() && self.health.due() {
             self.load_rpc();
         }
         let opens = std::mem::take(&mut self.core.inbox.lock().unwrap().open);
@@ -234,7 +234,7 @@ impl Worker {
         let Some(pin) = self.core.store.read::<Pin>(pairing::PIN) else { return };
         match pairing::secret_get(&pin.client_id) {
             Ok(key) => self.rpc = Some(Rpc { base: rpc::normalized(&pin.api_url), client_id: pin.client_id, key }),
-            Err(why) => self.health.problem = Some(why),
+            Err(why) => self.health.done(Err(why), self.p.backoff),
         }
     }
 

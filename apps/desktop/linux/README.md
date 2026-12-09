@@ -2,7 +2,10 @@
 
 The server-facing half of the macOS app (`menu-bar-app/`), in Tauri v2: a Rust core
 (`src-tauri/src`) and a small static web UI (`ui/`, no build step). It talks to
-learner-server exactly as the Swift app does, with the wire shapes in `contract/`.
+learner-server as the Swift app does. Its wire shapes are pinned in `linux/contract/`
+(`desktop.ts` and `contract.json` copied from learner-server at `PINNED_COMMIT`): it pairs
+through Better Auth's device authorization, which the macOS app (pinned in the top-level
+`contract/`) does not speak yet.
 
 | macOS | Linux |
 |---|---|

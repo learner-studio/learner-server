@@ -4,10 +4,15 @@
 //! token endpoint until approved, denied or expired -> exchange the device session for the
 //! device's API key -> key into the Secret Service, URL and client id pinned.
 //!
+//! Wire shapes: linux/contract/desktop.ts ("Pairing") at linux/contract/PINNED_COMMIT.
+//!
 //! Restart-proof: every in-flight step is saved (`pairing-progress.json`, mode 600) before
-//! the call that depends on it, so a kill at any instant resumes where it stopped. The key
-//! is stored before the pin, and the pin before the progress is removed: a kill between any
-//! two of them re-runs the exchange, and the server leaves one live key per device.
+//! the call that depends on it (the access token before the exchange, as the contract asks),
+//! so a kill at any instant resumes where it stopped. The key is stored before the pin, and
+//! the pin before the progress is removed: a kill between them re-runs the exchange, and the
+//! server revokes the device's earlier keys. A kill after the server minted the key but
+//! before the app stored it gets 401 on the retry (the pairing session is gone): the app
+//! says to pair again, as the contract specifies.
 
 use crate::rpc::{self, Kind};
 use crate::store::Store;
@@ -23,7 +28,7 @@ pub const SECRET_SERVICE: &str = "learner-server";
 const DEVICE_CODE_PATH: &str = "/api/auth/device/code";
 const DEVICE_TOKEN_PATH: &str = "/api/auth/device/token";
 const GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
-const EXCHANGE_RPC: &str = "exchangeDeviceKey";
+const EXCHANGE_RPC: &str = "exchangeDeviceSession";
 
 /// The pinned server and device (pairing.json).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -323,6 +328,19 @@ mod tests {
         let w = waiting(5);
         store.write(PROGRESS, &w).unwrap();
         assert_eq!(store.read::<Progress>(PROGRESS), Some(w));
+    }
+
+    /// The calls this app makes exist in the pinned contract, with the device-flow paths.
+    #[test]
+    fn the_pinned_contract_has_every_call() {
+        let c: Value = serde_json::from_str(include_str!("../../contract/contract.json")).unwrap();
+        for name in [EXCHANGE_RPC, "getPairingEndpoints", "recordAppHeartbeat", "getMasteryNotifications", "getBaselineStatus",
+                     "recordNotificationFeedback", "archiveConversationDocuments"] {
+            assert_eq!(c["rpc"][name]["client"], "desktop", "{name}");
+        }
+        assert_eq!(c["deviceAuth"]["paths"]["code"], DEVICE_CODE_PATH);
+        assert_eq!(c["deviceAuth"]["paths"]["token"], DEVICE_TOKEN_PATH);
+        assert_eq!(c["deviceAuth"]["grantType"], GRANT);
     }
 
     #[test]
