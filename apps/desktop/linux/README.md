@@ -52,7 +52,7 @@ nice -n 19 cargo test -j 6                 # the pure logic: pairing, feed curso
 
 System packages (Debian/Ubuntu): `libwebkit2gtk-4.1-dev libgtk-3-dev
 libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev pkg-config`; to run
-headless also `gnome-keyring dbus-x11 xvfb webkit2gtk-driver` and `cargo install tauri-driver`.
+headless also `gnome-keyring dbus-x11 libglib2.0-bin xvfb webkit2gtk-driver` and `cargo install tauri-driver`.
 
 ## Driving it headless (the e2e runner's interface)
 

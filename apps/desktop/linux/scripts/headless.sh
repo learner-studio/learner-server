@@ -19,9 +19,19 @@ XDG_RUNTIME_DIR="$(mktemp -d)"
 export XDG_RUNTIME_DIR
 # A fixed password unlocks (and on first use creates) the login keyring without a prompt;
 # the keyring is throwaway, under the given HOME, so the password guards nothing.
-eval "$(printf 'learner-headless' | gnome-keyring-daemon --unlock --components=secrets)"
-eval "$(gnome-keyring-daemon --start --components=secrets)"
+# One daemon only: a second (`--start`) can race the first for the bus name and serve an
+# empty keyring with no default collection.
+eval "$(printf 'learner-headless' | gnome-keyring-daemon --daemonize --unlock --components=secrets)"
 export GNOME_KEYRING_CONTROL
+# Ready when the Secret Service on this bus names the unlocked login collection as default.
+for _ in $(seq 100); do
+  gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets \
+    --method org.freedesktop.Secret.Service.ReadAlias default 2>/dev/null | grep -q collection/login && break
+  sleep 0.1
+done
+gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets \
+  --method org.freedesktop.Secret.Service.ReadAlias default 2>/dev/null | grep -q collection/login \
+  || { echo "headless.sh: the Secret Service has no unlocked login keyring after 10 s" >&2; exit 4; }
 # This session's daemon (it daemonizes out of the process group): stopped when the session ends.
 stop_keyring() {
   for pid in $(pgrep -x gnome-keyring-d); do
