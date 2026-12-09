@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { WorkflowRun, WorkflowRunService, WorkflowService } from '@pikku/core/workflow'
+import { DEFAULT_STEP_RETRIES, type WorkflowRun, type WorkflowRunService, type WorkflowService } from '@pikku/core/workflow'
 
 /** @pikku/core's WORKFLOW_TERMINAL_STATES: a failed run with steps to undo ends `compensated`, or
  * `compensation_failed` when an undo itself failed. */
@@ -339,4 +339,19 @@ export async function deleteTerminalWorkflowRuns(
     }
   }
   return deleted
+}
+
+/**
+ * The one gap in Pikku's recovery (core 0.12.157, CLEANUP #28): a step's retry is two writes (workflow-step-retry.js
+ * setStepError, then createRetryAttempt), and a process that dies between them leaves it `failed` with attempts left;
+ * replay then fails the run. Run by the worker under its role fence (lifecycle.ts), where every such row is a dead
+ * holder's, before the queues start and recovery resumes the run. Remove once Pikku's replay takes back a failed step
+ * with attempts left.
+ */
+export async function retryInterruptedSteps(workflowRunService: WorkflowRunService, workflowService: WorkflowService) {
+  for (let offset = 0, page; (page = await workflowRunService.listRuns({ status: 'running', limit: 500, offset })).length; offset += 500) {
+    for (const run of page) for (const step of await workflowRunService.getRunSteps(run.id)) {
+      if (step.status === 'failed' && step.attemptCount <= (step.retries ?? DEFAULT_STEP_RETRIES)) await workflowService.createRetryAttempt(step.stepId, 'pending')
+    }
+  }
 }

@@ -1,6 +1,6 @@
 import { pikkuServerLifecycle } from '@pikku/core/lifecycle'
 import { pikkuState } from '@pikku/core/state'
-import { DEFAULT_STEP_RETRIES } from '@pikku/core/workflow'
+import { retryInterruptedSteps } from '@learner/core/lib/workflow/workflow-runs.js'
 import { acquireRuntimeRole, publishRuntimeState, releaseRuntimeRole } from '@learner/core/lib/learning/learning-worker-runtime.js'
 import { sweepAttemptDirectories, WRAPPER_COMMAND } from '@learner/llm/lib/cli/durable-cli-call.js'
 import { registerTelemetryOutbox } from '@learner/llm/lib/llm/learning-experiment-langfuse-transport.js'
@@ -28,15 +28,7 @@ export const serverLifecycle = pikkuServerLifecycle<SingletonServices>({
     if (config.role !== 'learning-worker') return
     if (config.sim) await prepareSimWorker()
     await acquireRuntimeRole()
-    // The one gap in Pikku's recovery (core 0.12.157): a step's retry is two writes (workflow-step-retry.js
-    // setStepError, then createRetryAttempt), and a process that dies between them leaves it `failed` with attempts
-    // left; replay then fails the run. Under the fence every such row is a dead holder's, so it gets its retry here,
-    // before the queues start and recovery resumes the run. Remove once Pikku's replay takes back a failed step with attempts left.
-    for (let offset = 0, page; (page = await workflowRunService.listRuns({ status: 'running', limit: 500, offset })).length; offset += 500) {
-      for (const run of page) for (const step of await workflowRunService.getRunSteps(run.id)) {
-        if (step.status === 'failed' && step.attemptCount <= (step.retries ?? DEFAULT_STEP_RETRIES)) await workflowService.createRetryAttempt(step.stepId, 'pending')
-      }
-    }
+    await retryInterruptedSteps(workflowRunService, workflowService)
   },
   afterStart: async ({ config, logger }) => {
     if (config.role === 'learning-worker') {
