@@ -10,7 +10,7 @@
 #
 # Not here: `bun run gate` (boots the API + worker, needs /etc/learner/*.env).
 #
-# Skip once: git push --no-verify       Details: docs/checks.md
+# Skip once: git push --no-verify       Details: learner/docs/checks.md
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -20,17 +20,17 @@ log_dir=$(mktemp -d)
 trap 'rm -rf "$log_dir"' EXIT
 
 # Both checks read the generated .pikku/ output, which git does not carry: a rebase that changes a workflow body
-# leaves it stale, and the checks then judge the new code against the old meta. Regenerate it first, the way the
-# units do (runtime.ts prepare: under the prepare lock, skipped when fresh) and `bun install` does in CI.
-# The generated wiring IS tracked, and prepare rewrites it: check it first, or a stale commit is repaired, not caught.
+# leaves it stale, and the checks then judge the new code against the old meta. Regenerate it first, as `bun install`
+# does in CI (the functions package's prepare, red on any CLI diagnostic).
 echo "[pre-push] codegen"
-if ! (cd packages/runtime-pikku && bun scripts/gen-wiring.ts --check) > "$log_dir/prepare" 2>&1 ||
-   ! bun scripts/runtime.ts prepare > "$log_dir/prepare" 2>&1; then cat "$log_dir/prepare"; echo "[pre-push] ✗ codegen failed" >&2; exit 1; fi
+if ! (cd learner/packages/functions && bun scripts/generate.ts) > "$log_dir/prepare" 2>&1; then cat "$log_dir/prepare"; echo "[pre-push] ✗ codegen failed" >&2; exit 1; fi
 # Owner rule: Learner stays on the newest published @pikku/* release. Pikku's own report decides; a registry it cannot
-# reach, or that takes over 15 s, only warns. It reads packages/runtime-pikku/package.json: the root `overrides` pins
-# are not in it, so bump those by hand (a stale pin shows here as staleInstall). An urgent push while a fresh release
+# reach, or that takes over 15 s, only warns. It runs from the project root (learner/pikku.config.json; the functions
+# package's own config is only its "main" marker, which the CLI refuses as a project) and reads every workspace
+# package.json there: the root `overrides` pins are not among them, so bump those by hand (a stale pin shows here as
+# staleInstall). An urgent push while a fresh release
 # is unbumped: LEARNER_SKIP_PIKKU_UPDATE=1 git push (skips this check only; typecheck and tests still run).
-pikku_update() { (cd packages/runtime-pikku && timeout 15 bun ../../node_modules/.bin/pikku update "$@"); }
+pikku_update() { (cd learner && timeout 15 bun ../node_modules/@pikku/cli/dist/bin/pikku.js update "$@"); }
 if [ "${LEARNER_SKIP_PIKKU_UPDATE:-}" = 1 ]; then state=skipped
 else report=$(pikku_update --json 2>/dev/null); if [ $? -eq 124 ]; then state=offline; else state=$(jq -r 'select(.summary) | .summary |
   if .outdated + .staleInstall > 0 then "behind" elif .unresolved > 0 then "offline" else "current" end' <<<"$report" 2>/dev/null); fi
@@ -39,17 +39,17 @@ case $state in
   current) ;;
   skipped) echo "[pre-push] !!! LEARNER_SKIP_PIKKU_UPDATE=1: @pikku/* versions NOT checked — bump before your next push" >&2 ;;
   offline) echo "[pre-push] ! registry unreachable or slow: @pikku/* versions NOT checked" >&2 ;;
-  behind) pikku_update; echo "[pre-push] ✗ @pikku/* is behind the newest release: run 'pikku update --update' in packages/runtime-pikku, match the root overrides, bun install" >&2; exit 1 ;;
+  behind) pikku_update; echo "[pre-push] ✗ @pikku/* is behind the newest release: run 'bun run pikku update --update', match the root overrides, bun install" >&2; exit 1 ;;
   *) echo "[pre-push] ✗ 'pikku update --json' gave no report" >&2; exit 1 ;;
 esac
 echo "[pre-push] typecheck + tests in parallel"
-bun scripts/typecheck.ts > "$log_dir/typecheck" 2>&1 & tc=$!
-# Tests run on a fresh database in CI's own Postgres image and locale (scripts/test-clean-db.ts):
+bun learner/scripts/typecheck.ts > "$log_dir/typecheck" 2>&1 & tc=$!
+# Tests run on a fresh database in CI's own Postgres image and locale (learner/scripts/test-clean-db.ts):
 # the shared C.UTF-8 learner_test let two classes of CI failure through (docs/checks.md).
 # Without Docker, exit 3: fall back to learner_test and say so.
 (
-  bun scripts/test-clean-db.ts; rc=$?
-  if [ $rc -eq 3 ]; then echo "[pre-push] no Docker: tests on learner_test, NOT a CI-identical database"; bun "$@" scripts/run-tests.ts; rc=$?; fi
+  bun learner/scripts/test-clean-db.ts; rc=$?
+  if [ $rc -eq 3 ]; then echo "[pre-push] no Docker: tests on learner_test, NOT a CI-identical database"; bun "$@" learner/scripts/run-tests.ts; rc=$?; fi
   exit $rc
 ) > "$log_dir/test" 2>&1 & ts=$!
 wait $tc; tc_rc=$?

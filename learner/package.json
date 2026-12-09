@@ -1,0 +1,15 @@
+{
+  "name": "@learner/project",
+  "private": true,
+  "type": "module",
+  "description": "The learner Pikku project root (pikku.config.json). Its packages are members of the repository workspace; the Pikku CLI reads both lists here to find the main package (packages/functions) and its core types: without workspaces, or without the @pikku dependencies, codegen fails with \"No CoreConfig found\" (checked in ALL-41 review 1, R5). Keep the versions equal to packages/functions.",
+  "workspaces": [
+    "packages/*"
+  ],
+  "dependencies": {
+    "@pikku/core": "0.12.166",
+    "@pikku/kysely": "0.13.48",
+    "@pikku/kysely-postgres": "0.12.33",
+    "@pikku/queue-pg-boss": "0.12.15"
+  }
+}

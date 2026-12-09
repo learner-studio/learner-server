@@ -1,15 +1,14 @@
 {
   "extends": "./tsconfig.base.json",
   "include": [
-    "packages/contract/src/**/*",
-    "packages/core/src/**/*",
-    "packages/llm/src/**/*",
-    "packages/server/src/**/*",
-    "packages/contract/scripts/**/*",
-    "packages/server/scripts/**/*",
-    "apps/web/src/**/*",
-    "clients/*/src/**/*",
-    "tests/**/*",
-    "scripts/**/*"
+    "learner/packages/contract/src/**/*",
+    "learner/packages/core/src/**/*",
+    "learner/packages/llm/src/**/*",
+    "learner/packages/contract/scripts/**/*",
+    "studio/apps/web/src/**/*",
+    "learner/clients/*/src/**/*",
+    "learner/tests/**/*",
+    "learner/scripts/**/*",
+    "learner/db/**/*"
   ]
 }

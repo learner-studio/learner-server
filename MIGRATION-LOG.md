@@ -151,8 +151,8 @@ described above.
 The owner reversed Amendment 2's "installs without Pikku". Learner is
 Pikku-native: Pikku is bundled with Learner on release, supporting it is the
 priority, and Pikku's own tests and checks must pass from now on. This is
-Decision 1 of `docs/superpowers/plans/2026-11-10-pikku-starter-layout.md`,
-now taken.
+Decision 1 of the 2026-11-10 Pikku starter-layout plan (superseded by ALL-41 and
+removed; in git history), now taken.
 
 - **Code and docs may name and import Pikku.** `tests/separation.test.ts` no
   longer confines it to `packages/runtime-pikku`. It still keeps the hook, the
@@ -230,7 +230,7 @@ left behind because its workflow is covered elsewhere:
 |---|---|
 | The host's generated-graph test for the native Hindsight pilot | Tested the old framework's code generator output, which no longer exists. The pilot workflow itself is ported. |
 | `learning-worker-runtime.test.ts` | Tested the old process-role plumbing that was rewritten (`learning-worker-runtime.ts`). Role behaviour is covered by the worker smoke. |
-| The typesafe credential wire | A framework credential-injection hook. The typed-decision provider reads `LEARNER_TYPESAFE_ENV_FILE` (default `/etc/learner/typesafe.env`) directly. The file has existed since 2026-10-22. |
+| The typesafe credential wire | A framework credential-injection hook. The typed-decision provider reads `TYPESAFE_API_KEY` through Pikku's `secrets` (ALL-41; before it, from `LEARNER_TYPESAFE_ENV_FILE` directly); the units load `/etc/learner/typesafe.env` as an `EnvironmentFile`. |
 | Steps of terminal (completed/failed/cancelled) Learning workflow runs | Runs are copied with output and error; their step rows are history only, and the engine never replays a terminal run. Steps of non-terminal runs are copied. |
 | Non-Learning workflow runs | Not Learning data. |
 | Storybook stories for the Learner and Learning pages | No Storybook in this repo. The render-only Playwright smokes that stood in for them were removed on 2026-10-27; the behavioural `apps/web/e2e/*.e2e.ts` tests remain. |

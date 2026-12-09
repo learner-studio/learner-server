@@ -1,0 +1,71 @@
+diff --git a/dist/wirings/rpc/rpc-runner.js b/dist/wirings/rpc/rpc-runner.js
+index b9d4d288e3dc9b0b44f88782057a2d176f6105fb..cd14a1c804694537aed6c966c015debfd40a3ec5 100644
+--- a/dist/wirings/rpc/rpc-runner.js
++++ b/dist/wirings/rpc/rpc-runner.js
+@@ -577,15 +577,19 @@ export class ContextAwareRPCService {
+         }
+         const parentRunId = this.wire.workflowStep?.runId ?? this.wire.graph?.runId;
+         const traceparent = options?.wire?.traceparent ?? this.traceparent;
++        // A run started from inside a step is that step's run's child, whether or not the caller passes a wire
++        // (one naming the owner, say); a wire that names its own parent keeps it.
+         const wire = {
+-            ...(options?.wire ?? {
+-                type: this.wire.wireType ?? 'unknown',
+-                id: this.wire.wireId,
+-                ...(parentRunId ? { parentRunId } : {}),
+-                ...(this.wire.pikkuUserId
+-                    ? { pikkuUserId: this.wire.pikkuUserId }
+-                    : {}),
+-            }),
++            ...(options?.wire
++                ? { ...(parentRunId ? { parentRunId } : {}), ...options.wire }
++                : {
++                    type: this.wire.wireType ?? 'unknown',
++                    id: this.wire.wireId,
++                    ...(parentRunId ? { parentRunId } : {}),
++                    ...(this.wire.pikkuUserId
++                        ? { pikkuUserId: this.wire.pikkuUserId }
++                        : {}),
++                }),
+             ...(traceparent ? { traceparent } : {}),
+         };
+         return this.services.workflowService.startWorkflow(workflowName, input, wire, this, options);
+diff --git a/dist/wirings/workflow/pikku-workflow-service.js b/dist/wirings/workflow/pikku-workflow-service.js
+index 7d58887eb755a96db61526230b5422097eb05965..bcaca9c89b0b3ba100a5d3a62afdaebc3208e943 100644
+--- a/dist/wirings/workflow/pikku-workflow-service.js
++++ b/dist/wirings/workflow/pikku-workflow-service.js
+@@ -562,13 +562,31 @@ export class PikkuWorkflowService {
+         context.lastStep = stepName;
+         return stepName;
+     }
++    /**
++     * One orchestration pass of a run at a time in this process, in arrival order. Every pass of a run shares one
++     * replay context, and `beginReplay` resets its step ordinals before the pass takes the run lease, so a second
++     * pass arriving mid-run would renumber the first one's looped steps (`name#n`) even though the lease then turns
++     * it away. Other processes have their own contexts and are fenced by the run lease.
++     */
+     async runWorkflowJob(runId, rpcService) {
+-        await this.beginReplay(runId);
++        const passes = (this.runPasses ??= new Map());
++        const mine = (passes.get(runId) ?? Promise.resolve()).then(async () => {
++            await this.beginReplay(runId);
++            try {
++                await this.runWorkflowJobInner(runId, rpcService);
++            }
++            finally {
++                this.endReplay(runId);
++            }
++        });
++        const tail = mine.catch(() => { });
++        passes.set(runId, tail);
+         try {
+-            await this.runWorkflowJobInner(runId, rpcService);
++            return await mine;
+         }
+         finally {
+-            this.endReplay(runId);
++            if (passes.get(runId) === tail)
++                passes.delete(runId);
+         }
+     }
+     async runWorkflowJobInner(runId, rpcService) {

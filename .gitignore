@@ -4,10 +4,18 @@ dist-proxied/
 *.log
 .env
 .env.*
-apps/web/test-results/
-apps/web/playwright-report/
+studio/apps/web/test-results/
+studio/apps/web/playwright-report/
 .claude/
 /install-out/
+/learner/install-out/
 
-# Pikku writes to <config dir>/.pikku unless given -o; the runtime's tree is packages/runtime-pikku/.pikku
+# Pikku's generated trees: `pikku all` writes the main package's (learner/packages/functions/.pikku) AND the project
+# root's (learner/.pikku, which the committed scaffold under packages/functions/src/scaffold imports). Neither is stray.
 /.pikku/
+/learner/.pikku/
+learner/db/annotations.gen.json
+# `bun run build:release` (Pikku's standalone build)
+/learner/.deploy/
+# `pikku dev` keeps its local signing keys here (mode 600).
+/learner/.pikku-runtime/

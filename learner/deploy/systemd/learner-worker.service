@@ -1,0 +1,57 @@
+# Installed copy: /etc/systemd/system/learner-worker.service. Edit here, then
+#   install -m 644 deploy/systemd/learner-worker.service /etc/systemd/system/ && systemctl daemon-reload
+[Unit]
+Description=Learner worker (queues, workflows, schedules)
+After=network.target postgresql.service learner-hindsight.service
+Wants=postgresql.service learner-hindsight.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=/root/learner/learner
+Environment=HOME=/root
+Environment=PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LEARNER_RUNTIME_ROLE=learning-worker
+Environment=PIKKU_INSPECTOR=go
+Environment=NODE_ENV=production
+# pg-boss polls on a handful of connections.
+Environment=LEARNER_BOSS_POOL_MAX=4
+# Restart safety (docs/operations/restart-safety.md). A model call runs in a detached wrapper that writes its
+# result under /var/lib/learner/llm-attempts (created on first use); in its own systemd scope it outlives a stop of this unit, so the next worker
+# adopts the finished result instead of calling again. SIGTERM: stop claiming, 30 s (pg-boss default) for in-flight
+# steps, under TimeoutStopSec below.
+Environment=LEARNER_LLM_ATTEMPT_DIR=/var/lib/learner/llm-attempts
+Environment=LEARNER_LLM_CHILD_SCOPE=systemd-run
+EnvironmentFile=/etc/learner/db.env
+EnvironmentFile=/etc/learner/learner.env
+EnvironmentFile=/etc/learner/langfuse.env
+EnvironmentFile=/etc/learner/typesafe.env
+# Both units share /run/learner (runtime role files, the admission pause file);
+# preserved so stopping one unit never deletes the other's state.
+RuntimeDirectory=learner
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+LogsDirectory=learner
+# /run is tmpfs: a reboot would otherwise bring the worker up UNPAUSED. While
+# /etc/learner/admission-paused exists the pause file is recreated on every
+# start. Unpause durably: rm /etc/learner/admission-paused /run/learner/learning-admission-paused
+ExecStartPre=/bin/sh -c 'if [ -e /etc/learner/admission-paused ]; then touch /run/learner/learning-admission-paused; fi'
+# Dev box: `pikku dev --serveOnly`: no codegen (learner-api's `pikku dev` writes .pikku; deploy starts this unit
+# after the API is healthy), hot reload of changed function files, HTTP on a free port nothing uses. The lifecycle
+# (packages/functions/src/lifecycle.ts) takes the worker fence and starts the queues; Pikku then starts recovery.
+ExecStart=/usr/bin/bun ../node_modules/@pikku/cli/dist/bin/pikku.js dev --serveOnly --no-watch --port 0 --platform-services ./packages/functions/src/platform-services.ts
+Restart=on-failure
+RestartSec=5
+CPUQuota=200%
+CPUWeight=25
+MemoryHigh=3G
+MemoryMax=4G
+TasksMax=256
+KillMode=control-group
+TimeoutStopSec=60
+StandardOutput=append:/var/log/learner/worker.log
+StandardError=append:/var/log/learner/worker.log
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,52 @@
+# Installed copy: /etc/systemd/system/learner-api.service. Edit here, then
+#   install -m 644 deploy/systemd/learner-api.service /etc/systemd/system/ && systemctl daemon-reload
+[Unit]
+Description=Learner API (RPC, REST, auth, web app) on 127.0.0.1:3010
+After=network.target postgresql.service learner-hindsight.service
+Wants=postgresql.service learner-hindsight.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=/root/learner/learner
+Environment=HOME=/root
+Environment=PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LEARNER_RUNTIME_ROLE=api
+# The default inspector cannot load learner's Zod schemas under Bun.
+Environment=PIKKU_INSPECTOR=go
+# Keep 500 bodies opaque (the server exposes error messages outside production).
+Environment=NODE_ENV=production
+# The port the URLs advertised to clients name (config.ts); learner.env may override it.
+Environment=LEARNER_PORT=3010
+Environment=LEARNER_BOSS_POOL_MAX=3
+EnvironmentFile=/etc/learner/db.env
+EnvironmentFile=/etc/learner/learner.env
+EnvironmentFile=/etc/learner/langfuse.env
+EnvironmentFile=/etc/learner/typesafe.env
+# Optional: LEARNER_GROWTHBOOK_READ_KEY (+ LEARNER_GROWTHBOOK_READ_URL) for getSpeakingCoachDesign.
+EnvironmentFile=-/etc/learner/growthbook-read.env
+# Both units share /run/learner (runtime role files, the admission pause file);
+# preserved so stopping one unit never deletes the other's state.
+RuntimeDirectory=learner
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+LogsDirectory=learner
+# Dev box: `pikku dev` (codegen at start and on every source change, hot reload in-process). It does not
+# migrate: `bun run deploy` runs `bun run migrate` first. A server that dies exits the process, so
+# Restart=on-failure brings the unit back; durable workflows resume their steps.
+ExecStart=/usr/bin/bun ../node_modules/@pikku/cli/dist/bin/pikku.js dev --port ${LEARNER_PORT} --platform-services ./packages/functions/src/platform-services.ts
+Restart=on-failure
+RestartSec=5
+CPUQuota=100%
+CPUWeight=25
+MemoryHigh=1536M
+MemoryMax=2G
+TasksMax=256
+KillMode=control-group
+TimeoutStopSec=60
+StandardOutput=append:/var/log/learner/api.log
+StandardError=append:/var/log/learner/api.log
+
+[Install]
+WantedBy=multi-user.target
