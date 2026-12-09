@@ -151,6 +151,7 @@ impl Core {
             core: self.clone(),
             flow: self.store.read(pairing::PROGRESS),
             exchanged: None,
+            token_kept: false,
             next_poll: Instant::now(),
             rpc: None,
             health: Job::new("Health", p.health),
@@ -196,6 +197,8 @@ struct Worker {
     flow: Option<Progress>,
     /// The key from an exchange whose storing failed, kept in memory only.
     exchanged: Option<String>,
+    /// The approved session's token is in the Secret Service.
+    token_kept: bool,
     next_poll: Instant,
     rpc: Option<Rpc>,
     health: Job,
@@ -249,6 +252,7 @@ impl Worker {
             });
             match pairing::start(&self.core.store, &url, &id, Utc::now().timestamp()) {
                 Ok(p) => {
+                    self.token_kept = false;
                     self.flow = Some(p);
                     self.next_poll = Instant::now();
                 }
@@ -273,7 +277,10 @@ impl Worker {
             Progress::Exchanging { api_url, client_id, access_token } if access_token.is_empty() => {
                 // Resumed after a restart: the token waits in the Secret Service.
                 match pairing::token_get(client_id) {
-                    Some(t) => Next::Exchange(Progress::Exchanging { api_url: api_url.clone(), client_id: client_id.clone(), access_token: t }),
+                    Some(t) => {
+                        self.token_kept = true;
+                        Next::Exchange(Progress::Exchanging { api_url: api_url.clone(), client_id: client_id.clone(), access_token: t })
+                    }
                     None => Next::Restart,
                 }
             }
@@ -285,15 +292,21 @@ impl Worker {
                 self.next_poll = Instant::now() + Duration::from_secs(secs);
             }
             Next::Exchange(p) => {
-                if !matches!(self.flow, Some(Progress::Exchanging { .. })) {
+                if !self.token_kept {
                     // Just approved: the token goes to the Secret Service before the progress
-                    // that points at it, and both before the exchange.
+                    // that points at it, and both before the exchange. A Secret Service that
+                    // refuses is retried; the approval waits in memory meanwhile.
                     let (_, id) = p.target();
                     if let (Progress::Exchanging { access_token, .. }, id) = (&p, id.to_string()) {
                         if let Err(why) = pairing::token_set(&id, access_token) {
-                            return self.flow_ended("error", why);
+                            eprintln!("pairing: {why}; retrying");
+                            self.core.set(|v| v.pair_message = format!("{why}; retrying"));
+                            self.flow = Some(p);
+                            self.next_poll = Instant::now() + self.p.backoff * 2;
+                            return;
                         }
                     }
+                    self.token_kept = true;
                 }
                 self.save_flow(&p);
                 self.core.set(|v| {
