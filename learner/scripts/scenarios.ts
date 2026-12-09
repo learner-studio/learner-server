@@ -8,10 +8,10 @@
 // DATABASE_URL must be a throwaway database (it is migrated, and the scenarios write to it): never the live `learner`,
 // `learner_test` or `learner_sim`. LEARNER_PORT (default 3019) is the API's port; the dev API holds 3010.
 //
-// Every scenario runs once on a healthy stack. Then the crash proof, per entry of CRASHES and per signal: the worker is
-// started with a fault pause after a step's side effect, that entry's scenarios (its tag) start their run, and this
-// script kills the worker (SIGKILL, then SIGTERM) when the pause is logged and starts a new one. A scenario passes only
-// if its run then completes with one effect, over the API.
+// Every scenario runs once on a healthy stack. Then the crash proof, per entry of CRASHES and per signal: the worker (or
+// the API) is started holding mid-step, after an effect and before what records it, that entry's scenarios (its tag)
+// start their run, and this script kills it (SIGKILL, then SIGTERM) when the hold is logged and starts a new one. A
+// scenario passes only if its run then completes with one effect, over the API.
 //
 // The API and every worker load stub-platform-services.fixture.ts after the real platform module: its fakes replace the
 // services that would call a model. No paid CLI runs (ENV).
@@ -24,15 +24,26 @@ import { PIKKU, PLATFORM_SERVICES, ROOT, killOnInterrupt, launch, stop, until } 
 /** The scenario stack's fakes (stub CLIs aside): loaded after the real platform module, so its services win. */
 const STUB_SERVICES = './packages/functions/test/scenarios/stub-platform-services.fixture.ts'
 
-/** The crash cases: the scenario tag, the step the victim worker holds after its effect, and what else must hold. */
-const CRASHES: { tag: string; step: string; check?: (out: string, killed: Set<number>) => string | undefined }[] = [
+const DOMAIN = 'scenario.learner.invalid'
+
+/**
+ * The crash cases: the scenario tag, the process killed, what it is started with to hold mid-step (after an effect,
+ * before what records it), the log line that says it holds, and what else must hold.
+ */
+type Crash = { tag: string; victim: 'worker' | 'api'; env: Record<string, string>; held: RegExp; check: (out: string, killed: Set<number>) => string | undefined }
+const pausedAfter = (step: string) => ({ env: { LEARNER_FAULT_PAUSE_AFTER_STEP_RPC: `${step}:600000` }, held: /workflow-step-pause/ })
+const CRASHES: Crash[] = [
   // The probe returns the pid its identity step ran on: the step that paused must have run again, on the new worker.
-  { tag: 'crash-probe', step: 'learningWorkerIdentityStep', check: (out, killed) => {
+  { tag: 'crash-probe', victim: 'worker', ...pausedAfter('learningWorkerIdentityStep'), check: (out, killed) => {
     const ranOn = Number(/→ \{"before":\{"pid":(\d+)/.exec(out)?.[1])
     return Number.isInteger(ranOn) && !killed.has(ranOn) ? undefined : `the probe reports pid ${ranOn}, a killed worker's`
   } },
-  { tag: 'crash-handler', step: 'prepareLearningCliVectorE2EStep:compensate',
+  { tag: 'crash-handler', victim: 'worker', ...pausedAfter('prepareLearningCliVectorE2EStep:compensate'),
     check: (out) => /"handlerRuns":2\b/.test(out) ? undefined : 'the failure handler did not run again on the new worker' },
+  // The stub holds otherOperator's submit between its feedback write and its decision write: the retry finds the
+  // feedback stored (a replay) and decides.
+  { tag: 'crash-submit', victim: 'api', env: { LEARNER_SCENARIO_HOLD_SUBMIT_FOR: `otheroperator@${DOMAIN}` }, held: /scenario-hold/,
+    check: (out) => /"attempts":([2-9]|\d\d+),"replayed":true/.test(out) ? undefined : 'the submit was not retried after the API died mid-way' },
 ]
 
 const args = process.argv.slice(2)
@@ -52,7 +63,6 @@ if (await fetch(`${BASE}/api/health`).then(() => true, () => false)) {
 
 const WORK = join('/var/tmp/learner-scenarios', `${Date.now()}`)
 for (const dir of ['home', 'uploads', 'attempts', 'runtime']) mkdirSync(join(WORK, dir), { recursive: true })
-const DOMAIN = 'scenario.learner.invalid'
 // The server's whole configuration: nothing from /etc/learner. HOME is empty, so every transcript root is.
 const ENV: Record<string, string | undefined> = {
   PATH: process.env.PATH, HOME: join(WORK, 'home'), DATABASE_URL: url, LEARNER_PORT: String(PORT), LEARNER_BASE_URL: BASE,
@@ -67,6 +77,15 @@ const ENV: Record<string, string | undefined> = {
 
 let worker: ReturnType<typeof launch> | undefined
 let workers = 0
+let api: ReturnType<typeof launch> | undefined
+let apis = 0
+const startApi = async (extra: Record<string, string> = {}) => {
+  api = launch(['dev', '--no-watch', '--no-hmr', '--no-frontends', '--port', String(PORT), '--platform-services', PLATFORM_SERVICES, '--platform-services', STUB_SERVICES],
+    { ...ENV, LEARNER_RUNTIME_ROLE: 'api', ...extra }, join(WORK, `api-${++apis}.log`))
+  const a = api
+  await until('API health', 300_000, async () => { if (a.exitCode !== null) throw new Error(`api exited ${a.exitCode}`); return (await fetch(`${BASE}/api/health`)).ok })
+  return a
+}
 const startWorker = async (extra: Record<string, string> = {}) => {
   worker = launch(['dev', '--serve-only', '--no-watch', '--port', '0', '--platform-services', PLATFORM_SERVICES, '--platform-services', STUB_SERVICES],
     { ...ENV, LEARNER_RUNTIME_ROLE: 'learning-worker', ...extra }, join(WORK, `worker-${++workers}.log`))
@@ -85,14 +104,11 @@ const runScenarios = (filters: string[]) => {
   })
 }
 
-let api: ReturnType<typeof launch> | undefined
 killOnInterrupt()
 const outcomes: { name: string; ok: boolean }[] = []
 try {
   await migrate(url)
-  api = launch(['dev', '--no-watch', '--no-hmr', '--no-frontends', '--port', String(PORT), '--platform-services', PLATFORM_SERVICES, '--platform-services', STUB_SERVICES],
-    { ...ENV, LEARNER_RUNTIME_ROLE: 'api' }, join(WORK, 'api.log'))
-  await until('API health', 300_000, async () => { if (api!.exitCode !== null) throw new Error(`api exited ${api!.exitCode}`); return (await fetch(`${BASE}/api/health`)).ok })
+  await startApi()
   await startWorker()
 
   const only = [...(flag('--flows') ? ['--flows', flag('--flows')!] : []), ...(flag('--features') ? ['--features', flag('--features')!] : [])]
@@ -101,17 +117,18 @@ try {
 
   const crashes = flag('--crash')?.split(',') ?? (only.length || args.includes('--no-crash') ? [] : CRASHES.map((c) => c.tag))
   for (const crash of CRASHES.filter((c) => crashes.includes(c.tag))) for (const signal of ['SIGKILL', 'SIGTERM'] as const) {
-    // A worker that holds the step after its side effect, before its checkpoint, for 10 minutes.
-    await stop(worker)
-    const victim = await startWorker({ LEARNER_FAULT_PAUSE_AFTER_STEP_RPC: `${crash.step}:600000` })
+    // A victim that holds the step after its effect, before what records it, for 10 minutes.
+    const start = crash.victim === 'api' ? startApi : startWorker
+    await stop(crash.victim === 'api' ? api : worker)
+    const victim = await start(crash.env)
     const run = runScenarios(['--tags', crash.tag])
-    await until(`${crash.step} paused mid-checkpoint`, 180_000, () => /workflow-step-pause/.test(victim.output()))
+    await until(`${crash.tag}: the ${crash.victim} to hold mid-step`, 180_000, () => crash.held.test(victim.output()))
     const killed = new Set(Bun.spawnSync(['ps', '-o', 'pid=', '-g', String(victim.pid)]).stdout.toString().split('\n').map(Number).filter(Boolean))
     await stop(victim, signal)
-    console.log(`crash ${crash.tag}: ${signal} to the worker (pids ${[...killed].join(', ')}) mid-step; starting a new worker`)
-    await startWorker()
+    console.log(`crash ${crash.tag}: ${signal} to the ${crash.victim} (pids ${[...killed].join(', ')}) mid-step; starting a new one`)
+    await start()
     const crashed = await run
-    const failed = crashed.code === 0 ? crash.check?.(crashed.out, killed) : undefined
+    const failed = crashed.code === 0 ? crash.check(crashed.out, killed) : undefined
     if (failed) console.log(`FAIL ${crash.tag} ${signal}: ${failed}`)
     outcomes.push({ name: `${crash.tag} ${signal}`, ok: crashed.code === 0 && !failed })
   }

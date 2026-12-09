@@ -105,3 +105,30 @@ export const answersTheStoredDecision = pikkuScenarioStep({
     return { decision: first.guidance.decision }
   },
 })
+
+export const RetriesALostReplyInput = z.object({ turn: Turn })
+export const RetriesALostReplyOutput = z.object({ turn: Turn, submitted: Submitted, attempts: z.number().int() })
+/** The hook's submit on a new turn of `turn`'s concept: a submit whose reply is lost (the API died) is sent again. */
+export const retriesALostReply = pikkuScenarioStep({
+  name: 'retriesALostReply',
+  input: RetriesALostReplyInput,
+  output: RetriesALostReplyOutput,
+  description: 'begins a turn on the concept and submits it as the hook does, sending it again while the reply is lost, until it is answered with a blind probe',
+  template: 'submits a turn on that concept until a reply comes, and it carries a blind probe',
+  virtualUser: true,
+  default: async (_services, { turn: probed }, { virtualUser }) => {
+    const turn = { ...probed, sessionId: `scenario-probe-${crypto.randomUUID()}`, turnId: crypto.randomUUID() }
+    await virtualUser.invoke('beginLearningFeedbackTurn', { sessionId: turn.sessionId, turnId: turn.turnId, message: `Please help me with ${turn.matches[0]!.conceptId} in this code.`, foundationFirst: true })
+    const deadline = Date.now() + 300_000
+    for (let attempts = 1; ; attempts++) {
+      try {
+        const submitted = await virtualUser.invoke('submitLearningTurnFeedback', turn as never) as z.infer<typeof Submitted>
+        if (!submitted.guidance.context.includes('Blind probe: {"conceptId":')) throw new Error(`no blind probe: ${submitted.guidance.decision} ${submitted.guidance.conceptIds}`)
+        return { turn, submitted, attempts }
+      } catch (error) {
+        if (Date.now() > deadline || /blind probe/.test((error as Error).message)) throw error
+        await new Promise((r) => setTimeout(r, 1000))
+      }
+    }
+  },
+})

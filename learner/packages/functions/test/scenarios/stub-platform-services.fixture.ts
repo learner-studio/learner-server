@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { pikkuPlatformServices } from '@pikku/core/lifecycle'
+import { pikkuPlatformServices, pikkuServerLifecycle } from '@pikku/core/lifecycle'
 import type { SingletonServices } from '../../src/application-types.js'
 
 /**
@@ -13,11 +13,17 @@ import type { SingletonServices } from '../../src/application-types.js'
  * - learningCliVectorE2E: prepare records the run; the model call fails, recording nothing; failAndClean (the
  *   workflow's failure handler) records the error once, as the real service does: a re-run keeps the first, and
  *   counts itself in cleanupCounts.handlerRuns.
+ * - The fault hold (serverLifecycle): with LEARNER_SCENARIO_HOLD_SUBMIT_FOR=<email>, that user's stored-assessment
+ *   lookups never answer. The submit RPC makes that lookup between its feedback write and its decision write, so an
+ *   API started with it holds the submit there for the runner to kill (scripts/scenarios.ts, crash-submit).
  */
 type CliVectorE2E = SingletonServices['learningCliVectorE2E']
 type Summary = Awaited<ReturnType<CliVectorE2E['inspect']>>
 
+let holdFor: string | undefined
+
 export const createPlatformServices = pikkuPlatformServices<SingletonServices>((env) => {
+  holdFor = env.LEARNER_SCENARIO_HOLD_SUBMIT_FOR
   const dir = env.LEARNER_SCENARIO_STUB_DIR
   if (!dir) throw new Error('LEARNER_SCENARIO_STUB_DIR is not set: this module is only for scripts/scenarios.ts')
   mkdirSync(join(dir, 'cli-vector'), { recursive: true })
@@ -48,4 +54,17 @@ export const createPlatformServices = pikkuPlatformServices<SingletonServices>((
     },
   } as unknown as CliVectorE2E
   return { learningCliVectorE2E }
+})
+
+export const serverLifecycle = pikkuServerLifecycle<SingletonServices>({
+  beforeStart: ({ learningVectorTurns, kysely, logger }) => {
+    if (!holdFor) return
+    const lookup = learningVectorTurns.lookupAssessments.bind(learningVectorTurns)
+    learningVectorTurns.lookupAssessments = async (userId, graphs) => {
+      const user = await kysely.selectFrom('user').select('email').where('id', '=', userId).executeTakeFirst()
+      if (user?.email !== holdFor) return lookup(userId, graphs)
+      logger.warn(`scenario-hold: ${holdFor}'s submit is held before its decision`)
+      return new Promise<never>(() => {})
+    }
+  },
 })

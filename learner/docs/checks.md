@@ -127,18 +127,22 @@ docker run -d --rm --name learner-scen-pg -e POSTGRES_PASSWORD=scen -p 127.0.0.1
 docker exec learner-scen-pg createdb -U postgres learner_scenarios_test
 TEST_CONCURRENCY=2 PIKKU_MAX_CPUS=2 \
   DATABASE_URL=postgres://postgres:scen@127.0.0.1:55427/learner_scenarios_test bun run scenarios   # every scenario, then the crash proof
-#   --features "Operator runs"  --flows a,b   one feature or flow (no crash proof)   --no-crash   skip the crash proof
+#   --features operatorRunsFeature  --flows a,b   only those (export names; no crash proof unless --crash crash-submit,…)   --no-crash   skip it
 docker rm -f learner-scen-pg
 ```
 
 `scripts/scenarios.ts` migrates the database, starts an API on `LEARNER_PORT`
 (default 3019; the dev API holds 3010) and a worker with a configuration of its
 own (nothing from `/etc/learner`, an empty `HOME`), runs `pikku scenario run
-local`, then the **crash proof**: once per signal (SIGKILL, SIGTERM) it starts a
-worker that pauses after a step's side effect and before its checkpoint, runs
-the scenarios tagged `crash`, kills that worker's process group at the pause,
-starts a new worker, and passes only if the run completes over the API on a
-worker that was not killed. The database name must end in `_test` (the
+local`, then the **crash proof**: per entry of `CRASHES` and per signal
+(SIGKILL, SIGTERM) it starts the worker (or the API) holding a step after its
+side effect and before what records it, runs that entry's tagged scenarios,
+kills the held process group, starts a new one, and passes only if the run
+completes over the API with one effect. The API and worker load
+`test/scenarios/stub-platform-services.fixture.ts` as a second
+`--platform-services`: its fakes replace the services that would call a model,
+and its fault hold (one env key) holds a submit mid-way; no runtime code or
+release build loads it (`tests/separation.test.ts`). The database name must end in `_test` (the
 experiments refuse any other) and must not be `learner_test`. It prints `ok`
 or `FAIL` per part and exits non-zero on any failure, keeping its logs under
 `/var/tmp/learner-scenarios/`. `scripts/stack.ts` is the one way the gate and the
