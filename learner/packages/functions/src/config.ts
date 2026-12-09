@@ -15,7 +15,6 @@ export interface LearnerConfig {
   /** DATABASE_URL, the one database variable: Pikku opens the runtime's database from it (pikku dev / serve, the
    * standalone, `pikku db migrate`), and pg-boss, the advisory locks and the drain use the same. */
   postgresUrl: string
-  bossPoolMax: number
   /** LEARNER_PORT: the port the URLs advertised to clients name. The server binds `--port`, which `bun run start|dev` and
    * the units pass from the same LEARNER_PORT (set it in the caller's environment for the scripts: the shell picks the
    * port before bun reads /etc/learner/learner.env). */
@@ -47,7 +46,6 @@ export function loadConfig(role: LearnerConfig['role'], env: Record<string, stri
     role,
     sim: env.LEARNER_SIM === 'true',
     postgresUrl,
-    bossPoolMax: Number(env.LEARNER_BOSS_POOL_MAX ?? 10),
     port,
     ...(role === 'api' ? { workflow: { recovery: false } } : {}),
     staticMounts: env.LEARNER_WEB_DIST ? [{ urlPrefix: '/', directory: env.LEARNER_WEB_DIST, spaFallback: true }] : [],

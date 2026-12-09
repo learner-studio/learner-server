@@ -24,5 +24,5 @@ export async function simEnvironment({ readOnly = false }: { readOnly?: boolean 
   if (readOnly) process.env.PGOPTIONS = '-c default_transaction_read_only=on'
   else delete process.env.PGOPTIONS
   const { SIM_MAX_CONCURRENCY } = await import('@learner/core/lib/learning/learning-sim-run.js')
-  process.env.LEARNER_WORKFLOW_CONCURRENCY = process.env.LLM_CLI_MAX_CONCURRENT = String(SIM_MAX_CONCURRENCY)
+  process.env.LLM_CLI_MAX_CONCURRENT = String(SIM_MAX_CONCURRENCY)
 }

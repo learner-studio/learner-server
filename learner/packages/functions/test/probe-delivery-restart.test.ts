@@ -8,7 +8,7 @@ import { ownTestDatabaseUrl } from '@learner/core/db/own-test-database.js'
 import { LIVE_CATALOG, LIVE_CATALOG_VERSION } from '@learner/core/lib/learning/learning-live-feedback.js'
 import { LIVE_HELD_OUT } from '@learner/core/lib/learning/learning-live-turn.js'
 import { type Crashable, until } from '@learner/llm/lib/cli/testing/crash-harness.js'
-import { pikkuServe, servedAt } from './local-runtime.js'
+import { pikkuServe, servedAt } from './pikku-serve.js'
 import { createAuth } from '@learner/functions/auth.js'
 
 /**

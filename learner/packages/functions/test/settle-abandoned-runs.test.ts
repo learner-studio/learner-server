@@ -1,4 +1,4 @@
-import { localRuntime } from './local-runtime.js'
+import { serveInjection, stopServed } from '../scripts/serve-injection.js'
 import { afterAll, describe, expect, test } from 'bun:test'
 import { randomUUID } from 'node:crypto'
 import { setRuntimeRole } from '@learner/core/lib/learning/learning-worker-runtime.js'
@@ -19,14 +19,15 @@ describe.skipIf(!url)('abandoned runs are settled, live ones block (learner_sett
     await import('../.pikku/pikku-bootstrap.gen.js')
     const { createConfig } = await import('../src/config.js')
     const { createSingletonServices } = await import('../src/services.js')
-    return createSingletonServices(...await localRuntime(createConfig))
+    return createSingletonServices(...await serveInjection(createConfig))
   })()
   const WORKFLOW = 'learningWorkerProbeWorkflow'
   const dead = randomUUID(), live = randomUUID()
   afterAll(async () => {
-    const { db, backgroundJobs } = await booted
+    const services = await booted
+    const { db } = services
     await db.query('DELETE FROM workflow_runs WHERE workflow_run_id = ANY($1)', [[dead, live]])
-    await backgroundJobs!.stop()
+    await stopServed(services)
     await db.close()
   })
 

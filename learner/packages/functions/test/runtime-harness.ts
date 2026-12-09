@@ -1,4 +1,4 @@
-import { localRuntime } from './local-runtime.js'
+import { serveInjection, stopServed } from '../scripts/serve-injection.js'
 import { randomUUID } from 'node:crypto'
 import { rpcService } from '@pikku/core/rpc'
 import { setRuntimeRole } from '@learner/core/lib/learning/learning-worker-runtime.js'
@@ -22,13 +22,13 @@ export function bootRuntime(opts: { schemaPrefix: string; databaseUrl?: string; 
     await import('../.pikku/pikku-bootstrap.gen.js')
     const { createConfig } = await import('../src/config.js')
     const { createSingletonServices } = await import('../src/services.js')
-    const services = await createSingletonServices(...await localRuntime(createConfig))
+    const services = await createSingletonServices(...await serveInjection(createConfig))
     await opts.prepare?.(services)
-    await services.backgroundJobs!.start()
+    await services.jobs!.start(services.logger)
     return services
   })()
   const stop = async () => {
-    await (await booted).backgroundJobs!.stop()
+    await stopServed(await booted)
     const { Client } = await import('pg')
     const client = new Client({ connectionString: opts.databaseUrl ?? process.env.TEST_DATABASE_URL })
     await client.connect()

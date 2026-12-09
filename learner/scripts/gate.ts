@@ -65,7 +65,7 @@ const literal = (value: string) => `'${value.replace(/'/g, "''")}'`
 /** A launcher process in its own group, so teardown reaches the process the launcher starts. */
 function launch(command: 'api' | 'worker', log: string, uploads: string): ChildProcess {
   const out = Bun.file(log).writer()
-  const child = spawn('bun', [join(ROOT, '../node_modules/@pikku/cli/dist/bin/pikku.js'), 'serve', '--port', command === 'api' ? String(PORT) : '0'], {
+  const child = spawn('bun', [join(ROOT, '../node_modules/@pikku/cli/dist/bin/pikku.js'), 'serve', '--port', command === 'api' ? String(PORT) : '0', '--platform-services', './packages/functions/src/platform-services.ts'], {
     cwd: ROOT, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, PIKKU_INSPECTOR: 'go', LEARNER_RUNTIME_ROLE: command === 'api' ? 'api' : 'learning-worker', LEARNER_WEB_DIST: join(ROOT, '../studio/apps/web/dist'), LEARNER_TRANSCRIPT_UPLOAD_ROOT: uploads,
       // The DB is shared with the dev stack: a gate worker running its schedules starts

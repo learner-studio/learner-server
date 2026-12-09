@@ -35,7 +35,7 @@ LogsDirectory=learner
 # Dev box: `pikku dev` (codegen at start and on every source change, hot reload in-process). It does not
 # migrate: `bun run deploy` runs `bun run migrate` first. A server that dies exits the process, so
 # Restart=on-failure brings the unit back; durable workflows resume their steps.
-ExecStart=/usr/bin/bun ../node_modules/@pikku/cli/dist/bin/pikku.js dev --port ${LEARNER_PORT}
+ExecStart=/usr/bin/bun ../node_modules/@pikku/cli/dist/bin/pikku.js dev --port ${LEARNER_PORT} --platform-services ./packages/functions/src/platform-services.ts
 Restart=on-failure
 RestartSec=5
 CPUQuota=100%

@@ -3,6 +3,7 @@ import { pikkuState } from '@pikku/core/state'
 import { DEFAULT_STEP_RETRIES } from '@pikku/core/workflow'
 import { acquireRuntimeRole, publishRuntimeState, releaseRuntimeRole } from '@learner/core/lib/learning/learning-worker-runtime.js'
 import { sweepAttemptDirectories, WRAPPER_COMMAND } from '@learner/llm/lib/cli/durable-cli-call.js'
+import { registerTelemetryOutbox } from '@learner/llm/lib/llm/learning-experiment-langfuse-transport.js'
 import type { SingletonServices } from './application-types.js'
 
 // The standalone release binary is also the durable model-call wrapper (durable-cli-call.ts): `<binary>
@@ -16,26 +17,29 @@ let heartbeat: ReturnType<typeof setInterval> | undefined
  * What a learner process does around the server `pikku dev`, `pikku serve` and the standalone build start. Both roles
  * run the same server; LEARNER_RUNTIME_ROLE (config.role) picks the work:
  *  - `api` serves RPCs, enqueues and starts runs; workflow recovery is off for it (config.ts).
- *  - `learning-worker` takes the role's singleton fence, then drains the queues (pg-boss, which the runtime does not
- *    start), runs the schedules when LEARNER_SCHEDULES_ENABLED=true, and the runtime starts recovery after this.
+ *  - `learning-worker` takes the role's singleton fence; the platform module (platform-services.ts) then drains the
+ *    pg-boss queues and runs the schedules when LEARNER_SCHEDULES_ENABLED=true, and the runtime starts recovery.
  * Both publish a heartbeat file (learning-worker-runtime.ts), which the deploy and the gate read.
  */
 export const serverLifecycle = pikkuServerLifecycle<SingletonServices>({
-  afterStart: async (services) => {
-    const { config, logger, workflowService, workflowRunService, backgroundJobs } = services
-    if (config.role === 'learning-worker') {
-      if (config.sim) await prepareSimWorker()
-      await acquireRuntimeRole()
-      // The one gap in Pikku's recovery (core 0.12.157): a step's retry is two writes (workflow-step-retry.js
-      // setStepError, then createRetryAttempt), and a process that dies between them leaves it `failed` with attempts
-      // left; replay then fails the run. Under the fence every such row is a dead holder's, so it gets its retry here,
-      // before recovery resumes the run. Remove once Pikku's replay takes back a failed step with attempts left.
-      for (let offset = 0, page; (page = await workflowRunService.listRuns({ status: 'running', limit: 500, offset })).length; offset += 500) {
-        for (const run of page) for (const step of await workflowRunService.getRunSteps(run.id)) {
-          if (step.status === 'failed' && step.attemptCount <= (step.retries ?? DEFAULT_STEP_RETRIES)) await workflowService.createRetryAttempt(step.stepId, 'pending')
-        }
+  // Before the platform module (platform-services.ts) starts the worker's queues in its afterStart.
+  beforeStart: async (services) => {
+    const { config, workflowService, workflowRunService } = services
+    if (config.role !== 'learning-worker') return
+    if (config.sim) await prepareSimWorker()
+    await acquireRuntimeRole()
+    // The one gap in Pikku's recovery (core 0.12.157): a step's retry is two writes (workflow-step-retry.js
+    // setStepError, then createRetryAttempt), and a process that dies between them leaves it `failed` with attempts
+    // left; replay then fails the run. Under the fence every such row is a dead holder's, so it gets its retry here,
+    // before the queues start and recovery resumes the run. Remove once Pikku's replay takes back a failed step with attempts left.
+    for (let offset = 0, page; (page = await workflowRunService.listRuns({ status: 'running', limit: 500, offset })).length; offset += 500) {
+      for (const run of page) for (const step of await workflowRunService.getRunSteps(run.id)) {
+        if (step.status === 'failed' && step.attemptCount <= (step.retries ?? DEFAULT_STEP_RETRIES)) await workflowService.createRetryAttempt(step.stepId, 'pending')
       }
-      await backgroundJobs.start()
+    }
+  },
+  afterStart: async ({ config, logger }) => {
+    if (config.role === 'learning-worker') {
       // Detached model-call results (durable-cli-call.ts) are removed when their receipt is written; this drops the
       // ones whose receipt never came, a week after their last write. At boot only: every deploy restarts the worker.
       const swept = sweepAttemptDirectories()
@@ -46,10 +50,10 @@ export const serverLifecycle = pikkuServerLifecycle<SingletonServices>({
     heartbeat = setInterval(beat, 10_000)
     logger.info({ event: `${config.role}-started` })
   },
-  beforeStop: () => clearInterval(heartbeat),
-  // The runtime stops every singleton service between the two hooks, backgroundJobs included (pg-boss's graceful
-  // stop, 30 s; a step still running at the end is handed off, not lost: docs/operations/restart-safety.md). Then the
-  // fence goes.
+  // Then the platform module drains pg-boss (30 s graceful stop; a step still running is handed off, not lost:
+  // docs/operations/restart-safety.md), so nothing enqueues telemetry onto a stopped queue.
+  beforeStop: () => { clearInterval(heartbeat); registerTelemetryOutbox(undefined) },
+  // The runtime stops every singleton service between the two hooks. Then the fence goes.
   afterStop: () => releaseRuntimeRole(),
 })
 
@@ -58,7 +62,6 @@ async function prepareSimWorker() {
   const { SIM_MAX_CONCURRENCY } = await import('@learner/core/lib/learning/learning-sim-run.js')
   const { assertSimDatabase } = await import('@learner/core/lib/learning/learning-sim-experiment.js')
   const { enableCliGovernor } = await import('@learner/llm/lib/llm/llm-limits.js')
-  const { registerTelemetryOutbox } = await import('@learner/llm/lib/llm/learning-experiment-langfuse-transport.js')
   if (await assertSimDatabase() !== 'learner_sim') throw new Error('Refusing: the sim worker runs only on learner_sim')
   enableCliGovernor({ max: SIM_MAX_CONCURRENCY, min: 2 })
   // Simulated calls are recorded in learning_sim_calls; they never reach the owner's Langfuse traces.

@@ -24,11 +24,5 @@
     "workflow": false,
     "agent": false,
     "meshRpc": true
-  },
-  "allowShadowedServices": [
-    "queueService",
-    "workflowService",
-    "workflowRunService",
-    "schedulerService"
-  ]
+  }
 }

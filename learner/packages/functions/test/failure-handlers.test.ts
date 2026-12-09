@@ -1,4 +1,4 @@
-import { pikkuServe } from './local-runtime.js'
+import { pikkuServe } from './pikku-serve.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'

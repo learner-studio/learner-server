@@ -1,4 +1,5 @@
-import { localRuntime, pikkuServe } from './local-runtime.js'
+import { pikkuServe } from './pikku-serve.js'
+import { serveInjection, stopServed } from '../scripts/serve-injection.js'
 import { afterAll, describe, expect, test } from 'bun:test'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -56,7 +57,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
     await import('../.pikku/pikku-bootstrap.gen.js')
     const { createConfig } = await import('../src/config.js')
     const { createSingletonServices } = await import('../src/services.js')
-    const services = await createSingletonServices(...await localRuntime(createConfig))
+    const services = await createSingletonServices(...await serveInjection(createConfig))
     // The dev box's per-checkout database is reused, and the fixed run ids of this file (b2, b6) then meet the last
     // run's rows that deleteSimRun leaves: its gradings (append-only; row triggers refuse DELETE), which a rerun takes
     // for its own (no reservation, and the cap probe runs out of concepts), and its model-call attempt leases, which
@@ -78,7 +79,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
     const { updatedAt: _, ...policy } = await loadLearningPolicy()
     priorPolicy = policy
     await saveLearningPolicy({ ...policy, gradingReplicates: 2 }, 'simulated-learner-test')
-    await services.backgroundJobs!.start()
+    await services.jobs!.start(services.logger)
     return services
   })()
   afterAll(async () => {
@@ -86,7 +87,7 @@ describe.skipIf(!ready)('simulated-learner workflow, framework runtime (learner_
     if (priorPolicy) await saveLearningPolicy(priorPolicy, 'simulated-learner-test')
     // Only the grader's immutable assessment runs (and rows referencing them) may stay behind.
     for (const id of [runId, ...fixtureRuns]) expect((await deleteSimRun(id)).every((t) => t.startsWith('learning_concept_assessment') || t.startsWith('learning_vector_turn') || t.startsWith('learning_consolidator'))).toBe(true)
-    await services.backgroundJobs!.stop()
+    await stopServed(services)
   }, 60_000)
 
   const settle = async (id: string, ms: number) => {

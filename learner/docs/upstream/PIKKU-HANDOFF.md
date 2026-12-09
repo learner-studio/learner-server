@@ -46,8 +46,7 @@ Learner's `pikku.config.json`, for context:
   "packageMappings": { "packages/functions": "@learner/functions" },
   "ignoreFiles": ["**/*.test.ts", "**/*.spec.ts", "**/*.fixture.ts", "**/node_modules/**", "**/dist/**"],
   "backends": { "api": { "filter": {} } },
-  "scaffold": { "pikkuDir": "packages/functions/src/scaffold", "rpc": true, "scenarios": false, "workflow": false, "agent": false, "meshRpc": true },
-  "allowShadowedServices": ["queueService", "workflowService", "workflowRunService", "schedulerService"]
+  "scaffold": { "pikkuDir": "packages/functions/src/scaffold", "rpc": true, "scenarios": false, "workflow": false, "agent": false, "meshRpc": true }
 }
 ```
 
@@ -564,15 +563,15 @@ the pg-boss scheduler's `stop()` ran after pg-boss had closed ("Database not ope
 Unfixed, the release API (and a worker with schedules disabled) would have run every schedule, ahead of the
 worker's fence.
 
-**Learner's workaround** (in `learner/packages/functions/src/services.ts`):
+**Learner's workaround** (in `learner/packages/functions/src/platform-services.ts`, the pg-boss platform module):
 
 ```ts
 const schedulerService = factory.getSchedulerService()
 const startSchedules = schedulerService.start.bind(schedulerService)
 let started = false
 schedulerService.start = async () => { if (started) await startSchedules() }
-// ...backgroundJobs.start() (worker only, under its fence) sets started = true and then starts schedules;
-// close() calls schedulerService.stop() before boss.stop().
+// ...jobs.start() (the module's afterStart, worker only, after the app's fence) sets started = true and then
+// starts schedules; jobs.drain() (its beforeStop) calls schedulerService.stop() before boss.stop().
 ```
 
 **Fix in Pikku.**
@@ -629,7 +628,7 @@ message. The worker started with no queues and no fence, and every restart test 
 names that key.
 
 **Learner's workaround.** `PIKKU_INSPECTOR=go` in every package script, the systemd units and
-`test/local-runtime.ts`.
+`test/pikku-serve.ts`.
 
 **Fix in Pikku.** Accept the config key, and make the default inspector load these schemas under Bun.
 
@@ -740,7 +739,7 @@ For each upstream fix, the matching Learner change, and the Learner test that mu
 | Standard Schema at run time (5.3) | Delete `parseInput` (23 calls) and the 7 step `parse` calls | Function input tests (422 on a refinement) |
 | Step output typing (5.4) | Delete 3 `Output.parse` calls | `bun run typecheck` |
 | Duplicate-lifecycle error (5.5) | Optional: keep `**/*.fixture.ts` in `ignoreFiles` | Sim test worker boots with queues |
-| Inspector under Bun plus config key (5.6) | Remove `PIKKU_INSPECTOR=go` from scripts, units and `test/local-runtime.ts` | `pikku serve` boot; full suite |
+| Inspector under Bun plus config key (5.6) | Remove `PIKKU_INSPECTOR=go` from scripts, units and `test/pikku-serve.ts` | `pikku serve` boot; full suite |
 | Backend name for config and lifecycle (5.7) | Replace `LEARNER_RUNTIME_ROLE` with the backend name | Deploy health and worker heartbeat |
 | One generated tree (5.8) | Drop `-o` from migrate and the second clear in the deploy | `bun run typecheck` after `pikku all` |
 | More column types (5.10) | Turn the 23 `declareOnly` tables into declarations | `db/tables.test.ts` (no drift) |

@@ -42,5 +42,5 @@ export class AdvisoryLockService implements LockService {
       } catch (error) { await client.query('ROLLBACK').catch(() => {}); throw error }
     } finally { client.release() }
   }
-  async close() { const p = this.pool; this.pool = null; if (p) await p.end() }
+  async stop() { const p = this.pool; this.pool = null; if (p) await p.end() }
 }

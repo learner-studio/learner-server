@@ -1,4 +1,5 @@
-import { localRuntime, pikkuServe } from './local-runtime.js'
+import { pikkuServe } from './pikku-serve.js'
+import { serveInjection, stopServed } from '../scripts/serve-injection.js'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -45,7 +46,7 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
     await import('../.pikku/pikku-bootstrap.gen.js')
     const { createConfig } = await import('../src/config.js')
     const { createSingletonServices } = await import('../src/services.js')
-    return createSingletonServices(...await localRuntime(createConfig))
+    return createSingletonServices(...await serveInjection(createConfig))
   })()
 
   const workers: Crashable[] = []
@@ -68,7 +69,7 @@ describe.skipIf(!url)('restart recovery, real worker process (learner_restart_te
   beforeEach(async () => { for (const w of workers.splice(0)) { w.proc.kill('SIGKILL'); await w.proc.exited } })
   afterAll(async () => {
     for (const w of workers) { try { w.proc.kill('SIGKILL') } catch { /* gone */ } }
-    try { const services = await booted; await services.backgroundJobs?.stop() } catch { /* not booted */ }
+    try { const services = await booted; await stopServed(services) } catch { /* not booted */ }
     await q(`DROP SCHEMA IF EXISTS "${bossSchema}" CASCADE`).catch(() => undefined)
     await db.end()
     rmSync(scratch, { recursive: true, force: true })

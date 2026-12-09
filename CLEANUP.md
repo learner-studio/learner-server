@@ -184,7 +184,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     `pikku.config.json` key although `--inspector`'s help names that key.
     · Hurt: every Pikku command needs `PIKKU_INSPECTOR=go` from the environment (package scripts, units, tests).
     · Gate: in Pikku: accept the config key the help names; make the default inspector load these schemas.
-    · Status: open (`PIKKU_INSPECTOR=go` in `bun run pikku|dev|start|...`, the units and `test/local-runtime.ts`).
+    · Status: open (`PIKKU_INSPECTOR=go` in `bun run pikku|dev|start|...`, the units and `test/pikku-serve.ts`).
 26. **`pikku serve` runs a codegen inspection at boot** (`meta functions list` in a child), so a server started with
     it needs the CLI and the source. Accepted for development (owner, 2026-12-05); the release is the standalone build.
     · Gate: none; repo rule: `serve` is never a release entry point.
@@ -212,8 +212,9 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     every singleton in its own order, so the pg-boss scheduler's `stop()` ran after `backgroundJobs` had closed
     pg-boss ("Database not opened"). Unfixed, the release API and a worker with `LEARNER_SCHEDULES_ENABLED=false`
     would have run every schedule, ahead of the worker's fence.
-    · Hurt: `services.ts` rebinds `schedulerService.start` to a no-op until `backgroundJobs.start()` (the worker,
-      under its fence) and stops the scheduler inside `backgroundJobs.stop()`, before pg-boss.
+    · Hurt: the pg-boss platform module (`src/platform-services.ts`) rebinds `schedulerService.start` to a no-op
+      until `jobs.start()` (the worker, in the module's `afterStart`, after the app's fence) and stops the scheduler
+      inside `jobs.drain()`, before pg-boss.
     · Gate: in Pikku: one start/stop contract for singleton services across serve, dev and standalone, with an
       opt-out per service; stop in reverse creation order.
     · Status: worked around in 354b352 (found by the standalone smoke run).
@@ -254,3 +255,19 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
       postgres.js) and refuses a string bound as json/jsonb; raw SQL binds JSON as `$n::text::jsonb`, the query
       builder through `jsonbValue` (`@pikku/kysely-postgres`); both hold on either driver. Upstream draft
       `learner/docs/upstream/pikku-two-postgres-drivers.md`.
+35. **Learner built the services the runtime already injects** (`services.ts`): its own `PgKyselyWorkflowService`,
+    `PgKyselyWorkflowRunService` and lease service on the injected connection (identical to the runtime's, which
+    were built, initialised and dropped), and pg-boss for `queueService` / `schedulerService` in place of the
+    runtime's in-memory ones, with `allowShadowedServices` silencing Pikku's warning. The only setting of its own,
+    `queueConcurrency` (`LEARNER_WORKFLOW_CONCURRENCY`, 8; the sim's 9), never took effect: `wireWorkflowQueueWorkers`
+    passes it to the queue workers only under `queueStrategy: 'shared-groups'`, and the default `per-workflow`
+    registers each workflow queue with no worker config, so pg-boss's default (`localConcurrency` 10) applies.
+    · Hurt: two workflow services per process, a dead setting the sim spec relied on ("slots fixed at 9"), and the
+      host's queue choice inside the app's services.
+    · Gate: in Pikku: `queueConcurrency` applies under `per-workflow` too (or is refused there); a starter that shows
+      a durable queue as a platform module.
+    · Status: fixed in learner: `services.ts` takes the injected workflow services (refusing an in-memory one) and the
+      queue, scheduler and cancellation from `src/platform-services.ts`, which every launch names
+      (`--platform-services` / `--platformServices`); its lifecycle starts the worker's queues after the app's
+      `beforeStart` (fence, step repair) and drains pg-boss after the app's `beforeStop`. `allowShadowedServices`
+      and `LEARNER_WORKFLOW_CONCURRENCY` are gone; the model-call cap (`LLM_CLI_MAX_CONCURRENT`) is unchanged.
