@@ -13,8 +13,8 @@ the pre-registration of record"). Code: `packages/core/src/lib/learning/learning
 workflows), `packages/functions/src/functions/learning/learning-sim-experiment.function.ts`
 (their steps), `packages/core/src/lib/learning/learning-sim-run.ts` (the experiment run's step bodies), the
 sim worker (the product worker with `LEARNER_SIM=true`: `src/config.ts`, `src/lifecycle.ts`; it executes runs), `scripts/sim-experiment.ts`
-(the trigger: start, resume, health, report) and `tests/simulated-learner.test.ts` (the suite's test, with the crash
-tests), tables from migration 0027.
+(the trigger: start, resume, health, report) and `learning-sim-analysis.integration.test.ts` (the analysis on planted
+rows), tables from migration 0027.
 
 ## Questions
 
@@ -144,11 +144,12 @@ takes the worker's singleton fence on learner_sim (an advisory lock held by its
 own connection, so a killed holder loses it at once), recovers every run a dead
 sim worker left `running`, then drains the sim queue schema. A second sim worker
 waits for the fence. The stub grader, the stub transport and the test looks
-(`simTest`) exist only in the test worker (`test/sim-worker.fixture.ts`, a
-`--platform-services` lifecycle); the
+(`simTest`) are seams a test worker may install (none does since ALL-227, which removed
+`test/sim-worker.fixture.ts`); the
 sim worker never sets them, and the pin step refuses them on learner_sim.
 
-The crash tests (`tests/simulated-learner.test.ts`) run the test worker in its
+ALL-227 removed the crash tests (`simulated-learner.test.ts`, pending an owner decision on a running-server
+replacement). They ran the test worker in its
 own process on the shared crash harness. (1) One learner: SIGKILL while a learner
 turn's CLI child (the fake slow `codex`) is running, then SIGTERM inside a grading
 (product workflow settled, rows not written), with a second fence holder
@@ -1165,14 +1166,14 @@ read: `--resume`, `--health` and `--report` take the run id alone.
 | `LEARNER_POOL_MAX`, `LEARNER_BOSS_POOL_MAX` | operator | connection pool sizes | pace only |
 | `PATH`, `HOME`, `CODEX_HOME` | operator | which `codex` binary runs and its login | outside the frozen tree (a residual, like the provider's model). The cap is checked before every invocation and the gates and analysis read only receipts, so a binary cannot raise the cap, pass a gate or change the analysis |
 | the checkout (git, `packages/functions/.pikku`) | operator | the code the worker runs; the frozen-code check | the pin step refuses frozen paths that differ from the commit of record (git runs with no `GIT_*` variable); each look and the report check it again and fail integrity on a difference; the sim worker refuses codegen older than its sources |
-| stub grader, stub transport, test looks (`simTest`) | tests only | the e2e | set only by `test/sim-worker.fixture.ts`; the sim worker has no code path that sets them, and the pin step refuses test wiring or stub learners on learner_sim |
+| stub grader, stub transport, test looks (`simTest`) | tests only | the e2e | set by no code since ALL-227 (was `test/sim-worker.fixture.ts`); the sim worker has no code path that sets them, and the pin step refuses test wiring or stub learners on learner_sim |
 | `learning_sim_learners`, `learning_sim_calls`, `learning_sim_messages`, `learning_sim_looks`, the workflow tables (`learner_sim`) | the workflows | the record, the ledger, the looks, recovery | the record of reference, written only by the workflows' steps |
 
-The suite's test (`simulated-learner.test.ts`, ~30 min, 1,900,000 ms budget) is in no gate and not in
-`run-tests.ts --all`: it runs only when named, by hand or in `learner/ci/required-tests.txt` (ALL-182). It runs on its own database,
+ALL-227 removed the suite's end-to-end test (`simulated-learner.test.ts`, ~30 min); what follows describes what it
+covered. Its analysis case is now `learning-sim-analysis.integration.test.ts`, on its own database,
 `learner_sim_test_<8 hex>` (`own-test-database.ts`: one per test run where the role may create it, as in
 CI and the pre-push gate; otherwise the admin-created one per checkout; otherwise
-the file is skipped). With a stub transport and stub grader model it runs a
+the file is skipped). With a stub transport and stub grader model the removed test ran a
 batch (off in the slow, medium and fast lanes, on, and anchor) and checks the budget at the
 channel, the calendar, that only `on` grades and each grading ran the product
 workflow once with its replicate, that a second run of the same learners pays
