@@ -11,10 +11,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from 'pg'
+import { PIKKU_CLI } from './pikku.js'
 
 const PROJECT = join(import.meta.dirname, '..')
 const MIGRATIONS = join(PROJECT, 'db/postgres')
-const CLI = join(PROJECT, '../node_modules/@pikku/cli/dist/bin/pikku.js')
 
 /** The old ledger's names recorded in `sql_migrations` (the table as @pikku/migrator-sql creates it); [] when there is none. */
 export async function adoptOldLedger(url: string): Promise<string[]> {
@@ -57,7 +57,7 @@ export async function migrate(url: string): Promise<void> {
     // The CLI loads createConfig, which with LEARNER_SIM=true points DATABASE_URL at learner_sim: never inherited here.
     const { LEARNER_SIM: _sim, ...inherited } = process.env
     const env = { ...inherited, DATABASE_URL: url, PIKKU_SKIP_TYPE_IDENTITY_CHECK: '1' }
-    const proc = Bun.spawn(['bun', CLI, 'db', 'migrate', '--inspector', 'go', '-o', out], { cwd: PROJECT, env, stdout: 'pipe', stderr: 'pipe' })
+    const proc = Bun.spawn(['bun', PIKKU_CLI, 'db', 'migrate', '--inspector', 'go', '-o', out], { cwd: PROJECT, env, stdout: 'pipe', stderr: 'pipe' })
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
     if (code !== 0) throw new Error(`pikku db migrate failed (${code}):\n${stdout}${stderr}`)
   } finally {

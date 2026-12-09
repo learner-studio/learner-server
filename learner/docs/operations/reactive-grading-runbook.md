@@ -398,11 +398,10 @@ named, durable RPC steps; a failed step carries its reason in
 `packages/functions/src/wirings/*.workflow.ts` as `pikkuWorkflowFunc`, and `pikku all` turns them
 into the step graph.
 
-Run the Pikku CLI from `packages/functions`, never via bunx:
+Run the Pikku CLI through `bun run pikku` (learner/scripts/pikku.ts), never via bunx:
 
 ```bash
-cd packages/functions
-P="bun ../../node_modules/@pikku/cli/dist/bin/pikku.js"
+P="bun run pikku"
 $P meta workflows list                                       # every workflow id
 $P meta workflows get learningReactiveRoutingWorkflow        # step graph JSON
 $P meta workflows get learningReactiveConceptWorkflow

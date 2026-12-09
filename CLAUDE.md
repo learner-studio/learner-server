@@ -40,7 +40,7 @@ bun run dev:worker                     # worker: `pikku dev --serveOnly --no-wat
 bun run start                          # API: `pikku serve --port ${LEARNER_PORT:-3010}` (codegen inspection at boot, no watch)
 bun run worker                         # worker: `pikku serve --port 0`
 bun run build:release                  # the standalone build: learner/.deploy/standalone (bundle, compiled binary, migrations); docker/learner.Dockerfile
-bun run pikku <command> ...            # any Pikku CLI command from learner/ (PIKKU_INSPECTOR=go set); never bunx
+bun run pikku <command> ...            # any Pikku CLI command, through learner/scripts/pikku.ts (output dir and go inspector pinned); never bunx
 LEARNER_PORT=3019 bun run gate         # api + upload + uploader + queue + hook + kill -9/resume + pairing (both configurations); the dev API holds :3010, and the gate pauses learner-worker while it runs
 DATABASE_URL=postgres://…/<throwaway>_test bun run scenarios   # Pikku scenarios against a server it boots (pikku dev, :3019), then the SIGKILL/SIGTERM crash proof; docs/checks.md "Scenarios"
 
@@ -54,8 +54,10 @@ bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/s
 cd learner/packages/functions && bun run generate
 ```
 
-Every Pikku command runs from `learner/` (where `pikku.config.json` is) with `PIKKU_INSPECTOR=go`: the default
-inspector cannot load learner's Zod schemas under Bun. `HOST` picks the interface `pikku dev`/`serve` bind (a
+Every Pikku command runs through `learner/scripts/pikku.ts` (`bun run pikku`, the package scripts, the units, the
+runners): from `learner/` (where `pikku.config.json` is), with `-o packages/functions/.pikku`, the one generated tree
+the scaffold imports, and `PIKKU_INSPECTOR=go` (the default inspector cannot load learner's Zod schemas under Bun).
+Codegen fails if anything else lands in `learner/.pikku`. `HOST` picks the interface `pikku dev`/`serve` bind (a
 patch, `learner/docs/upstream/pikku-dev-serve-host.md`) and the standalone binds; unset, 127.0.0.1 (dev/serve).
 Set `NODE_ENV=production` wherever a server faces anyone but you: outside it, a 500 carries the error's message.
 
@@ -227,9 +229,9 @@ Pikku way. Detail and the reviewer's reduction pass:
 
 The Pikku CLI reads the project's wiring graph: workflows and their steps, which
 function calls which, and what wires each function (HTTP, queue, schedule,
-workflow step). Run it through `bun run pikku` (from `learner/`, with
-`PIKKU_INSPECTOR=go`: the default inspector cannot load our Zod schemas under
-Bun); each command takes a few seconds. Never `bunx pikku`.
+workflow step). Run it through `bun run pikku` (`learner/scripts/pikku.ts`, which
+pins the output tree and the go inspector); each command takes a few seconds.
+Never `bunx pikku`.
 
 ```bash
 P="bun run pikku"

@@ -5,8 +5,8 @@
  * Auto-generated public RPC HTTP endpoint
  * Do not edit manually - regenerate with 'npx pikku'
  */
-import { pikkuSessionlessFunc } from '../../../../../.pikku/function/index.js'
-import { wireHTTP } from '../../../../../.pikku/http/index.js'
+import { pikkuSessionlessFunc } from '../../../.pikku/function/index.js'
+import { wireHTTP } from '../../../.pikku/http/index.js'
 import { RPCCall } from './rpc-public.schemas.gen.js'
 
 export const rpcCaller = pikkuSessionlessFunc({

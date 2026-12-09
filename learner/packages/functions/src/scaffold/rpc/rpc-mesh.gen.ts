@@ -5,9 +5,9 @@
  * Auto-generated mesh RPC queue worker and HTTP endpoint
  * Do not edit manually - regenerate with 'npx pikku'
  */
-import { pikkuSessionlessFunc } from '../../../../../.pikku/function/index.js'
-import { wireHTTP } from '../../../../../.pikku/http/index.js'
-import { wireQueueWorker } from '../../../../../.pikku/queue/index.js'
+import { pikkuSessionlessFunc } from '../../../.pikku/function/index.js'
+import { wireHTTP } from '../../../.pikku/http/index.js'
+import { wireQueueWorker } from '../../../.pikku/queue/index.js'
 import { pikkuMeshAuthMiddleware } from '@pikku/core/middleware'
 import { MeshRPCCall } from './rpc-mesh.schemas.gen.js'
 

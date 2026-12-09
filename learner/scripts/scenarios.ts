@@ -20,7 +20,8 @@ import { randomBytes } from 'node:crypto'
 import { connect, createServer, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { migrate } from './migrate.js'
-import { PIKKU, PLATFORM_SERVICES, ROOT, killOnInterrupt, launch, stop, until } from './stack.js'
+import { pikkuArgv } from './pikku.js'
+import { PLATFORM_SERVICES, ROOT, killOnInterrupt, launch, stop, until } from './stack.js'
 
 const DOMAIN = 'scenario.learner.invalid'
 
@@ -126,7 +127,7 @@ const startWorker = async (extra: Record<string, string> = {}) => {
 
 /** `pikku scenario run local` with `filters`; resolves to its exit code and output. */
 const runScenarios = (filters: string[]) => {
-  const proc = Bun.spawn(['bun', PIKKU, 'scenario', 'run', 'local', '--api-url', BASE, ...filters], { cwd: ROOT, env: { ...process.env, PIKKU_INSPECTOR: 'go' }, stdout: 'pipe', stderr: 'pipe' })
+  const proc = Bun.spawn(['bun', ...pikkuArgv(['scenario', 'run', 'local', '--api-url', BASE, ...filters])], { cwd: ROOT, env: { ...process.env, PIKKU_INSPECTOR: 'go' }, stdout: 'pipe', stderr: 'pipe' })
   return Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]).then(([code, out, err]) => {
     process.stdout.write(out)
     if (code !== 0) process.stdout.write(err.slice(-4000))

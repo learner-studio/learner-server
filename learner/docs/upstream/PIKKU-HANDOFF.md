@@ -73,7 +73,7 @@ Each item's number is its entry in Learner's `CLEANUP.md`.
 | 23 | lifecycle | Two `pikkuServerLifecycle` exports means neither runs, silently | `ignoreFiles: **/*.fixture.ts` | — |
 | 25 | inspector | The default inspector can't load 179 Zod schemas under Bun; the `inspector` config key is refused | `PIKKU_INSPECTOR=go` everywhere | — |
 | 27 | backends | No way to tell `createConfig` or the lifecycle which backend is being served | `LEARNER_RUNTIME_ROLE`, `--serveOnly --no-watch` | — |
-| 32 | codegen | `pikku all` writes two `.pikku` trees; the scaffold imports the root one | `-o` temp dir in migrate, deploy clears both | — |
+| 32 | codegen | `pikku all` writes two `.pikku` trees; the scaffold imports the root one | `scripts/pikku.ts` adds `-o packages/functions/.pikku` to every call; `-o` temp dir in migrate; deploy clears both | — |
 | 11 | db | `defineTables` has no numeric, smallint, bytea, date, array or identity column types | 23 tables `declareOnly` | — |
 | 26 | serve | `pikku serve` runs codegen inspection at boot | accepted (dev only) | — |
 | 20 | inspector | PKU563 counts only workflow starts in function bodies; a test-only workflow looks unused | admin starter kept | — |
@@ -652,11 +652,13 @@ As a result, the worker doesn't pick up new wiring until a restart.
 `.pikku`. The committed scaffold (`scaffold.pikkuDir`) imports the root one. `pikku db migrate` without `-o` rewrites
 the root tree's DB types from whatever database it migrated.
 
-**Learner's workaround.**
+**Learner's workaround (until Pikku's next release).**
 
+- Every call goes through `scripts/pikku.ts`, which adds `-o packages/functions/.pikku`; the scaffold then imports
+  that tree, and codegen fails if `learner/.pikku` holds more than the `backends/` and `sdk/` that `pikku all`
+  writes there regardless.
 - `scripts/migrate.ts` passes `-o` to a temporary directory.
-- The deploy clears both trees.
-- `.gitignore` documents both.
+- The deploy clears both locations.
 
 **Fix in Pikku.** One generated tree per project, and the scaffold imports the main package's tree.
 
@@ -737,7 +739,7 @@ For each upstream fix, the matching Learner change, and the Learner test that mu
 | Duplicate-lifecycle error (5.5) | Optional: keep `**/*.fixture.ts` in `ignoreFiles` | `pikku serve` boots with queues |
 | Inspector under Bun plus config key (5.6) | Remove `PIKKU_INSPECTOR=go` from scripts, units and `scripts/stack.ts` | `pikku serve` boot; full suite |
 | Backend name for config and lifecycle (5.7) | Replace `LEARNER_RUNTIME_ROLE` with the backend name | Deploy health and worker heartbeat |
-| One generated tree (5.8) | Drop `-o` from migrate and the second clear in the deploy | `bun run typecheck` after `pikku all` |
+| One generated tree (5.8) | Delete `scripts/pikku.ts`'s `-o` (callers run the CLI directly), the `-o` in migrate and the second clear in the deploy | Cold `bun run generate`, then `bun run typecheck` |
 | More column types (5.10) | Turn the 23 `declareOnly` tables into declarations | `db/tables.test.ts` (no drift) |
 
 To bump a patched package after upstream lands, run `bun install` with the new version. Bun refuses a

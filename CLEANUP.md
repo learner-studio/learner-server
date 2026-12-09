@@ -235,7 +235,9 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Hurt: review 1 took `learner/.pikku` for a stray tree (L5); deleting it breaks typecheck. The deploy has to
       clear both before an install.
     · Gate: in Pikku: one generated tree per project, and the scaffold imports the main package's.
-    · Status: open. `.gitignore` says so; migrate.ts passes `-o` to a temporary directory; deploy.ts clears both.
+    · Status: stopgap (ALL-227). Every call runs through `learner/scripts/pikku.ts`, which adds
+      `-o packages/functions/.pikku`; the scaffold imports that tree, and codegen fails on anything in `learner/.pikku`
+      beyond the `backends/` and `sdk/` that `pikku all` writes regardless. Delete it with Pikku's next release.
 33. **An index of learner's on Pikku's `workflow_runs`** (`0050_workflow_runs_parent_step_index.sql`), for the kysely
     patch's child adoption lookup (`adoptChildRun`, docs/upstream/pikku-workflow-fanout-double-child.md) by `wire::jsonb->>'parentStepId'`.
     · Hurt: Pikku's schema is Pikku's; a later Pikku migration that rewrites `wire` or the table must keep it.

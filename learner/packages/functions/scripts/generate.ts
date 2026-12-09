@@ -3,9 +3,9 @@
 //
 //   bun scripts/generate.ts           (the package's `prepare`, so `bun install` runs it)
 import { join } from 'node:path'
+import { assertNoStrayRootPikku, pikkuArgv } from '../../../scripts/pikku.js'
 
 const ROOT = join(import.meta.dir, '..')
-const CLI = join(ROOT, '../../../node_modules/@pikku/cli/dist/bin/pikku.js')
 // Diagnostics the CLI reports without failing its exit code.
 const DIAGNOSTIC = /\[PKU\d+\]|inspection failed|\bfailed\b|\berror\b/i
 
@@ -15,8 +15,8 @@ async function run(cmd: string[], env: Record<string, string> = {}, cwd = ROOT) 
   return { code, log: out + err }
 }
 
-// The CLI runs from the project root (learner/pikku.config.json) and writes this package's .pikku (its "main": true).
-const pikkuAll = () => run(['bun', CLI, 'all', '--inspector', 'go'], { PIKKU_SKIP_TYPE_IDENTITY_CHECK: '1' }, join(ROOT, '../..'))
+// The CLI runs from the project root (learner/pikku.config.json) and writes this package's .pikku (scripts/pikku.ts).
+const pikkuAll = () => run(['bun', ...pikkuArgv(['all', '--inspector', 'go'])], { PIKKU_SKIP_TYPE_IDENTITY_CHECK: '1' }, join(ROOT, '../..'))
 const cli = await pikkuAll()
 const diagnostics = cli.log.split('\n').filter((line) => DIAGNOSTIC.test(line))
 if (cli.code !== 0 || diagnostics.length) {
@@ -24,4 +24,5 @@ if (cli.code !== 0 || diagnostics.length) {
   console.error(`framework codegen failed (exit ${cli.code}, ${diagnostics.length} diagnostic lines)`)
   process.exit(cli.code || 1)
 }
+assertNoStrayRootPikku()
 console.log('framework codegen clean')

@@ -19,9 +19,9 @@
 //    schedules everything again) and start the API: the system is back as it was, and the deploy exits 1.
 //    LEARNER_DEPLOY_DRAIN_SECONDS=0 skips the drain (an urgent fix that must not wait for a long run).
 // 2. Stop both units (the worker's SIGTERM hands in-flight steps over, restart-safe), so their watchers never run the
-//    new source on the old node_modules. Then: fast-forward pull, clear the git-ignored generated trees (learner/.pikku,
-//    learner/packages/functions/.pikku: a CLI change can leave them stale), `bun install --frozen-lockfile` (its
-//    prepare writes both again) and `bun run migrate` (learner/scripts/migrate.ts: `pikku db migrate`, adopting an
+//    new source on the old node_modules. Then: fast-forward pull, clear the git-ignored generated trees (learner/packages/functions/.pikku:
+//    a CLI change can leave it stale; learner/.pikku: an older checkout wrote a full tree there, which codegen now
+//    refuses), `bun install --frozen-lockfile` (its prepare writes the tree again) and `bun run migrate` (learner/scripts/migrate.ts: `pikku db migrate`, adopting an
 //    old-runner ledger first). Then
 //    start the API (`pikku dev`, which runs codegen itself) and, once it is healthy, the worker (`pikku dev
 //    --serveOnly`, which only reads .pikku, so it never loads a file the API is still writing); the worker's start

@@ -2,9 +2,9 @@
 // Shared by the runtime gate (gate.ts) and the scenario runner (scenarios.ts).
 import { spawn, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
+import { pikkuArgv } from './pikku.js'
 
 export const ROOT = join(import.meta.dir, '..')
-export const PIKKU = join(ROOT, '../node_modules/@pikku/cli/dist/bin/pikku.js')
 export const PLATFORM_SERVICES = './packages/functions/src/platform-services.ts'
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -15,7 +15,7 @@ export const launched = new Set<ChildProcess>()
 export function launch(args: string[], env: Record<string, string | undefined>, log: string): ChildProcess & { output: () => string } {
   const out = Bun.file(log).writer()
   let text = ''
-  const child = spawn('bun', [PIKKU, ...args], { cwd: ROOT, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PIKKU_INSPECTOR: 'go' } })
+  const child = spawn('bun', pikkuArgv(args), { cwd: ROOT, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PIKKU_INSPECTOR: 'go' } })
   const take = (chunk: Buffer) => { out.write(chunk); text += chunk.toString() }
   child.stdout!.on('data', take)
   child.stderr!.on('data', take)

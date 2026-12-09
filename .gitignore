@@ -10,9 +10,9 @@ studio/apps/web/playwright-report/
 /install-out/
 /learner/install-out/
 
-# Pikku's generated trees: `pikku all` writes the main package's (learner/packages/functions/.pikku) AND the project
-# root's (learner/.pikku, which the committed scaffold under packages/functions/src/scaffold imports). Neither is stray.
-/.pikku/
+# Pikku's generated tree is learner/packages/functions/.pikku (its own .gitignore). `pikku all` also writes backends/
+# and sdk/ under learner/.pikku whatever -o says; nothing reads them, and anything else there fails codegen
+# (learner/scripts/pikku.ts).
 /learner/.pikku/
 learner/db/annotations.gen.json
 # `bun run build:release` (Pikku's standalone build)
