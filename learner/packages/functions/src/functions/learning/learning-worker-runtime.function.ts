@@ -54,9 +54,9 @@ export const getLearningWorkerProbe = pikkuFunc({
 })
 
 export const WorkflowRunId = z.object({ workflowRunId: z.string().uuid() })
-export const WorkflowRunState = z.object({ workflow: z.string(), status: z.string(),
-  steps: z.array(z.object({ stepName: z.string(), status: z.string(), attemptCount: z.number() })) })
-/** Any workflow run's state and its steps' attempts: how a restart-safety scenario sees that a killed step ran again. */
+export const WorkflowRunState = z.object({ workflow: z.string(), status: z.string(), output: z.unknown(),
+  steps: z.array(z.object({ stepName: z.string(), status: z.string(), attemptCount: z.number(), error: z.unknown() })) })
+/** Any workflow run's state, output and steps (attempts, error): how a scenario sees that a killed step ran again, or why a run failed. */
 export const getLearningWorkflowRun = pikkuFunc({
   title: 'Read a workflow run and its steps', expose: true, readonly: true, scopes: ['admin'],
   input: WorkflowRunId, output: WorkflowRunState,
@@ -64,6 +64,6 @@ export const getLearningWorkflowRun = pikkuFunc({
     const run = await workflowRunService.getRun(workflowRunId)
     if (!run) throw new Error('Workflow run not found')
     const steps = await workflowRunService.getRunSteps(workflowRunId)
-    return { workflow: run.workflow, status: run.status, steps: steps.map(({ stepName, status, attemptCount }) => ({ stepName, status, attemptCount })) }
+    return { workflow: run.workflow, status: run.status, output: run.output, steps: steps.map(({ stepName, status, attemptCount, error }) => ({ stepName, status, attemptCount, error })) }
   },
 })
