@@ -66,8 +66,12 @@ Turn the hooks on once per clone: `bun run hooks:install`.
 | Tier | Runs | Budget |
 |---|---|---|
 | pre-commit (`.githooks/pre-commit`) | only the tests co-located with staged files | seconds |
-| pre-push (`.githooks/pre-push`) | codegen, `pikku update`, then `typecheck` + full suite, in parallel | < 1 min |
+| pre-push (`.githooks/pre-push`) | codegen, `pikku update`, then `typecheck` + the required tests, in parallel | < 1 min |
 | CI (`.github/workflows/ci.yml`) | the same two, clean checkout, throwaway Postgres | required to merge |
+
+No test runs by default: pre-push and CI run only the files the reviewer or
+the owner lists in `learner/ci/required-tests.txt` (empty by default). Full
+suite by hand: `bun run test -- --all` ("Which tests run" in `learner/docs/checks.md`).
 
 `main` takes changes only through a PR with a green CI and the owner's
 approval; repo admins bypass that, so direct pushes from the dev box still

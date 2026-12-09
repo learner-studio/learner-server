@@ -1168,7 +1168,8 @@ read: `--resume`, `--health` and `--report` take the run id alone.
 | stub grader, stub transport, test looks (`simTest`) | tests only | the e2e | set only by `test/sim-worker.fixture.ts`; the sim worker has no code path that sets them, and the pin step refuses test wiring or stub learners on learner_sim |
 | `learning_sim_learners`, `learning_sim_calls`, `learning_sim_messages`, `learning_sim_looks`, the workflow tables (`learner_sim`) | the workflows | the record, the ledger, the looks, recovery | the record of reference, written only by the workflows' steps |
 
-The suite's test (`simulated-learner.test.ts`) runs on its own database,
+The suite's test (`simulated-learner.test.ts`, ~30 min, 1,900,000 ms budget) is in no gate and not in
+`run-tests.ts --all`: it runs only when named, by hand or in `learner/ci/required-tests.txt` (ALL-182). It runs on its own database,
 `learner_sim_test_<8 hex>` (`own-test-database.ts`: one per test run where the role may create it, as in
 CI and the pre-push gate; otherwise the admin-created one per checkout; otherwise
 the file is skipped). With a stub transport and stub grader model it runs a

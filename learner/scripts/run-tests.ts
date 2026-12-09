@@ -6,17 +6,22 @@
 // then depends on discovery order, so a new test file can break an unrelated
 // one. The previous host ran its suite the same way for the same reason.
 //
-//   bun learner/scripts/run-tests.ts                 every *.test.ts in the workspace except integrations/
-//   bun learner/scripts/run-tests.ts <file|dir>...   only those
+// Which files (learner/docs/checks.md, "Which tests run"):
+//   bun learner/scripts/run-tests.ts                 ONLY the required tests: learner/ci/required-tests.txt plus a PR's
+//                                                    `Required-Tests:` block (REQUIRED_TESTS_PR_BODY). Empty: 0 files, exit 0.
+//                                                    This is what CI's `test` job and the pre-push hook run.
+//   bun learner/scripts/run-tests.ts <file|dir>...   only those (a single test locally; the pre-commit hook)
+//   bun learner/scripts/run-tests.ts --all           every *.test.ts in the workspace except integrations/ and LONG
+//                                                    (manual and scheduled runs only; never a gate)
 //   TEST_CONCURRENCY=8 bun learner/scripts/run-tests.ts
 //   TEST_TIMEOUT_MS=5000 bun learner/scripts/run-tests.ts   per-test timeout (default 30 s)
 import { Glob } from 'bun'
 import { statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { cpus } from 'node:os'
+import { REQUIRED_TESTS_FILE, ROOT, readRequiredTests } from './required-tests.js'
 
-// The repo root: bun reads bunfig.toml (the test preload) from the cwd, and the web app's tests live under studio/.
-const ROOT = join(import.meta.dir, '../..')
+// ROOT is the repo root: bun reads bunfig.toml (the test preload) from the cwd, and the web app's tests live under studio/.
 // learner/integrations/ holds plugins that run inside other hosts (OpenClaw); test them with `bun test learner/integrations/<name>`. See TODO.md.
 const IGNORE = /(^|\/)(node_modules|dist|\.[^/]+)\/|^learner\/integrations\//
 
@@ -32,6 +37,40 @@ function discover(targets: string[]): string[] {
     }
   }
   return [...files].sort()
+}
+
+// Too long for any default run, `--all` included: the simulated-learner workflow end to end (~30 min, 1,900,000 ms
+// budget). It runs only when named, as an argument or in the required list.
+const LONG = new Set(['learner/packages/functions/test/simulated-learner.test.ts'])
+
+function select(args: string[]): string[] {
+  if (args.includes('--all')) {
+    const extra = args.filter((a) => a !== '--all')
+    if (extra.length) throw new Error(`--all takes no paths (got ${extra.join(' ')})`)
+    const files = discover([])
+    const long = files.filter((f) => LONG.has(f))
+    if (long.length) console.log(`--all: leaving out the long test(s) ${long.join(', ')}; name one to run it`)
+    return files.filter((f) => !LONG.has(f))
+  }
+  if (args.length) return discover(args)
+  const { entries, errors } = readRequiredTests()
+  if (errors.length) {
+    console.error(`Required tests that cannot run (${REQUIRED_TESTS_FILE} or the PR's Required-Tests: block):`)
+    for (const e of errors) console.error(`  ${e}`)
+    process.exit(1)
+  }
+  if (!entries.length) {
+    console.log(`0 tests required (${REQUIRED_TESTS_FILE} is empty)`)
+    process.exit(0)
+  }
+  const files = discover(entries)
+  const empty = entries.filter((e) => !files.some((f) => f === e || f.startsWith(`${e}/`)))
+  if (empty.length) {
+    console.error(`Required test path(s) with no test file: ${empty.join(', ')}`)
+    process.exit(1)
+  }
+  console.log(`${files.length} required test file(s): ${files.join(' ')}`)
+  return files
 }
 
 // Per-test timeout. bun's default of 5 s is a hang detector, not an assertion, and it sat at the
@@ -53,7 +92,7 @@ async function runFile(file: string): Promise<Result> {
   return { file, code, pass: count('pass'), skip: count('skip'), fail: count('fail'), ms: Math.round(performance.now() - started), output }
 }
 
-const files = discover(process.argv.slice(2))
+const files = select(process.argv.slice(2))
 const concurrency = Number(process.env.TEST_CONCURRENCY ?? Math.max(2, Math.min(6, cpus().length - 1)))
 const results: Result[] = []
 let next = 0

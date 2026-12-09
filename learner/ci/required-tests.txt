@@ -1,0 +1,14 @@
+# Required tests: the ONLY test files CI's `test` job and the pre-push hook run.
+#
+# Empty by default: no test runs unless the reviewer or the owner lists it here.
+# One path per line, relative to the repository root (a *.test.ts / *.test.tsx
+# file, or a directory of them). `#` starts a comment; blank lines are ignored.
+# A listed path that does not exist fails the run; it is never skipped.
+#
+#   learner/packages/functions/test/example.test.ts
+#
+# A PR can also name tests for its own CI run in its description:
+#   Required-Tests:
+#   - learner/packages/functions/test/example.test.ts
+#
+# Details: learner/docs/checks.md, "Which tests run".

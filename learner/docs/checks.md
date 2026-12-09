@@ -7,11 +7,62 @@ skip as code gets closer to `main`.
 | Tier | Where | When | Runs | Measured | Skippable? |
 |---|---|---|---|---|---|
 | pre-commit | your machine | `git commit` | tests co-located with the staged files | ~1–5s | `--no-verify` |
-| pre-push | your machine | `git push` | framework codegen (`bun scripts/generate.ts` in `learner/packages/functions`: `pikku all`, red on any CLI diagnostic), `pikku update` (red when a newer `@pikku/*` is published; warns only when the registry is unreachable or takes over 15 s; `LEARNER_SKIP_PIKKU_UPDATE=1` skips this check alone), then `typecheck` + full test suite, in parallel; the suite on a fresh database in CI's Postgres image (`scripts/test-clean-db.ts`) | ~55s | `--no-verify` |
-| CI | GitHub Actions | every push to `main`, every PR | the same two, on a clean checkout with a throwaway Postgres | ~2 min | no: a PR cannot merge red |
+| pre-push | your machine | `git push` | framework codegen (`bun scripts/generate.ts` in `learner/packages/functions`: `pikku all`, red on any CLI diagnostic), `pikku update` (red when a newer `@pikku/*` is published; warns only when the registry is unreachable or takes over 15 s; `LEARNER_SKIP_PIKKU_UPDATE=1` skips this check alone), then `typecheck` + the required tests, in parallel; those on a fresh database in CI's Postgres image (`scripts/test-clean-db.ts`) | ~15s with an empty list | `--no-verify` |
+| CI | GitHub Actions | every push to `main`, every PR | the same two (`typecheck` always; `test` = the required tests), on a clean checkout with a throwaway Postgres | ~2 min | no: a PR cannot merge red |
 
 Timings measured 2026-10-27 on the dev box: typecheck 15s, full suite 44s
-(130 files, 798 pass, 84 skip).
+(130 files, 798 pass, 84 skip). Since ALL-182 (2026-12-09) neither pre-push nor
+CI runs the full suite: see "Which tests run" below.
+
+## Which tests run (ALL-182)
+
+**By default, no test file runs** in CI's `test` job or in the pre-push hook.
+They run only the files the **reviewer or the owner** says are necessary.
+`typecheck` is unchanged and always runs.
+
+- **The list:** `learner/ci/required-tests.txt`, checked in, **empty by
+  default**. One path per line, relative to the repository root: a
+  `*.test.ts` / `*.test.tsx` file or a directory of them. `#` starts a comment.
+- **Who sets it:** the reviewer (in the review, naming the tests the change
+  needs) or the owner. An author does not add tests to it on their own say-so.
+  A required test that should stop being required is taken off the same way.
+- **Per PR:** a PR description may also hold a block, which CI's `test` job
+  adds to the list for that run only:
+
+  ```
+  Required-Tests:
+  - learner/packages/functions/test/example.test.ts
+  ```
+
+  It reaches `run-tests.ts` as `REQUIRED_TESTS_PR_BODY` (env only, never
+  interpolated into a shell). The pre-push hook reads only the file.
+- **Empty list:** `run-tests.ts` prints `0 tests required
+  (learner/ci/required-tests.txt is empty)` and exits 0, so the required
+  `test` check on `main` stays green.
+- **A listed path that does not exist** (or is outside the repository, or is
+  not a test file, or a directory holding none) **fails the run**. It is never
+  skipped.
+
+**Run one test locally** (the pre-commit hook does the same with the files
+next to what you staged):
+
+```bash
+bun run test -- learner/packages/functions/test/foo.test.ts     # dev box: reads /etc/learner/db.env
+bun learner/scripts/run-tests.ts learner/packages/functions/test/foo.test.ts   # no env file
+bun learner/scripts/test-clean-db.ts learner/packages/functions/test/foo.test.ts   # on a fresh CI-like database
+```
+
+**Run the full suite by hand** (manual or scheduled, never a gate):
+
+```bash
+bun run test -- --all          # every *.test.ts except learner/integrations/ and the long sim test
+bun learner/scripts/test-clean-db.ts --all
+```
+
+`--all` leaves out `learner/packages/functions/test/simulated-learner.test.ts`
+(the simulated-learner workflow end to end, ~30 min, 1,900,000 ms budget); it
+runs only when named, by hand or in the list. Keep load modest on the shared
+dev box: `TEST_CONCURRENCY=2`.
 
 ## Setup (once per clone)
 
@@ -31,11 +82,11 @@ nothing. It does **not** typecheck (15s) or follow imports: a change to `foo.ts`
 that breaks `bar.test.ts` is caught at push. A hook that is slow gets skipped
 by habit, and a skipped hook catches nothing.
 
-**pre-push: typecheck + the full suite.** This is where everything that the
-commit tier skipped gets checked, before anyone else sees the code. The two run
-side by side, so the wait is about the slower one (33s measured), not the sum. It is
+**pre-push: typecheck + the required tests.** Typecheck catches what the commit
+tier skipped; the tests are the ones in `learner/ci/required-tests.txt` (none by
+default, "Which tests run" above). The two run side by side. It is
 exactly what CI runs, on the same kind of database: `scripts/test-clean-db.ts`
-creates a fresh database in a long-lived `postgres:17` container
+(when the list is not empty) creates a fresh database in a long-lived `postgres:17` container
 (`learner-ci-pg`, 127.0.0.1:55440, data on tmpfs, ~600 MB), migrates it, runs
 the suite and drops it. Measured 2026-11-11: ~55s for the suite including the
 migration. Without Docker the hook falls back to `learner_test` and says so in
@@ -46,7 +97,7 @@ its output.
 checkout, a stale generated file, a local env var. Any of those can make a hook
 pass on code that does not work from a fresh clone. CI checks out the exact
 commit on a machine that has never seen this box, installs with
-`--frozen-lockfile`, migrates an empty Postgres, and runs the suite. Only CI
+`--frozen-lockfile`, migrates an empty Postgres, and runs the required tests. Only CI
 can block a merge.
 
 ## Deliberately left out
