@@ -9,6 +9,7 @@
     "learner/clients/*/src/**/*",
     "learner/tests/**/*",
     "learner/scripts/**/*",
-    "learner/db/**/*"
+    "learner/db/**/*",
+    "learner/config.ts"
   ]
 }

@@ -3,6 +3,8 @@
 // scripts import `pikkuArgv` for a child.
 //
 // Stopgap until Pikku's next release writes the main package's .pikku without -o; then delete this and the -o.
+// (packages/functions has no `"main": true` marker with it: the main package's own pass would wait 5 minutes on the
+// codegen lock of the same output directory. ../config.ts gives the CLI createConfig instead.)
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
