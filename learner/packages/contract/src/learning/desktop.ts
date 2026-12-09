@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /**
- * Wire shapes for learner-desktop, the macOS app (`learner-studio/learner-desktop`).
+ * Wire shapes for learner-desktop (the macOS app and the Linux Tauri app, `learner-studio/learner-desktop`).
  * Spec: docs/learner-desktop-api.md. Every write is idempotent on a
  * client-generated id, so a client may resend a batch after any failure.
  * The caller's device key fixes `clientId`: a mismatch is refused.
@@ -116,12 +116,6 @@ export const PairingUrl = z.string().max(2000).refine((value) => {
 /** same-machine: the API is on a loopback address; remote: anything else. Derived, never configured. */
 export const PairingTopology = z.enum(['same-machine', 'remote'])
 
-/**
- * The pairing payload, mode-600 JSON written by `mint-api-key.ts --device <id> --pairing <file>`.
- * It is the desktop's trust anchor: it pins `apiUrl` and never sends `apiKey` to another origin.
- */
-export const PairingPayload = z.object({ apiUrl: PairingUrl, clientId: DesktopClientId, apiKey: z.string().min(16) })
-
 /** What the desktop reports about its side in each heartbeat. `services` are display-only; the server never calls them. */
 export const PairingReport = z.object({
   apiUrlInUse: PairingUrl,
@@ -168,21 +162,64 @@ export const RecordAppHeartbeatInput = z.object({
 export const RecordAppHeartbeatOutput = z.object({ serverTime: z.string(), endpointsVersion: z.string() })
 
 // ---------------------------------------------------------------------------
-// One-paste pairing and CI test devices (docs/specs/server-desktop-pairing.md, round 2).
+// Pairing: Better Auth's device authorization (RFC 8628), docs/specs/server-desktop-pairing.md.
+//
+//   1. The desktop checks GET /api/health: `product` is LEARNER_PRODUCT, `contract` is PAIRING_CONTRACT.
+//   2. POST DEVICE_AUTH.code (no credential, JSON DeviceCodeRequest) -> DeviceCodeResponse. It shows `user_code`
+//      and `verification_uri_complete` (the web app's approve page; it may be absent from this server's view).
+//   3. An admin, signed in to the web app, approves or denies (Better Auth GET /api/auth/device?user_code=…,
+//      then POST /api/auth/device/approve|deny). A CI test device is approved by the CI minter (createTestDevice).
+//   4. The desktop polls POST DEVICE_AUTH.token (no credential, DeviceTokenRequest) no faster than `interval`
+//      seconds: 400 DeviceTokenError `authorization_pending` (keep polling), `slow_down` (add 5 s), `access_denied`
+//      (denied: stop), `expired_token` (expired: stop), anything else (stop). 200 DeviceTokenResponse: a pairing
+//      session, good for one call. Store `access_token` before using it, so a restart can finish the exchange.
+//   5. POST /rpc/exchangeDeviceSession with `Authorization: Bearer <access_token>`, body `{ data: { clientId } }`
+//      -> the device's long-lived API key. The pairing session is signed out; earlier keys of the device are revoked.
+//      Every later call is `x-api-key` as before. A retry after a lost reply gets 401 (session gone): pair again.
 
-/** `learner-pair-v1:<base64url(JSON PairingPayload)>`: the whole pairing in one paste. It carries the key: never log it. */
-export const PairingCode = z.string().max(4000).regex(/^learner-pair-v1:[A-Za-z0-9_-]+$/)
-/** A real device's id: `ci-` is reserved for test devices. */
-export const PairDesktopInput = z.object({ clientId: DesktopClientId.refine((id) => !id.startsWith('ci-'), 'ci- client ids are reserved for test devices') })
-/** `link` is `learner-desktop://pair?code=<pairingCode>`: opening it hands the key to the desktop app. */
-export const PairDesktopOutput = z.object({ clientId: DesktopClientId, pairingCode: PairingCode })
+export const DEVICE_AUTH = { code: '/api/auth/device/code', token: '/api/auth/device/token' } as const
+export const DEVICE_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code'
+
+/** The desktop's own id: it chooses it (a real device: e.g. its host name; a CI test device: TestClientId). */
+export const DeviceCodeRequest = z.object({ client_id: DesktopClientId })
+export const DeviceCodeResponse = z.object({
+  device_code: z.string().min(1),
+  /** What the person types or sees on the approve page; shown by the desktop. */
+  user_code: z.string().min(1),
+  verification_uri: z.string(),
+  verification_uri_complete: z.string(),
+  /** Seconds until the code expires. */
+  expires_in: z.number().int(),
+  /** Minimum seconds between token polls. */
+  interval: z.number().int(),
+})
+export const DeviceTokenRequest = z.object({ grant_type: z.literal(DEVICE_GRANT_TYPE), device_code: z.string().min(1), client_id: DesktopClientId })
+export const DeviceTokenResponse = z.object({ access_token: z.string().min(1), token_type: z.literal('Bearer'), expires_in: z.number(), scope: z.string() })
+export const DeviceTokenError = z.object({
+  error: z.enum(['authorization_pending', 'slow_down', 'expired_token', 'access_denied', 'invalid_request', 'invalid_client', 'invalid_grant', 'server_error']),
+  error_description: z.string().optional(),
+})
+/** Better Auth's GET /api/auth/device?user_code=…, as the approve page reads it (client_id only for the admin who claimed it). */
+export const DeviceVerification = z.object({ user_code: z.string(), status: z.enum(['pending', 'approved', 'denied']), client_id: z.string().optional() })
+
+/** Callable only with a pairing session (Bearer), and only for the client id that session was approved for. */
+export const ExchangeDeviceSessionInput = z.object({ clientId: DesktopClientId })
+/** The device's long-lived API key (`x-api-key` from now on). It is a password: store it, never log it. */
+export const ExchangeDeviceSessionOutput = z.object({ clientId: DesktopClientId, apiKey: z.string().min(16) })
+
+// ---------------------------------------------------------------------------
+// CI test devices (docs/specs/server-desktop-pairing.md, "CI test devices").
 
 /** A CI run's id, e.g. GitHub's `<run_id>-<attempt>`. */
 export const TestRunId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/)
-/** `ci-<runId>-<8 hex>`, as createTestDevice made it. */
+/** `ci-<runId>-<8 hex>`: the id a test device requests its device code with. `ci-` is reserved for test devices. */
 export const TestClientId = z.string().max(63).regex(/^ci-[a-z0-9-]+-[0-9a-f]{8}$/)
-export const CreateTestDeviceInput = z.object({ runId: TestRunId, ttlMinutes: z.number().int().min(1).max(120).default(60) })
-export const CreateTestDeviceOutput = z.object({ clientId: TestClientId, expiresAt: z.string(), pairingCode: PairingCode })
+/**
+ * The CI minter approves a test device's pending code: the device requested it with a TestClientId, and this makes
+ * that id a live test device for `ttlMinutes`. The device then polls and exchanges as any other.
+ */
+export const CreateTestDeviceInput = z.object({ userCode: z.string().min(1).max(64), ttlMinutes: z.number().int().min(1).max(120).default(60) })
+export const CreateTestDeviceOutput = z.object({ clientId: TestClientId, expiresAt: z.string() })
 export const RevokeTestDeviceInput = z.object({ clientId: TestClientId })
 /** False: nothing live by that id was a test device (unknown, already revoked, or a real device: the same answer). */
 export const RevokeTestDeviceOutput = z.object({ revoked: z.boolean() })
