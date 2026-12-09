@@ -89,7 +89,7 @@ export function panelGradingInput(ingredients: PanelIngredients, variant: Increm
   return buildIncrementalAssessmentInput(ingredients.concept, ingredients.evidence, null, context, variant)
 }
 
-/** What a value reads back as from a jsonb column: object keys ordered by UTF-8 byte length, then bytewise (checked against Postgres in drift-panel.test.ts). */
+/** What a value reads back as from a jsonb column: object keys ordered by UTF-8 byte length, then bytewise (checked against Postgres 17's output in grader-drift-panel.test.ts). */
 export function jsonbRoundTrip<T>(value: T): T {
   const byJsonb = ([a]: [string, unknown], [b]: [string, unknown]) => Buffer.byteLength(a) - Buffer.byteLength(b) || Buffer.compare(Buffer.from(a), Buffer.from(b))
   const order = (v: unknown): unknown => Array.isArray(v) ? v.map(order)

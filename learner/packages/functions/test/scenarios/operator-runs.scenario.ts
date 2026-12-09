@@ -42,11 +42,11 @@ export const sharedRunsScenario = pikkuScenario({
     // The omitted delay is the 5 s one: the probe sleeps, then completes.
     const probe = await scenario.do('starts a worker probe', 'startLearningWorkerProbe', {}, { virtualUser: virtualUsers.operator })
     await scenario.expectEventually('another operator sees the probe complete', 'getLearningWorkerProbe', { runId: probe.runId },
-      (r: { status: string }) => r.status === 'completed', { virtualUser: virtualUsers.otherOperator, within: '2m' })
+      (r) => r.status === 'completed', { virtualUser: virtualUsers.otherOperator, within: '2m' })
 
     const archive = await scenario.do('starts a lossless archive backfill', 'startLearningLosslessArchiveSweep', {}, { virtualUser: virtualUsers.operator })
     await scenario.expectEventually('another operator sees the backfill finish', 'getLearningLosslessArchiveSweep', { runId: archive.runId },
-      (r: { status: string }) => r.status === 'completed', { virtualUser: virtualUsers.otherOperator, within: '2m' })
+      (r) => r.status === 'completed', { virtualUser: virtualUsers.otherOperator, within: '2m' })
 
     const requestId = crypto.randomUUID()
     const first = await scenario.do('asks for a reactive grading recovery', 'recoverLearningReactiveGrading', { requestId }, { virtualUser: virtualUsers.operator })

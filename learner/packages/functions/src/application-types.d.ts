@@ -22,7 +22,7 @@ export interface SingletonServices
   workflowService: LearnerServices['workflowService']
   workflowRunService: LearnerServices['workflowRunService']
   queueService: LearnerServices['queueService']
-  /** Simulated-learner test wiring: the sim tests' worker installs these (test/sim-worker.fixture.ts); never set otherwise. */
+  /** Simulated-learner test wiring: seams a test worker may install; the sim worker never sets them (no test installs them since ALL-227). */
   simTransport?: SimTransport
   simTest?: SimTestWiring
   /** Lazy Better Auth factory (auth.ts), injected by the generated pikkuServices wrapper. */

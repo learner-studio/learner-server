@@ -47,7 +47,7 @@ describe('workflow wiring', () => {
   })
 
   // The framework's unwind of a failed parent otherwise fails a COMPLETED child run and erases its output
-  // (child-run-kept.test.ts shows it on one pair; this covers every child step of every workflow).
+  // (this covers every child step of every workflow).
   test('every step that runs a child workflow opts out of compensation', () => {
     const workflows = workflowNames()
     const children = workflowMetas().flatMap((f) =>

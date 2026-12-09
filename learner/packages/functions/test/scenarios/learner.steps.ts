@@ -41,7 +41,8 @@ export const showsNoProblems = pikkuScenarioStep<{ run: { status: string; proble
 
 export const Guidance = z.object({ decision: z.string(), context: z.string(), conceptIds: z.array(z.string()) })
 export const Submitted = z.object({ replayed: z.boolean(), guidance: Guidance })
-export const Turn = z.object({ sessionId: z.string(), turnId: z.string(), catalogVersion: z.string(), taughtConceptIds: z.array(z.string()), matches: z.array(z.record(z.string(), z.string())) })
+export const TurnMatch = z.object({ conceptId: z.string(), quote: z.string(), relationship: z.literal('task_context'), outcome: z.literal('not_assessed'), reason: z.string() })
+export const Turn = z.object({ sessionId: z.string(), turnId: z.string(), catalogVersion: z.string(), taughtConceptIds: z.array(z.string()), matches: z.array(TurnMatch) })
 
 export const GetsABlindProbeInput = z.object({ tries: z.number().int() })
 export const GetsABlindProbeOutput = z.object({ turn: Turn, submitted: Submitted })

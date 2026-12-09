@@ -125,6 +125,12 @@ describe('panel selection: deterministic, stratified, frozen by storage', () => 
   })
 })
 
+test('jsonbRoundTrip orders keys exactly as Postgres 17 jsonb does (shorter first, then by bytes; the text below is its output)', () => {
+  const value = { b: 1, aa: 2, a: 3, B: 4, ab: { zz: 1, y: 2, Z: 3, é: 4, e: 5 }, é: 5, Z: [{ kk: 1, k: 2 }] }
+  const postgres = '{"B": 4, "Z": [{"k": 2, "kk": 1}], "a": 3, "b": 1, "aa": 2, "ab": {"Z": 3, "e": 5, "y": 2, "zz": 1, "é": 4}, "é": 5}'
+  expect(JSON.stringify(jsonbRoundTrip(value))).toBe(JSON.stringify(JSON.parse(postgres)))
+})
+
 describe('weeks', () => {
   test('a week is its Monday (UTC)', () => {
     expect(weekOf(Date.parse('2026-11-11T23:59:00Z'))).toBe('2026-11-09')

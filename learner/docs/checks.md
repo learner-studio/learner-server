@@ -105,12 +105,45 @@ can block a merge.
 | Check | Why not in a tier | When to run it |
 |---|---|---|
 | `bun run gate` | boots the API + worker, needs `/etc/learner/*.env` and a free :3010 | by hand, before a release |
+| `bun run scenarios` | boots its own API (`pikku dev`) + worker on a throwaway Postgres, then kills the worker twice | by hand, after a change to a workflow, step, queue job or a flow a scenario covers |
 | `bun run build:web` | the UI build; typecheck already covers its types | when you touch `apps/web` build config |
 | `bun run test:python`, `integrations/*` | separate toolchains, rarely changed | when you touch them |
 | lint / format | there is no linter in this repo; adding one is its own decision | — |
 
 If one of these starts catching real breakage, add it to the cheapest tier
 that can hold it, and update the table above with its measured cost.
+
+## Scenarios: the running server, through its API (ALL-227)
+
+The behaviour tests that need a running Learner (API and worker) are Pikku
+scenarios in `learner/packages/functions/test/scenarios/` (`*.scenario.ts`,
+shared steps in `learner.steps.ts`). A scenario drives and checks only through
+RPCs, as a virtual user (`operator`, `otherOperator`; `virtual-users.virtual-user.ts`).
+Those two are admins only because the runner sets `LEARNER_ADMIN_EMAILS` for
+its own server; no production path grants them anything, and virtual-user
+sign-in is open only under `pikku dev`.
+
+```bash
+docker run -d --rm --name learner-scen-pg -e POSTGRES_PASSWORD=scen -p 127.0.0.1:55427:5432 postgres:17
+docker exec learner-scen-pg createdb -U postgres learner_scenarios_test
+TEST_CONCURRENCY=2 PIKKU_MAX_CPUS=2 \
+  DATABASE_URL=postgres://postgres:scen@127.0.0.1:55427/learner_scenarios_test bun run scenarios   # every scenario, then the crash proof
+#   --features "Operator runs"  --flows a,b   one feature or flow (no crash proof)   --no-crash   skip the crash proof
+docker rm -f learner-scen-pg
+```
+
+`scripts/scenarios.ts` migrates the database, starts an API on `LEARNER_PORT`
+(default 3019; the dev API holds 3010) and a worker with a configuration of its
+own (nothing from `/etc/learner`, an empty `HOME`), runs `pikku scenario run
+local`, then the **crash proof**: once per signal (SIGKILL, SIGTERM) it starts a
+worker that pauses after a step's side effect and before its checkpoint, runs
+the scenarios tagged `crash`, kills that worker's process group at the pause,
+starts a new worker, and passes only if the run completes over the API on a
+worker that was not killed. The database name must end in `_test` (the
+experiments refuse any other) and must not be `learner_test`. It prints `ok`
+or `FAIL` per part and exits non-zero on any failure, keeping its logs under
+`/var/tmp/learner-scenarios/`. `scripts/stack.ts` is the one way the gate and the
+runner launch and stop a server process.
 
 ## Merge rule on `main` (GitHub ruleset "main")
 

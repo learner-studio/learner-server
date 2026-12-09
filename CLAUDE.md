@@ -42,6 +42,7 @@ bun run worker                         # worker: `pikku serve --port 0`
 bun run build:release                  # the standalone build: learner/.deploy/standalone (bundle, compiled binary, migrations); docker/learner.Dockerfile
 bun run pikku <command> ...            # any Pikku CLI command from learner/ (PIKKU_INSPECTOR=go set); never bunx
 LEARNER_PORT=3019 bun run gate         # api + upload + uploader + queue + hook + kill -9/resume + pairing (both configurations); the dev API holds :3010, and the gate pauses learner-worker while it runs
+DATABASE_URL=postgres://…/<throwaway>_test bun run scenarios   # Pikku scenarios against a server it boots (pikku dev, :3019), then the SIGKILL/SIGTERM crash proof; docs/checks.md "Scenarios"
 
 # pairing with learner-desktop (learner/docs/specs/server-desktop-pairing.md)
 bun learner/scripts/install.ts --out DIR [--api-url URL] [--growthbook ...] [--apply]   # render (and install) a new server's endpoint config
@@ -75,8 +76,9 @@ suite by hand: `bun run test -- --all` ("Which tests run" in `learner/docs/check
 
 `main` takes changes only through a PR with a green CI and the owner's
 approval; repo admins bypass that, so direct pushes from the dev box still
-work. `bun run gate` is in none of them (it needs `/etc/learner/*.env` and a
-running stack): run it by hand before a release.
+work. `bun run gate` (it needs `/etc/learner/*.env` and a running stack) and
+`bun run scenarios` (it boots its own on a throwaway Postgres) are in none of
+them: run them by hand before a release.
 
 Agents push straight to `main` as the owner without asking: the pre-push hook
 is the gate. Never `--no-verify`; a red hook means fix and push again. See

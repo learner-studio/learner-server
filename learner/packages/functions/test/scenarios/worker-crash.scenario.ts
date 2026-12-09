@@ -16,7 +16,7 @@ export const workerCrashScenario = pikkuScenario({
     const probe = await scenario.do('starts a worker probe', 'startLearningWorkerProbe', { delay: '5s' }, { virtualUser: virtualUsers.operator })
     // A killed worker's step is re-run once its lease lapses (60 s) and a recovery pass sees it.
     const done = await scenario.expectEventually('the probe completes on its own', 'getLearningWorkerProbe', { runId: probe.runId },
-      (r: { status: string }) => r.status === 'completed' || r.status === 'failed', { virtualUser: virtualUsers.operator, within: '5m', interval: '2s' })
+      (r) => r.status === 'completed' || r.status === 'failed', { virtualUser: virtualUsers.operator, within: '5m', interval: '2s' })
     await scenario.then('the probe completed on one live worker', 'completedOnOneWorker', { run: done })
     return done.output
   },

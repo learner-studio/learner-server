@@ -14,7 +14,7 @@ export const spacedRepetitionScenario = pikkuScenario({
     if (!virtualUsers?.operator) throw new Error('spacedRepetitionScenario needs the operator virtual user: run it with `bun learner/scripts/scenarios.ts`')
     const started = await scenario.do('starts the spaced-repetition experiment', 'startSpacedRepetitionExperiment', { runId: crypto.randomUUID() }, { virtualUser: virtualUsers.operator })
     const run = await scenario.expectEventually('the experiment finishes', 'getSpacedRepetitionExperiment', started,
-      (r: { status: string }) => TERMINAL.includes(r.status), { virtualUser: virtualUsers.operator, within: '5m', interval: '2s' })
+      (r) => TERMINAL.includes(r.status), { virtualUser: virtualUsers.operator, within: '5m', interval: '2s' })
     await scenario.then('it passed every case and removed its fixture rows', 'showsNoProblems', { run })
     return started
   },

@@ -14,7 +14,7 @@ export interface PgBossJobs {
 /**
  * Learner's host queue: pg-boss on DATABASE_URL, so a queued job or a workflow step survives a restart (the runtime's
  * own queue and scheduler are in memory). Every way learner runs names this module: `--platform-services` for
- * `pikku dev` / `pikku serve` (package.json, the tests' pikku-serve.ts) and `--platformServices` for the release build.
+ * `pikku dev` / `pikku serve` (package.json, scripts/stack.ts) and `--platformServices` for the release build.
  *
  * Every role enqueues; only the worker (LEARNER_RUNTIME_ROLE=learning-worker) consumes, and runs the schedules when
  * LEARNER_SCHEDULES_ENABLED=true. The standalone entry starts `schedulerService` on every role before any lifecycle

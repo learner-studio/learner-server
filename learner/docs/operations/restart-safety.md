@@ -71,8 +71,15 @@ Shared pieces, reuse them, never copy them:
 - the crash harness (fake slow counting `codex`, a killable child, `until`):
   `packages/llm/src/lib/cli/testing/crash-harness.ts`; the database is
   `ownTestDatabaseUrl(kind)`. Worked examples:
-  `packages/functions/test/restart-recovery.test.ts` (the real worker,
-  running the assessment workflow and the drift-panel workflow).
+  `packages/llm/src/lib/cli/durable-cli-call.test.ts` (a killed call adopted or
+  re-run, paid once);
+- the workflow-level crash proof against a running server, through its API:
+  `scripts/scenarios.ts` kills a real worker (SIGKILL, then SIGTERM) paused
+  after a step's side effect, before its checkpoint, and the `crash`-tagged
+  scenario (`packages/functions/test/scenarios/worker-crash.scenario.ts`)
+  asserts completion on a new worker over RPCs (`docs/checks.md`, "Scenarios").
+  A new workflow's crash proof is a `crash` scenario plus a fault pause on its
+  step (`LEARNER_FAULT_PAUSE_AFTER_STEP_RPC`).
 
 ## Reviewer checklist
 

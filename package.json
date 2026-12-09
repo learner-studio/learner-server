@@ -25,6 +25,7 @@
     "build:release": "cd learner && PIKKU_INSPECTOR=go bun ../node_modules/@pikku/cli/dist/bin/pikku.js deploy apply --provider standalone --platformServices ./packages/functions/src/platform-services.ts",
     "deploy": "bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/scripts/deploy.ts",
     "gate": "bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/scripts/gate.ts",
+  "scenarios": "bun learner/scripts/scenarios.ts",
     "hooks:install": "git config core.hooksPath .githooks"
   },
   "devDependencies": {

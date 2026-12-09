@@ -259,12 +259,12 @@ One limit. A turn injected before migration 0038 has no stored text; a retry of 
 "no intervention". The hook retries within seconds, so this covers only a retry that straddles the
 migration.
 
-The test is `packages/functions/test/probe-delivery-restart.test.ts`: a real API process is
-killed while its decision statement is held on a lock. In one case the statement then commits with
-no process left to answer, the settings are changed to probes off and no injection, and the retry
-must still deliver the recorded probe; in the other the statement is aborted and the retry decides
-once. Both run with SIGKILL and with SIGTERM, each signal at both instants. It fails when the retry recomputes the text, and
-when the claim is removed.
+The test is the scenario `blindProbeReplayScenario`
+(`packages/functions/test/scenarios/blind-probes.scenario.ts`, run by `bun run scenarios`): a turn
+gets a blind probe, the retry answers it, the settings are changed to probes off and no injection,
+and a later retry must still deliver the recorded probe. It fails when the retry recomputes the
+text. Killing the API between the decision's commit and its reply (the old in-process test held
+the statement on a lock) has no fault point in a running server yet (ALL-227).
 
 A delivery is confirmed by the hook. It records a `submission` trace (`learning_feedback_traces`) only
 after it has read the reply, and keeps the trace in its outbox while the API is down. A decision that
