@@ -1114,7 +1114,8 @@ bun --env-file=/etc/learner/db.env learner/scripts/migrate.ts --sim
 #    recovers every run it left (restart-safety rows 6, 8, 11); a second one waits for the fence.
 systemd-run --unit=learner-sim-worker -p Restart=always -p RestartSec=30 -p WorkingDirectory=/root/learner-lanes/sim-run-<id>/learner \
   -E LEARNER_SIM=true -E LEARNER_RUNTIME_ROLE=learning-worker -E PIKKU_INSPECTOR=go \
-  bun --env-file=/etc/learner/db.env ../node_modules/@pikku/cli/dist/bin/pikku.js serve --port 0
+  bun --env-file=/etc/learner/db.env ../node_modules/@pikku/cli/dist/bin/pikku.js serve --port 0 \
+    --platform-services ./packages/functions/src/platform-services.ts
 
 # 3. the plan (opens no database: K by role), then the start. One operator, one start: a run id is started once.
 #    Revision 10's pilot (K 1,495, cap 1,570); --after lists every revision-10 run before this one (none for the first):
