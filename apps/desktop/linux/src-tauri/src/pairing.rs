@@ -6,13 +6,13 @@
 //!
 //! Wire shapes: linux/contract/desktop.ts ("Pairing") at linux/contract/PINNED_COMMIT.
 //!
-//! Restart-proof: every in-flight step is saved (`pairing-progress.json`, mode 600) before
-//! the call that depends on it (the access token before the exchange, as the contract asks),
+//! Restart-proof: every in-flight step is saved (`pairing-progress.json`, mode 600; the
+//! access token in the Secret Service) before the call that depends on it, as the contract asks,
 //! so a kill at any instant resumes where it stopped. The key is stored before the pin, and
 //! the pin before the progress is removed: a kill between them re-runs the exchange, and the
 //! server revokes the device's earlier keys. A kill after the server minted the key but
 //! before the app stored it gets 401 on the retry (the pairing session is gone): the app
-//! says to pair again, as the contract specifies.
+//! discards the token and starts a new device code, as the contract specifies.
 
 use crate::rpc::{self, Kind};
 use crate::store::Store;
@@ -25,6 +25,8 @@ pub const PIN: &str = "pairing.json";
 pub const ENDPOINTS: &str = "pairing-endpoints.json";
 /// Secret Service attribute `service` (the Keychain service on macOS); `username` is the client id.
 pub const SECRET_SERVICE: &str = "learner-server";
+/// Where the approved pairing session waits for the exchange (same `username`).
+const TOKEN_SERVICE: &str = "learner-server-pairing";
 const DEVICE_CODE_PATH: &str = "/api/auth/device/code";
 const DEVICE_TOKEN_PATH: &str = "/api/auth/device/token";
 const GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
@@ -55,9 +57,15 @@ pub enum Progress {
         /// Seconds between polls (raised by `slow_down`).
         interval: u64,
     },
-    /// Approved: the token is the device session, good only for the key exchange.
+    /// Approved: the token is the device session, good only for the key exchange. It is kept
+    /// in the Secret Service (`token_set`), never in this file.
     #[serde(rename_all = "camelCase")]
-    Exchanging { api_url: String, client_id: String, access_token: String },
+    Exchanging {
+        api_url: String,
+        client_id: String,
+        #[serde(skip, default)]
+        access_token: String,
+    },
 }
 
 impl Progress {
@@ -95,7 +103,7 @@ pub fn classify_token(status: u16, body: &Value) -> Poll {
         Some("access_denied") => Poll::Denied,
         Some("expired_token") => Poll::Expired,
         _ if rpc::classify(status) == Kind::Transient => Poll::Retry(format!("token endpoint: HTTP {status}")),
-        Some(e) => Poll::Failed(format!("token endpoint: {e}")),
+        Some(e) => Poll::Failed(body.get("error_description").and_then(Value::as_str).unwrap_or(e).to_string()),
         None => Poll::Failed(format!("token endpoint: HTTP {status}")),
     }
 }
@@ -109,6 +117,8 @@ pub enum Next {
     Denied,
     Expired,
     Failed(String),
+    /// The saved approval is gone (no token to exchange): request a new code.
+    Restart,
 }
 
 /// The state machine's one transition (pure): the progress, a poll result and the clock.
@@ -249,6 +259,7 @@ pub fn finish(store: &Store, p: &Progress, key: &str) -> Result<Pin, String> {
         }
     }
     store.remove(PROGRESS);
+    token_delete(client_id);
     Ok(pin)
 }
 
@@ -257,6 +268,24 @@ pub fn finish(store: &Store, p: &Progress, key: &str) -> Result<Pin, String> {
 
 fn entry(client_id: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(SECRET_SERVICE, client_id).map_err(|e| format!("Secret Service: {e}"))
+}
+
+fn token_entry(client_id: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(TOKEN_SERVICE, client_id).map_err(|e| format!("Secret Service: {e}"))
+}
+
+pub fn token_set(client_id: &str, token: &str) -> Result<(), String> {
+    token_entry(client_id)?.set_password(token).map_err(|e| format!("could not keep the pairing session in the Secret Service: {e}"))
+}
+
+pub fn token_get(client_id: &str) -> Option<String> {
+    token_entry(client_id).ok()?.get_password().ok()
+}
+
+pub fn token_delete(client_id: &str) {
+    if let Ok(e) = token_entry(client_id) {
+        let _ = e.delete_credential();
+    }
 }
 
 pub fn secret_get(client_id: &str) -> Result<String, String> {
@@ -324,7 +353,8 @@ mod tests {
         let store = Store::at(dir.path().to_path_buf());
         let p = Progress::Exchanging { api_url: "http://x".into(), client_id: "c".into(), access_token: "t".into() };
         store.write(PROGRESS, &p).unwrap();
-        assert_eq!(store.read::<Progress>(PROGRESS), Some(p));
+        assert!(!std::fs::read_to_string(store.path(PROGRESS)).unwrap().contains("\"t\""), "the token stays out of the file");
+        assert_eq!(store.read::<Progress>(PROGRESS), Some(Progress::Exchanging { api_url: "http://x".into(), client_id: "c".into(), access_token: String::new() }));
         let w = waiting(5);
         store.write(PROGRESS, &w).unwrap();
         assert_eq!(store.read::<Progress>(PROGRESS), Some(w));

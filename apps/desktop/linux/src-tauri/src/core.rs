@@ -270,6 +270,13 @@ impl Worker {
                 });
                 pairing::after_poll(p.clone(), pairing::poll(&p), Utc::now().timestamp())
             }
+            Progress::Exchanging { api_url, client_id, access_token } if access_token.is_empty() => {
+                // Resumed after a restart: the token waits in the Secret Service.
+                match pairing::token_get(client_id) {
+                    Some(t) => Next::Exchange(Progress::Exchanging { api_url: api_url.clone(), client_id: client_id.clone(), access_token: t }),
+                    None => Next::Restart,
+                }
+            }
             Progress::Exchanging { .. } => Next::Exchange(p.clone()),
         };
         match next {
@@ -278,6 +285,16 @@ impl Worker {
                 self.next_poll = Instant::now() + Duration::from_secs(secs);
             }
             Next::Exchange(p) => {
+                if !matches!(self.flow, Some(Progress::Exchanging { .. })) {
+                    // Just approved: the token goes to the Secret Service before the progress
+                    // that points at it, and both before the exchange.
+                    let (_, id) = p.target();
+                    if let (Progress::Exchanging { access_token, .. }, id) = (&p, id.to_string()) {
+                        if let Err(why) = pairing::token_set(&id, access_token) {
+                            return self.flow_ended("error", why);
+                        }
+                    }
+                }
                 self.save_flow(&p);
                 self.core.set(|v| {
                     v.pair_state = "exchanging".into();
@@ -323,11 +340,25 @@ impl Worker {
                         self.core.set(|v| v.pair_message = format!("{why}; trying again"));
                         self.next_poll = Instant::now() + self.p.backoff * 3;
                     }
+                    Err((Kind::Auth, _)) => {
+                        // The pairing session is gone (used or expired): a new code, as the contract says.
+                        let (url, id) = (p.target().0.to_string(), p.target().1.to_string());
+                        pairing::token_delete(&id);
+                        self.core.inbox.lock().unwrap().start = Some((url, id));
+                        self.flow = None;
+                        self.core.store.remove(pairing::PROGRESS);
+                    }
                     Err((_, why)) => self.flow_ended("error", format!("{why}; pair again")),
                 }
             }
-            Next::Denied => self.flow_ended("denied", "the pairing was denied; this device is not paired".into()),
-            Next::Expired => self.flow_ended("expired", "the code expired before it was approved; pair again".into()),
+            Next::Restart => {
+                let (url, id) = (p.target().0.to_string(), p.target().1.to_string());
+                self.flow = None;
+                self.core.store.remove(pairing::PROGRESS);
+                self.core.inbox.lock().unwrap().start = Some((url, id));
+            }
+            Next::Denied => self.flow_ended("denied", "Pairing was denied".into()),
+            Next::Expired => self.flow_ended("expired", "The code expired".into()),
             Next::Failed(why) => self.flow_ended("error", why),
         }
     }

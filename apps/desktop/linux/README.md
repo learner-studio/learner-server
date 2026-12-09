@@ -35,8 +35,10 @@ through Better Auth's device authorization, which the macOS app (pinned in the t
 - **Health**: green, or red with the first problem (not paired, no key, server unreachable,
   a refused key, a failing job). It recovers on its own when the next run succeeds.
 
-Restart-proof: every in-flight step is saved (atomic, mode 600) before the call that
-depends on it. A kill at any moment resumes pairing where it stopped (an approved pairing
+Restart-proof: every in-flight step is saved (atomic, mode 600; the approved pairing
+session in the Secret Service, service `learner-server-pairing`) before the call that
+depends on it. A 401 on the exchange (the session was already used) discards it and
+requests a new code. A kill at any moment resumes pairing where it stopped (an approved pairing
 finishes without a click), never re-adds a notification, resends unacknowledged feedback
 and chats (the server dedupes them), and the uploader child dies with the app.
 
