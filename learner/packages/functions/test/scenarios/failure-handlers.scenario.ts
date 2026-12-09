@@ -1,9 +1,9 @@
 /**
  * A workflow's failure handler (the compensate of its first step, lib/unwind-error.ts) runs once with the failing
- * step's error, also when its worker dies mid-handler. The CLI vector run here is the scenario stack's stub
- * (stub-platform-services.fixture.ts): its model call fails and only the handler records anything. Tagged `crash-handler`:
- * scripts/scenarios.ts also runs it on a worker held after the handler's effect, before its checkpoint, and kills
- * that worker (SIGKILL, then SIGTERM); the next worker re-runs the handler to the same single effect.
+ * step's error, also when its worker dies mid-handler. The CLI vector run is the real service; its model call is the
+ * `claude` CLI, which the scenario stack points at /bin/false (scripts/scenarios.ts), so the call fails. Tagged
+ * `crash-handler`: scripts/scenarios.ts also runs it on a worker held after the handler's effect, before its checkpoint,
+ * and kills that worker (SIGKILL, then SIGTERM); the run ends compensated only once the next worker re-runs the handler.
  * Replaces failure-handlers.test.ts's learningCliVectorE2EWorkflow cases.
  */
 import { pikkuFeature, pikkuScenario } from '#pikku/scenarios'
@@ -22,9 +22,8 @@ export const failureHandlerScenario = pikkuScenario({
       (r) => !['running', 'compensating'].includes(r.status), { virtualUser: virtualUsers.operator, within: '5m', interval: '2s' })
     await scenario.then('it was compensated by its one handler step', 'compensatedOnce', { run: workflowRun })
     const run = await scenario.do('reads the CLI vector run', 'getLearningCliVectorE2E', { runId }, { virtualUser: virtualUsers.operator })
-    const failed = await scenario.then('the handler recorded the model call\'s error once, after one call', 'failedOnTheCall', { run })
-    // After a kill mid-handler, scripts/scenarios.ts checks that the handler ran again (twice in all) to that one effect.
-    return { runId, handlerRuns: failed.handlerRuns }
+    await scenario.then('the handler recorded the model call\'s error once, after one call', 'failedOnTheCall', { run })
+    return { runId }
   },
 })
 

@@ -127,7 +127,7 @@ docker run -d --rm --name learner-scen-pg -e POSTGRES_PASSWORD=scen -p 127.0.0.1
 docker exec learner-scen-pg createdb -U postgres learner_scenarios_test
 TEST_CONCURRENCY=2 PIKKU_MAX_CPUS=2 \
   DATABASE_URL=postgres://postgres:scen@127.0.0.1:55427/learner_scenarios_test bun run scenarios   # every scenario, then the crash proof
-#   --features operatorRunsFeature  --flows a,b   only those (export names; no crash proof unless --crash crash-submit,…)   --no-crash   skip it
+#   --features operatorRunsFeature  --flows a,b   only those (export names; no crash proof unless --crash crash-handler,…)   --no-crash   skip it
 docker rm -f learner-scen-pg
 ```
 
@@ -138,11 +138,11 @@ local`, then the **crash proof**: per entry of `CRASHES` and per signal
 (SIGKILL, SIGTERM) it starts the worker (or the API) holding a step after its
 side effect and before what records it, runs that entry's tagged scenarios,
 kills the held process group, starts a new one, and passes only if the run
-completes over the API with one effect. The API and worker load
-`test/scenarios/stub-platform-services.fixture.ts` as a second
-`--platform-services`: its fakes replace the services that would call a model,
-and its fault hold (one env key) holds a submit mid-way; no runtime code or
-release build loads it (`tests/separation.test.ts`). The database name must end in `_test` (the
+completes over the API with one effect. Every service is the app's own: only
+what leaves the process is faked. `claude`, `codex` and `agy` are `/bin/false`,
+and the API-kill cases put a TCP hop (`dbHold`) between the API and Postgres
+that holds one decision write before it reaches the database or after it
+commits. The database name must end in `_test` (the
 experiments refuse any other) and must not be `learner_test`. It prints `ok`
 or `FAIL` per part and exits non-zero on any failure, keeping its logs under
 `/var/tmp/learner-scenarios/`. `scripts/stack.ts` is the one way the gate and the

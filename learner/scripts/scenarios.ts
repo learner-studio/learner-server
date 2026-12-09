@@ -13,37 +13,67 @@
 // start their run, and this script kills it (SIGKILL, then SIGTERM) when the hold is logged and starts a new one. A
 // scenario passes only if its run then completes with one effect, over the API.
 //
-// The API and every worker load stub-platform-services.fixture.ts after the real platform module: its fakes replace the
-// services that would call a model. No paid CLI runs (ENV).
+// Every service is the app's own; only what leaves the process is faked: no paid CLI runs (ENV), and a crash case may put
+// a TCP hop between the API and Postgres (dbHold).
 import { mkdirSync, rmSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
+import { connect, createServer, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { migrate } from './migrate.js'
 import { PIKKU, PLATFORM_SERVICES, ROOT, killOnInterrupt, launch, stop, until } from './stack.js'
 
-/** The scenario stack's fakes (stub CLIs aside): loaded after the real platform module, so its services win. */
-const STUB_SERVICES = './packages/functions/test/scenarios/stub-platform-services.fixture.ts'
-
 const DOMAIN = 'scenario.learner.invalid'
 
 /**
- * The crash cases: the scenario tag, the process killed, what it is started with to hold mid-step (after an effect,
- * before what records it), the log line that says it holds, and what else must hold.
+ * A TCP hop to Postgres for the API that holds the decision write of a lost-reply turn (its session id starts
+ * `scenario-lost-reply-`, learner.steps.ts): `before` it reaches the database, so the API dies with nothing decided, or
+ * `after` it ran, so it commits and its reply never comes back. Every other statement passes.
  */
-type Crash = { tag: string; victim: 'worker' | 'api'; env: Record<string, string>; held: RegExp; check: (out: string, killed: Set<number>) => string | undefined }
-const pausedAfter = (step: string) => ({ env: { LEARNER_FAULT_PAUSE_AFTER_STEP_RPC: `${step}:600000` }, held: /workflow-step-pause/ })
+function dbHold(target: string, fate: 'before' | 'after') {
+  const db = new URL(target)
+  let held = false
+  const server = createServer((client) => {
+    const upstream = connect(Number(db.port || 5432), db.hostname)
+    let sent = ''
+    let reply = ''
+    let mine = false
+    client.on('data', (chunk) => {
+      sent += chunk.toString('latin1')
+      if (!mine && sent.includes('SET injected') && sent.includes('scenario-lost-reply-')) { mine = true; if (fate === 'before') held = true }
+      if (!(mine && fate === 'before')) upstream.write(chunk)
+    })
+    upstream.on('data', (chunk) => {
+      sent = ''
+      if (!(mine && fate === 'after')) return client.write(chunk)
+      // Committed: its row count, then ReadyForQuery (Z, length 5, idle).
+      reply += chunk.toString('latin1')
+      if (reply.includes('UPDATE 1') && reply.includes('Z\x00\x00\x00\x05I')) held = true
+    })
+    for (const [a, b] of [[client, upstream], [upstream, client]] as const) { a.on('error', () => b.destroy()); a.on('close', () => b.destroy()) }
+  }).listen(0, '127.0.0.1')
+  return { url: () => Object.assign(new URL(target), { port: String((server.address() as AddressInfo).port) }).toString(), held: () => held, close: () => server.close() }
+}
+
+/**
+ * The crash cases: the scenario tag, the process killed, how it is started to hold mid-way (after an effect, before
+ * what records it or replies) and how that shows, and what else must hold.
+ */
+type Hold = { env: Record<string, string>; held: (out: string) => boolean; close?: () => void }
+type Crash = { tag: string; victim: 'worker' | 'api'; hold: () => Hold; check: (out: string, killed: Set<number>) => string | undefined }
+const pausedAfter = (step: string) => (): Hold => ({ env: { LEARNER_FAULT_PAUSE_AFTER_STEP_RPC: `${step}:600000` }, held: (out) => /workflow-step-pause/.test(out) })
+const heldDecision = (fate: 'before' | 'after') => (): Hold => { const hop = dbHold(url!, fate); return { env: { DATABASE_URL: hop.url() }, held: hop.held, close: hop.close } }
+const retried = (out: string) => /"attempts":([2-9]|\d\d+),"replayed":true/.test(out) ? undefined : 'the submit was not retried after the API died mid-way'
 const CRASHES: Crash[] = [
   // The probe returns the pid its identity step ran on: the step that paused must have run again, on the new worker.
-  { tag: 'crash-probe', victim: 'worker', ...pausedAfter('learningWorkerIdentityStep'), check: (out, killed) => {
+  { tag: 'crash-probe', victim: 'worker', hold: pausedAfter('learningWorkerIdentityStep'), check: (out, killed) => {
     const ranOn = Number(/→ \{"before":\{"pid":(\d+)/.exec(out)?.[1])
     return Number.isInteger(ranOn) && !killed.has(ranOn) ? undefined : `the probe reports pid ${ranOn}, a killed worker's`
   } },
-  { tag: 'crash-handler', victim: 'worker', ...pausedAfter('prepareLearningCliVectorE2EStep:compensate'),
-    check: (out) => /"handlerRuns":2\b/.test(out) ? undefined : 'the failure handler did not run again on the new worker' },
-  // The stub holds otherOperator's submit between its feedback write and its decision write: the retry finds the
-  // feedback stored (a replay) and decides.
-  { tag: 'crash-submit', victim: 'api', env: { LEARNER_SCENARIO_HOLD_SUBMIT_FOR: `otheroperator@${DOMAIN}` }, held: /scenario-hold/,
-    check: (out) => /"attempts":([2-9]|\d\d+),"replayed":true/.test(out) ? undefined : 'the submit was not retried after the API died mid-way' },
+  // The run ends compensated only if the new worker ran the handler step the killed one held unrecorded.
+  { tag: 'crash-handler', victim: 'worker', hold: pausedAfter('prepareLearningCliVectorE2EStep:compensate'), check: () => undefined },
+  // The API dies with the feedback stored and the decision not (before) or committed and unanswered (after).
+  { tag: 'crash-submit-before', victim: 'api', hold: heldDecision('before'), check: retried },
+  { tag: 'crash-submit-after', victim: 'api', hold: heldDecision('after'), check: retried },
 ]
 
 const args = process.argv.slice(2)
@@ -72,7 +102,7 @@ const ENV: Record<string, string | undefined> = {
   LEARNING_PAUSE_FILE: join(WORK, 'no-pause'), LEARNER_LANGFUSE_ENV_FILE: join(WORK, 'no-langfuse.env'), LEARNER_ATTEMPT_POLL_MS: '100',
   LEARNER_POOL_MAX: '6', LEARNER_BOSS_POOL_MAX: '3', PIKKU_MAX_CPUS: process.env.PIKKU_MAX_CPUS ?? '2',
   // No paid CLI ever runs here: `claude` and `codex` fail every call.
-  CLAUDE_CLI_BIN: '/bin/false', CODEX_CLI_BIN: '/bin/false', AGY_CLI_BIN: '/bin/false', LEARNER_SCENARIO_STUB_DIR: join(WORK, 'stub'),
+  CLAUDE_CLI_BIN: '/bin/false', CODEX_CLI_BIN: '/bin/false', AGY_CLI_BIN: '/bin/false', LEARNING_ANTHROPIC_LOG_ROOT: join(WORK, 'home/.claude/projects'),
 }
 
 let worker: ReturnType<typeof launch> | undefined
@@ -80,14 +110,14 @@ let workers = 0
 let api: ReturnType<typeof launch> | undefined
 let apis = 0
 const startApi = async (extra: Record<string, string> = {}) => {
-  api = launch(['dev', '--no-watch', '--no-hmr', '--no-frontends', '--port', String(PORT), '--platform-services', PLATFORM_SERVICES, '--platform-services', STUB_SERVICES],
+  api = launch(['dev', '--no-watch', '--no-hmr', '--no-frontends', '--port', String(PORT), '--platform-services', PLATFORM_SERVICES],
     { ...ENV, LEARNER_RUNTIME_ROLE: 'api', ...extra }, join(WORK, `api-${++apis}.log`))
   const a = api
   await until('API health', 300_000, async () => { if (a.exitCode !== null) throw new Error(`api exited ${a.exitCode}`); return (await fetch(`${BASE}/api/health`)).ok })
   return a
 }
 const startWorker = async (extra: Record<string, string> = {}) => {
-  worker = launch(['dev', '--serve-only', '--no-watch', '--port', '0', '--platform-services', PLATFORM_SERVICES, '--platform-services', STUB_SERVICES],
+  worker = launch(['dev', '--serve-only', '--no-watch', '--port', '0', '--platform-services', PLATFORM_SERVICES],
     { ...ENV, LEARNER_RUNTIME_ROLE: 'learning-worker', ...extra }, join(WORK, `worker-${++workers}.log`))
   const w = worker
   await until('the worker to start', 120_000, () => { if (w.exitCode !== null) throw new Error(`worker exited ${w.exitCode}`); return /pikku: ready on/.test(w.output()) })
@@ -120,11 +150,13 @@ try {
     // A victim that holds the step after its effect, before what records it, for 10 minutes.
     const start = crash.victim === 'api' ? startApi : startWorker
     await stop(crash.victim === 'api' ? api : worker)
-    const victim = await start(crash.env)
+    const hold = crash.hold()
+    const victim = await start(hold.env)
     const run = runScenarios(['--tags', crash.tag])
-    await until(`${crash.tag}: the ${crash.victim} to hold mid-step`, 180_000, () => crash.held.test(victim.output()))
+    await until(`${crash.tag}: the ${crash.victim} to hold mid-step`, 180_000, () => hold.held(victim.output()))
     const killed = new Set(Bun.spawnSync(['ps', '-o', 'pid=', '-g', String(victim.pid)]).stdout.toString().split('\n').map(Number).filter(Boolean))
     await stop(victim, signal)
+    hold.close?.()
     console.log(`crash ${crash.tag}: ${signal} to the ${crash.victim} (pids ${[...killed].join(', ')}) mid-step; starting a new one`)
     await start()
     const crashed = await run

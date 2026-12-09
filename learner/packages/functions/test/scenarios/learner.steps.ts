@@ -38,13 +38,14 @@ export const showsNoProblems = pikkuScenarioStep<{ run: { status: string; proble
   },
 })
 
-export const failedOnTheCall = pikkuScenarioStep<{ run: { status: string; error: string | null; callAttempts: number; cliCompletedAt: string | null; cleanedAt: string | null; cleanupCounts: Record<string, unknown> } }, { handlerRuns: number }>({
+export const failedOnTheCall = pikkuScenarioStep<{ run: { status: string; error: string | null; callAttempts: number; cliCompletedAt: string | null; cleanedAt: string | null } }, { error: string }>({
   name: 'failedOnTheCall',
   description: 'a CLI vector run failed on its one model call, and its handler recorded that call\'s error and cleaned it',
   template: 'the handler recorded the model call\'s error once, after one call',
   default: async (_services, { run }) => {
-    if (run.status !== 'failed' || run.callAttempts !== 1 || run.cliCompletedAt !== null || !run.cleanedAt || run.error !== 'Error: the stub model call failed') throw new Error(`run ${JSON.stringify(run)}`)
-    return { handlerRuns: Number(run.cleanupCounts.handlerRuns) }
+    // ALL-TBD: call() first stores the CLI's thrown plain object as "[object Object]"; the handler's message replaces it.
+    if (run.status !== 'failed' || run.callAttempts !== 1 || run.cliCompletedAt !== null || !run.cleanedAt || !run.error?.startsWith('Error: claude CLI exited with code 1')) throw new Error(`run ${JSON.stringify(run)}`)
+    return { error: run.error }
   },
 })
 
@@ -97,18 +98,24 @@ export const answersTheStoredDecision = pikkuScenarioStep<{ first: Submitted; re
   },
 })
 
-/** The hook's submit on a new turn of `turn`'s concept: a submit whose reply is lost (the API died) is sent again. */
-export const retriesALostReply = pikkuScenarioStep<{ turn: Turn }, { turn: Turn; submitted: Submitted; attempts: number }>({
+/**
+ * The hook's submit on a new turn of `turn`'s concept, sent again while its reply is lost (the API died). Its session id
+ * starts `scenario-lost-reply-`, which is how scripts/scenarios.ts finds its decision write. With `probesOffAfterLoss`,
+ * probing and injection go off before the first resend: a resend that still carries the probe answers the stored decision.
+ */
+export const retriesALostReply = pikkuScenarioStep<{ turn: Turn; probesOffAfterLoss: boolean }, { turn: Turn; submitted: Submitted; attempts: number }>({
   name: 'retriesALostReply',
   description: 'begins a turn on the concept and submits it as the hook does, sending it again while the reply is lost, until it is answered with a blind probe',
   template: 'submits a turn on that concept until a reply comes, and it carries a blind probe',
   virtualUser: true,
-  default: async (_services, { turn: probed }, { virtualUser }) => {
-    const turn = { ...probed, sessionId: `scenario-probe-${crypto.randomUUID()}`, turnId: crypto.randomUUID() }
+  default: async (_services, { turn: probed, probesOffAfterLoss }, { virtualUser }) => {
+    const turn = { ...probed, sessionId: `scenario-lost-reply-${crypto.randomUUID()}`, turnId: crypto.randomUUID() }
     await virtualUser.invoke('beginLearningFeedbackTurn', { sessionId: turn.sessionId, turnId: turn.turnId, message: `Please help me with ${turn.matches[0]!.conceptId} in this code.`, foundationFirst: true })
     const deadline = Date.now() + 300_000
+    let probesOff = !probesOffAfterLoss
     for (let attempts = 1; ; attempts++) {
       try {
+        if (attempts > 1 && !probesOff) probesOff = Boolean(await virtualUser.invoke('saveLearningPolicyFunction', { blindProbes: false, injectionRate: 0 }))
         const submitted = await virtualUser.invoke('submitLearningTurnFeedback', turn as never) as Submitted
         if (!submitted.guidance.context.includes('Blind probe: {"conceptId":')) throw new Error(`no blind probe: ${submitted.guidance.decision} ${submitted.guidance.conceptIds}`)
         return { turn, submitted, attempts }
