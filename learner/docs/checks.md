@@ -105,7 +105,6 @@ can block a merge.
 | Check | Why not in a tier | When to run it |
 |---|---|---|
 | `bun run gate` | boots the API + worker, needs `/etc/learner/*.env` and a free :3010 | by hand, before a release |
-| `bun run scenarios` | boots its own API (`pikku dev`) + worker on a throwaway Postgres, then kills the worker twice | by hand, after a change to a workflow, step, queue job or a flow a scenario covers |
 | `bun run build:web` | the UI build; typecheck already covers its types | when you touch `apps/web` build config |
 | `bun run test:python`, `integrations/*` | separate toolchains, rarely changed | when you touch them |
 | lint / format | there is no linter in this repo; adding one is its own decision | — |
