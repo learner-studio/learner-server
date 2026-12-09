@@ -26,11 +26,11 @@ too: the pass tells the step, resumes the run, and the unwind finishes.
 
 ## Regression tests in learner
 
-`learner/packages/functions/test/failure-handlers.test.ts`: a real worker (`pikku serve`) holds each of the two
-failure handlers mid-write on a lock, is killed (SIGKILL and SIGTERM), and a new worker finishes the run to one
-effect. Without the patch both SIGKILL cases time out with the run `compensating` and the compensate step `running`.
+`learner/packages/functions/test/pikku-patches.test.ts`:
 
-`learner/packages/functions/test/child-claim.test.ts`, "killed between the writes while the parent was compensating":
-a parent set `compensating` with its child step `running` and the child `completed`; startup recovery tells the step
-(`succeeded`) and the run leaves `compensating`, with one child. Without the `findStalledRunIds` change the run is
-still `compensating` after 60 s.
+- "a worker killed mid-unwind (a compensate step running, no lease): the compensating run is listed (#31)". Without
+  the `findIdleRunIds` change the run is not listed, so nothing drives it again.
+- "a compensating parent waiting on its settled child is told too": the step gets the child's outcome. Without the
+  `findStalledRunIds` change it stays `running`.
+
+(The process-kill version, a real worker killed mid-handler, was `failure-handlers.test.ts`, removed by ALL-227.)

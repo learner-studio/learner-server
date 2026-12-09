@@ -28,9 +28,9 @@ Before the ordinary claim, `claimStepForExecution` reads the step and its curren
 
 ## Regression tests in learner
 
-`learner/packages/functions/test/child-claim.test.ts`, "the step claim never starts a second child" cases and
-"killed between starting the child and recording it". Each also runs the original claim on an identical row, which
-starts the second child.
+`learner/packages/functions/test/pikku-patches.test.ts`, "the claim never starts a second child (fix c)": among them "killed between starting
+the child and recording it". The cases that would start a second child also run the original claim on an identical
+row, which does.
 
 ## Cost of the adoption lookup
 

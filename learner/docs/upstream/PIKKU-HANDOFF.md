@@ -66,7 +66,7 @@ Each item's number is its entry in Learner's `CLEANUP.md`.
 | 31 | kysely: recovery | A worker killed mid-unwind leaves the run `compensating` for good | fixed by patch | kysely |
 | 33 | kysely: schema | The child-adoption lookup needs an index on `wire::jsonb->>'parentStepId'` | Learner migration 0050 | — |
 | 24 | cli | `pikku dev` / `pikku serve` always bind 127.0.0.1 | fixed by patch | cli |
-| 28 | core: retry | A step's retry is two writes; a kill between them fails the run | fix-up in worker `afterStart` | — |
+| 28 | core: retry | A step's retry is two writes; a kill between them fails the run | fix-up in worker `beforeStart` | — |
 | 29 | deploy-standalone | `schedulerService` starts on every role and stops after pg-boss | rebinding in `services.ts` | — |
 | 17 | core: validation | Zod refinements, transforms and nested defaults never run | 30 manual `parse` calls | — |
 | 18 | types | A step's result is typed from the schema's input side | 3 `Output.parse` calls | — |
@@ -397,9 +397,8 @@ started from a step names its parent. Learner used to work around this with a `P
 - A wire that names its own `parentRunId` keeps it.
 - With no `options.wire`, nothing changes.
 
-**Regression test.** `learner/packages/functions/test/restart-recovery.test.ts`, "a run started from inside a
-workflow step names that step's run as its parent, even with an explicit wire". It fails unpatched and passes
-patched.
+**Regression test.** `learner/packages/functions/test/pikku-patches.test.ts`, "rpc.startWorkflow from inside a step names that step's run as the
+parent, even with an explicit wire". It fails unpatched and passes patched.
 
 ### 4.2 Concurrent orchestration passes of one run renumber its looped steps (core patch)
 
@@ -447,8 +446,7 @@ The result is merged with the original idle-run query (`findIdleRunIds`).
 **Upstream suggestion.** Make the child's settle and the parent step's update one transaction. Failing that, treat
 "step has a settled child" as not in flight in the recovery query.
 
-**Regression tests.** In `learner/packages/functions/test/child-claim.test.ts`, the "killed between the writes" and
-"one failed write of the parent step" cases.
+**Regression tests.** In `learner/packages/functions/test/pikku-patches.test.ts`, "recovery tells a parent whose child settled without telling it".
 
 ### 4.4 A fan-out of child workflows starts children twice (kysely patch)
 
@@ -478,12 +476,9 @@ claims:
 **Upstream suggestion.** Store the parent step id in its own indexed column, as `parent_run_id` is (see #33). Make
 "start child" and "record `childRunId`" atomic, or idempotent on `(parentStepId, attempt)`.
 
-**Regression tests.** In `child-claim.test.ts`:
-
-- The "the step claim never starts a second child" cases.
-- "killed between starting the child and recording it".
-
-Each case also runs the original claim on an identical row, to show that it starts the second child.
+**Regression tests.** In `pikku-patches.test.ts`, "the claim never starts a second child (fix c)", among them "killed
+between starting the child and recording it". The cases that would start a second child also run the original claim
+on an identical row, to show that it does.
 
 ### 4.5 A worker killed mid-unwind leaves the run `compensating` for good (#31, kysely patch)
 
@@ -508,10 +503,9 @@ A second form: a run that goes `compensating` while a forward child step is in f
 
 **Regression tests.**
 
-- `learner/packages/functions/test/failure-handlers.test.ts`: a real `pikku serve` worker is held mid-write by a lock
-  and killed (SIGKILL and SIGTERM). A new worker finishes the run with one effect. Unpatched, both SIGKILL cases time
-  out with the run `compensating`.
-- In `child-claim.test.ts`, "killed between the writes while the parent was compensating".
+- In `pikku-patches.test.ts`, "a worker killed mid-unwind (a compensate step running, no lease): the compensating run
+  is listed (#31)". Unpatched, the run is not listed.
+- In `pikku-patches.test.ts`, "a compensating parent waiting on its settled child is told too".
 
 ### 4.6 `pikku dev` / `pikku serve` always bind 127.0.0.1 (#24, cli patch)
 
@@ -536,8 +530,9 @@ These have no patch. Each workaround is Learner code that should be deleted once
 **What happens.** A step's retry is `setStepError`, then `createRetryAttempt` (in core's `workflow-step-retry.js`).
 A process that dies between the two leaves the step `failed` with attempts left, and replay then fails the whole run.
 
-**Learner's workaround.** The worker lifecycle's `afterStart` (`learner/packages/functions/src/lifecycle.ts`) runs
-under Learner's role fence, before Pikku's recovery:
+**Learner's workaround.** The worker lifecycle's `beforeStart` (`learner/packages/functions/src/lifecycle.ts`) calls
+`retryInterruptedSteps` (`learner/packages/core/src/lib/workflow/workflow-runs.ts`) under Learner's role fence, before
+Pikku's recovery:
 
 ```ts
 for (let offset = 0, page; (page = await workflowRunService.listRuns({ status: 'running', limit: 500, offset })).length; offset += 500) {
@@ -552,7 +547,8 @@ for (let offset = 0, page; (page = await workflowRunService.listRuns({ status: '
 - Make the two writes one.
 - Have replay take back a `failed` step with attempts left.
 
-**Guard test.** restart-recovery, "a worker killed between a step's error and its retry write".
+**Guard test.** `learner/packages/core/src/lib/workflow/workflow-runs.test.ts`, "a step left failed between its error
+and its retry write gets its retry".
 
 ### 5.2 The standalone build starts `schedulerService` everywhere and stops it in the wrong order (#29)
 
@@ -628,7 +624,7 @@ message. The worker started with no queues and no fence, and every restart test 
 names that key.
 
 **Learner's workaround.** `PIKKU_INSPECTOR=go` in every package script, the systemd units and
-`test/pikku-serve.ts`.
+`scripts/stack.ts`.
 
 **Fix in Pikku.** Accept the config key, and make the default inspector load these schemas under Bun.
 
@@ -728,18 +724,18 @@ For each upstream fix, the matching Learner change, and the Learner test that mu
 
 | Upstream fix | Learner change | Test that must stay green |
 |---|---|---|
-| core: `startWorkflow` merges `parentRunId` (4.1) | Drop the rpc-runner hunk of the core patch | restart-recovery "names that step's run as its parent" |
+| core: `startWorkflow` merges `parentRunId` (4.1) | Drop the rpc-runner hunk of the core patch | pikku-patches "names that step's run as the parent" |
 | core: one orchestration pass per run (4.2) | Drop the `runWorkflowJob` hunk | `workflow-orchestration-serial.test.ts` |
-| kysely: settled-child recovery (4.3) | Drop `findStalledRunIds`, `tellParentOfChild` and `stepAttemptStart` | child-claim "killed between the writes", "one failed write" |
-| kysely: claim adopts the child (4.4), plus a parent-step column (5.9) | Drop `claimStepForExecution` and `adoptChildRun`; add a migration that drops index 0050 | child-claim "never starts a second child", "killed between starting the child and recording it" |
-| kysely: recovery covers `compensating` (4.5) | Drop the `findIdleRunIds` change | `failure-handlers.test.ts` (SIGKILL cases), child-claim "while the parent was compensating" |
+| kysely: settled-child recovery (4.3) | Drop `findStalledRunIds`, `tellParentOfChild` and `stepAttemptStart` | pikku-patches "recovery tells a parent whose child settled" |
+| kysely: claim adopts the child (4.4), plus a parent-step column (5.9) | Drop `claimStepForExecution` and `adoptChildRun`; add a migration that drops index 0050 | pikku-patches "the claim never starts a second child" |
+| kysely: recovery covers `compensating` (4.5) | Drop the `findIdleRunIds` change | pikku-patches "a worker killed mid-unwind", "a compensating parent … is told too" |
 | cli: `--host` or `HOST` (4.6) | Drop the cli patch; adjust `docker/compose.yml` if the name changes | Compose smoke test |
-| core: retry in one write (5.1) | Delete the `afterStart` retry loop in `lifecycle.ts` | restart-recovery "killed between a step's error and its retry write" |
+| core: retry in one write (5.1) | Delete `retryInterruptedSteps` and its call in `lifecycle.ts` | `workflow-runs.test.ts` "a step left failed between its error and its retry write" |
 | standalone scheduler contract (5.2) | Delete the `schedulerService.start` rebinding in `services.ts` | Standalone smoke run: API role runs no schedule; clean SIGTERM |
 | Standard Schema at run time (5.3) | Delete `parseInput` (23 calls) and the 7 step `parse` calls | Function input tests (422 on a refinement) |
 | Step output typing (5.4) | Delete 3 `Output.parse` calls | `bun run typecheck` |
-| Duplicate-lifecycle error (5.5) | Optional: keep `**/*.fixture.ts` in `ignoreFiles` | Sim test worker boots with queues |
-| Inspector under Bun plus config key (5.6) | Remove `PIKKU_INSPECTOR=go` from scripts, units and `test/pikku-serve.ts` | `pikku serve` boot; full suite |
+| Duplicate-lifecycle error (5.5) | Optional: keep `**/*.fixture.ts` in `ignoreFiles` | `pikku serve` boots with queues |
+| Inspector under Bun plus config key (5.6) | Remove `PIKKU_INSPECTOR=go` from scripts, units and `scripts/stack.ts` | `pikku serve` boot; full suite |
 | Backend name for config and lifecycle (5.7) | Replace `LEARNER_RUNTIME_ROLE` with the backend name | Deploy health and worker heartbeat |
 | One generated tree (5.8) | Drop `-o` from migrate and the second clear in the deploy | `bun run typecheck` after `pikku all` |
 | More column types (5.10) | Turn the 23 `declareOnly` tables into declarations | `db/tables.test.ts` (no drift) |
