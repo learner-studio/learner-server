@@ -16,13 +16,14 @@ export function listFileEntries(text: string): string[] {
   return text.split('\n').map((line) => line.replace(/#.*/, '').trim()).filter(Boolean)
 }
 
-/** Paths from a PR description: the lines after `Required-Tests:` up to the first blank or non-path line. */
+/** Paths from a PR description: the lines after `Required-Tests:` up to the first blank, code-fence or non-path line. */
 export function prBodyEntries(body: string): string[] {
   const lines = body.replace(/\r/g, '').split('\n')
   const start = lines.findIndex((line) => /^\s*Required-Tests:\s*$/i.test(line))
   if (start < 0) return []
   const entries: string[] = []
   for (const line of lines.slice(start + 1)) {
+    if (line.trim().startsWith('```')) break
     const entry = line.trim().replace(/^[-*]\s+/, '').replace(/^`(.*)`$/, '$1').trim()
     if (!entry || /\s/.test(entry)) break
     entries.push(entry)
