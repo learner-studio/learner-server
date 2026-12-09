@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# pre-push: typecheck + the full test suite, side by side. Target: under a minute
-# (measured 2026-10-27: typecheck 15s + suite 44s run alone; 33s side by side).
+# pre-push: typecheck + the REQUIRED tests, side by side. Target: under a minute.
+#
+# No test runs by default: only the files the reviewer or the owner listed in
+# learner/ci/required-tests.txt (empty by default: "0 tests required"). The full
+# suite is a manual/scheduled run: bun learner/scripts/run-tests.ts --all
 #
 # The same two checks CI runs, on the same kind of database (fresh, postgres:17, en_US.utf8),
 # so a push that passes here should pass there.
@@ -42,7 +45,7 @@ case $state in
   behind) pikku_update; echo "[pre-push] ✗ @pikku/* is behind the newest release: run 'bun run pikku update --update', match the root overrides, bun install" >&2; exit 1 ;;
   *) echo "[pre-push] ✗ 'pikku update --json' gave no report" >&2; exit 1 ;;
 esac
-echo "[pre-push] typecheck + tests in parallel"
+echo "[pre-push] typecheck + required tests in parallel"
 bun learner/scripts/typecheck.ts > "$log_dir/typecheck" 2>&1 & tc=$!
 # Tests run on a fresh database in CI's own Postgres image and locale (learner/scripts/test-clean-db.ts):
 # the shared C.UTF-8 learner_test let two classes of CI failure through (docs/checks.md).
@@ -59,4 +62,4 @@ if [ $tc_rc -ne 0 ]; then cat "$log_dir/typecheck"; echo "[pre-push] ✗ typeche
 if [ $ts_rc -ne 0 ]; then cat "$log_dir/test"; echo "[pre-push] ✗ tests failed" >&2; fi
 if [ $tc_rc -ne 0 ] || [ $ts_rc -ne 0 ]; then exit 1; fi
 tail -1 "$log_dir/test"
-echo "[pre-push] ✓ typecheck + tests green"
+echo "[pre-push] ✓ typecheck + required tests green"

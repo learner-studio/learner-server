@@ -1,5 +1,7 @@
 # CI: the pre-merge check. Same two checks as the pre-push hook, but on the
 # exact commit, from a clean checkout, so nothing on a dev box can make it pass.
+# `test` runs ONLY the required tests: learner/ci/required-tests.txt plus a PR's
+# `Required-Tests:` block (empty by default: "0 tests required", green).
 # The `main` ruleset requires both jobs to be green before a PR can merge.
 # Details: learner/docs/checks.md
 name: ci
@@ -60,4 +62,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun learner/scripts/migrate.ts --test
       # Not `bun run test`: that script reads /etc/learner/db.env, which only the dev box has.
+      # The PR body reaches the script through env only, never interpolated into the shell.
       - run: bun learner/scripts/run-tests.ts
+        env:
+          REQUIRED_TESTS_PR_BODY: ${{ github.event.pull_request.body }}

@@ -129,7 +129,7 @@ To capture another machine's sessions, mint a device key on the server with
 | Tier | Runs |
 |---|---|
 | pre-commit | the tests next to the staged files |
-| pre-push | `typecheck` + the full suite |
+| pre-push | `typecheck` + the required tests (`learner/ci/required-tests.txt`, empty by default) |
 | CI | the same, on a clean checkout with a throwaway Postgres |
 | `bun run gate` (by hand) | the runtime against a real stack: API, upload, uploader CLI, queue, hook round trip, and a durable workflow that survives `kill -9` |
 

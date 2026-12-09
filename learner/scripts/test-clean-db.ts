@@ -19,9 +19,25 @@
 //
 //   bun scripts/test-clean-db.ts [run-tests args...]
 //   exit 3: Docker is not available (the hook then falls back to learner_test and says so)
+// With no args it runs the required tests only (run-tests.ts); an empty list exits 0, and a listed path that cannot
+// run exits 1, both before Docker is touched.
 import { $ } from 'bun'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { REQUIRED_TESTS_FILE, readRequiredTests } from './required-tests.js'
+
+if (process.argv.length <= 2 && !process.env.LEARNER_CI_SLOT) {
+  const { entries, errors } = readRequiredTests()
+  if (errors.length) {
+    console.error(`Required tests that cannot run (${REQUIRED_TESTS_FILE}):`)
+    for (const e of errors) console.error(`  ${e}`)
+    process.exit(1)
+  }
+  if (!entries.length) {
+    console.log(`0 tests required (${REQUIRED_TESTS_FILE} is empty)`)
+    process.exit(0)
+  }
+}
 
 const ROOT = join(import.meta.dir, '..')
 const CONTAINER = 'learner-ci-pg'
