@@ -11,12 +11,12 @@
 //   durable  a workflow sleeping across `kill -9` of its worker completes on a NEW worker
 //   pairing  scripts/pairing-server.ts --check in both configurations (same-machine, remote via nginx), test DB
 // Writes only throwaway rows (a hook event, a feedback turn, a probe run). Never prints the key.
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { READAI_WEBHOOK_TEST_PAYLOAD } from '@learner/contract'
+import { PLATFORM_SERVICES, ROOT, killOnInterrupt, launch as launchPikku, stop, until } from './stack.js'
 
-const ROOT = join(import.meta.dir, '..')
 const PORT = Number(process.env.LEARNER_PORT ?? 3010)
 const BASE = `http://127.0.0.1:${PORT}`
 // The pairing harness's own servers (remote uses this and the next port).
@@ -29,16 +29,6 @@ const CONCEPT = 'data-storage-indexes--b-tree-index'
 
 const runtimes = process.argv.slice(2).length ? process.argv.slice(2) : ['pikku']
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-async function until<T>(what: string, timeoutMs: number, probe: () => Promise<T | undefined | null | false>): Promise<T> {
-  const deadline = Date.now() + timeoutMs
-  let last: unknown
-  for (;;) {
-    try { const value = await probe(); if (value) return value } catch (error) { last = error }
-    if (Date.now() > deadline) throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}${last ? `: ${(last as Error).message}` : ''}`)
-    await sleep(500)
-  }
-}
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
 }
@@ -62,31 +52,14 @@ async function sql(query: string): Promise<string> {
 }
 const literal = (value: string) => `'${value.replace(/'/g, "''")}'`
 
-/** A launcher process in its own group, so teardown reaches the process the launcher starts. */
-function launch(command: 'api' | 'worker', log: string, uploads: string): ChildProcess {
-  const out = Bun.file(log).writer()
-  const child = spawn('bun', [join(ROOT, '../node_modules/@pikku/cli/dist/bin/pikku.js'), 'serve', '--port', command === 'api' ? String(PORT) : '0', '--platform-services', './packages/functions/src/platform-services.ts'], {
-    cwd: ROOT, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, PIKKU_INSPECTOR: 'go', LEARNER_RUNTIME_ROLE: command === 'api' ? 'api' : 'learning-worker', LEARNER_WEB_DIST: join(ROOT, '../studio/apps/web/dist'), LEARNER_TRANSCRIPT_UPLOAD_ROOT: uploads,
-      // The DB is shared with the dev stack: a gate worker running its schedules starts
-      // runs (the singleton archive sweep) that only its runtime may resume, and they
-      // block the dev worker's schedule until they go stale.
-      LEARNER_SCHEDULES_ENABLED: 'false' },
-  })
-  child.stdout!.on('data', (chunk) => out.write(chunk))
-  child.stderr!.on('data', (chunk) => out.write(chunk))
-  launched.add(child)
-  child.on('exit', () => { out.end(); launched.delete(child) })
-  return child
-}
-/** Every API and worker the gate has running; an interrupted gate kills these first. */
-const launched = new Set<ChildProcess>()
-async function stop(child: ChildProcess | undefined, signal: NodeJS.Signals = 'SIGTERM') {
-  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return
-  const exited = new Promise((r) => child.once('exit', r))
-  try { process.kill(-child.pid, signal) } catch { return }
-  await Promise.race([exited, sleep(15_000).then(() => { try { process.kill(-child.pid!, 'SIGKILL') } catch { /* gone */ } })])
-}
+/** The API or a worker as the units run it (`pikku serve`), in its own process group (stack.ts). */
+const launch = (command: 'api' | 'worker', log: string, uploads: string): ChildProcess =>
+  launchPikku(['serve', '--port', command === 'api' ? String(PORT) : '0', '--platform-services', PLATFORM_SERVICES], {
+    ...process.env, LEARNER_RUNTIME_ROLE: command === 'api' ? 'api' : 'learning-worker', LEARNER_WEB_DIST: join(ROOT, '../studio/apps/web/dist'), LEARNER_TRANSCRIPT_UPLOAD_ROOT: uploads,
+    // The DB is shared with the dev stack: a gate worker running its schedules starts
+    // runs (the singleton archive sweep) that only its runtime may resume, and they
+    // block the dev worker's schedule until they go stale.
+    LEARNER_SCHEDULES_ENABLED: 'false' }, log)
 
 type Workers = { processes: { role: string; pid: number; live: boolean }[] }
 /** True when `pid` is `root` or runs under it: the only workers the gate may watch or kill. */
@@ -273,11 +246,7 @@ if (devWorker) {
 // An interrupted gate skips gate()'s finally. Its children are detached, so they
 // would outlive it, and an orphaned gate worker keeps the role fence that the
 // restarted dev worker waits on: kill them (process groups) BEFORE resuming it.
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => {
-  for (const child of launched) try { process.kill(-child.pid!, 'SIGKILL') } catch { /* gone */ }
-  resumeDevWorker()
-  process.exit(130)
-})
+killOnInterrupt(resumeDevWorker)
 const report = []
 try {
   for (const runtime of runtimes) {
