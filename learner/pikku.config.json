@@ -24,5 +24,18 @@
     "workflow": false,
     "agent": false,
     "meshRpc": true
+  },
+  "scenarios": {
+    "emailDomain": "scenario.learner.invalid"
+  },
+  "environments": {
+    "local": {
+      "backends": {
+        "api": {
+          "signInPath": "/api/auth/sign-in/virtual-user",
+          "url": "http://127.0.0.1:3019"
+        }
+      }
+    }
   }
 }

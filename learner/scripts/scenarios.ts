@@ -1,0 +1,103 @@
+// Learner's scenarios (packages/functions/test/scenarios) against a running server: an API (`pikku dev`, virtual-user
+// sign-in on) and a worker, both on DATABASE_URL, then `pikku scenario run local`. Every assertion goes through the API.
+//
+//   DATABASE_URL=postgres://…/<throwaway> bun learner/scripts/scenarios.ts [--flows a,b] [--features f] [--no-crash]
+//
+// DATABASE_URL must be a throwaway database (it is migrated, and the scenarios write to it): never the live `learner`,
+// `learner_test` or `learner_sim`. LEARNER_PORT (default 3019) is the API's port; the dev API holds 3010.
+//
+// The crash proof (tag `crash`) runs after the rest, once per signal: the worker is started with a fault pause after a
+// step's side effect, the scenario starts its run, and this script kills the worker (SIGKILL, then SIGTERM) when the
+// pause is logged and starts a new one. The scenario passes only if the run then completes with one effect, over the API.
+import { mkdirSync, rmSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { join } from 'node:path'
+import { migrate } from './migrate.js'
+import { PIKKU, PLATFORM_SERVICES, ROOT, killOnInterrupt, launch, stop, until } from './stack.js'
+
+const args = process.argv.slice(2)
+const flag = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined }
+const PORT = Number(process.env.LEARNER_PORT ?? 3019)
+const BASE = `http://127.0.0.1:${PORT}`
+const url = process.env.DATABASE_URL
+const database = url ? new URL(url).pathname.slice(1) : ''
+if (!url || ['learner', 'learner_test', 'learner_sim', 'habits'].includes(database)) {
+  console.error(`scenarios: DATABASE_URL must name a throwaway database (got ${database || 'none'})`)
+  process.exit(2)
+}
+if (await fetch(`${BASE}/api/health`).then(() => true, () => false)) {
+  console.error(`scenarios: something already serves ${BASE}; set LEARNER_PORT to a free port`)
+  process.exit(2)
+}
+
+const WORK = join('/var/tmp/learner-scenarios', `${Date.now()}`)
+for (const dir of ['home', 'uploads', 'attempts', 'runtime']) mkdirSync(join(WORK, dir), { recursive: true })
+const DOMAIN = 'scenario.learner.invalid'
+// The server's whole configuration: nothing from /etc/learner. HOME is empty, so every transcript root is.
+const ENV: Record<string, string | undefined> = {
+  PATH: process.env.PATH, HOME: join(WORK, 'home'), DATABASE_URL: url, LEARNER_PORT: String(PORT), LEARNER_BASE_URL: BASE,
+  BETTER_AUTH_SECRET: randomBytes(24).toString('hex'), LEARNER_ADMIN_EMAILS: `operator@${DOMAIN},otheroperator@${DOMAIN}`,
+  LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNING_LOSSLESS_ARCHIVE_ENABLED: 'true', LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED: 'true',
+  LEARNER_TRANSCRIPT_UPLOAD_ROOT: join(WORK, 'uploads'), LEARNER_LLM_ATTEMPT_DIR: join(WORK, 'attempts'), LEARNER_RUNTIME_DIRECTORY: join(WORK, 'runtime'),
+  LEARNING_PAUSE_FILE: join(WORK, 'no-pause'), LEARNER_LANGFUSE_ENV_FILE: join(WORK, 'no-langfuse.env'), LEARNER_ATTEMPT_POLL_MS: '100',
+  LEARNER_POOL_MAX: '6', LEARNER_BOSS_POOL_MAX: '3', PIKKU_MAX_CPUS: process.env.PIKKU_MAX_CPUS ?? '2',
+}
+
+let worker: ReturnType<typeof launch> | undefined
+let workers = 0
+const startWorker = async (extra: Record<string, string> = {}) => {
+  worker = launch(['dev', '--serve-only', '--no-watch', '--port', '0', '--platform-services', PLATFORM_SERVICES],
+    { ...ENV, LEARNER_RUNTIME_ROLE: 'learning-worker', ...extra }, join(WORK, `worker-${++workers}.log`))
+  const w = worker
+  await until('the worker to start', 120_000, () => { if (w.exitCode !== null) throw new Error(`worker exited ${w.exitCode}`); return /pikku: ready on/.test(w.output()) })
+  return w
+}
+
+/** `pikku scenario run local` with `filters`; resolves to its exit code and output. */
+const runScenarios = (filters: string[]) => {
+  const proc = Bun.spawn(['bun', PIKKU, 'scenario', 'run', 'local', '--api-url', BASE, ...filters], { cwd: ROOT, env: { ...process.env, PIKKU_INSPECTOR: 'go' }, stdout: 'pipe', stderr: 'pipe' })
+  return Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]).then(([code, out, err]) => {
+    process.stdout.write(out)
+    if (code !== 0) process.stdout.write(err.slice(-4000))
+    return { code, out }
+  })
+}
+
+let api: ReturnType<typeof launch> | undefined
+killOnInterrupt()
+const outcomes: { name: string; ok: boolean }[] = []
+try {
+  await migrate(url)
+  api = launch(['dev', '--no-watch', '--no-hmr', '--no-frontends', '--port', String(PORT), '--platform-services', PLATFORM_SERVICES],
+    { ...ENV, LEARNER_RUNTIME_ROLE: 'api' }, join(WORK, 'api.log'))
+  await until('API health', 300_000, async () => { if (api!.exitCode !== null) throw new Error(`api exited ${api!.exitCode}`); return (await fetch(`${BASE}/api/health`)).ok })
+  await startWorker()
+
+  const only = [...(flag('--flows') ? ['--flows', flag('--flows')!] : []), ...(flag('--features') ? ['--features', flag('--features')!] : [])]
+  const plain = await runScenarios(only.length ? only : ['--exclude-tags', 'crash'])
+  outcomes.push({ name: 'scenarios', ok: plain.code === 0 })
+
+  if (!args.includes('--no-crash') && !only.length) for (const signal of ['SIGKILL', 'SIGTERM'] as const) {
+    // A worker that holds every probe identity step after its side effect, before its checkpoint, for 10 minutes.
+    await stop(worker)
+    const victim = await startWorker({ LEARNER_FAULT_PAUSE_AFTER_STEP_RPC: 'learningWorkerIdentityStep:600000' })
+    const run = runScenarios(['--tags', 'crash'])
+    await until('a step paused mid-checkpoint', 120_000, () => /workflow-step-pause/.test(victim.output()))
+    await stop(victim, signal)
+    console.log(`crash: ${signal} to worker pid ${victim.pid} mid-step; starting a new worker`)
+    await startWorker()
+    const crashed = await run
+    outcomes.push({ name: `crash ${signal}`, ok: crashed.code === 0 })
+  }
+} catch (error) {
+  console.log(`FAIL stack: ${(error as Error).message} (logs: ${WORK})`)
+  outcomes.push({ name: 'stack', ok: false })
+} finally {
+  await stop(worker)
+  await stop(api)
+}
+for (const o of outcomes) console.log(`${o.ok ? 'ok  ' : 'FAIL'} ${o.name}`)
+const ok = outcomes.length > 0 && outcomes.every((o) => o.ok)
+if (ok) rmSync(WORK, { recursive: true, force: true })
+else console.log(`logs: ${WORK}`)
+process.exit(ok ? 0 : 1)

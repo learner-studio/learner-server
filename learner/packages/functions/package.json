@@ -11,6 +11,7 @@
     "./pikku/*.js": "./.pikku/*.ts",
     "./pikku/*": "./.pikku/*/index.ts",
     "./src/*": "./src/*",
+    "./test/scenarios/*": "./test/scenarios/*",
     "./*": "./src/*"
   },
   "dependencies": {
@@ -33,7 +34,8 @@
   },
   "devDependencies": {
     "@pikku/cli": "0.12.221",
-    "@pikku/inspector": "0.12.126"
+    "@pikku/inspector": "0.12.126",
+    "@pikku/test": "0.12.1"
   },
   "scripts": {
     "prepare": "bun scripts/generate.ts",

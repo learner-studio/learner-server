@@ -83,6 +83,7 @@
       "devDependencies": {
         "@pikku/cli": "0.12.221",
         "@pikku/inspector": "0.12.126",
+        "@pikku/test": "0.12.1",
       },
     },
     "learner/packages/llm": {

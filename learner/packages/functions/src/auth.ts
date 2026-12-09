@@ -2,7 +2,9 @@ import { betterAuth } from 'better-auth'
 import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { apiKey } from '@better-auth/api-key'
 import { sql, type Kysely } from 'kysely'
+import { VIRTUAL_USER_SIGN_IN_OPT_IN_ENV, pikkuVirtualUser } from '@pikku/better-auth'
 import { pikkuBetterAuth } from '#pikku/auth'
+import { virtualUserList } from '#pikku/scenarios/pikku-virtual-users.gen.js'
 import type { DB } from '@learner/core/db/db.types.js'
 import type { Session } from '@learner/core/runtime/index.js'
 
@@ -86,10 +88,19 @@ export async function sessionForUser(kysely: Kysely<DB>, config: Pick<AuthConfig
  * write one set of `user`/`session`/`apikey` rows. The CLI generates the `/api/auth/**` routes from this export.
  * Google sign-in is on when the GOOGLE_OAUTH secret (`{ clientId, clientSecret }`) is set.
  */
-export const auth = pikkuBetterAuth(async ({ kysely, config, secrets }) => {
+export const auth = pikkuBetterAuth(async ({ kysely, config, secrets, variables }) => {
   const google = await secrets.hasSecret('GOOGLE_OAUTH') ? (await secrets.getSecret<GoogleProvider>('GOOGLE_OAUTH')).reveal() : undefined
+  const options = authOptions(kysely, config, (await secrets.getSecret('BETTER_AUTH_SECRET')).reveal() as string)
   return betterAuth({
-    ...authOptions(kysely, config, (await secrets.getSecret('BETTER_AUTH_SECRET')).reveal() as string),
+    ...options,
+    // Scenario sign-in (`pikku scenario run`, test/scenarios): the plugin registers its endpoints only under `pikku dev`
+    // or PIKKU_ALLOW_VIRTUAL_USER_SIGN_IN, and signs in only `virtualUser` rows, which only it creates. Production sets
+    // neither, so it has no such route. The scopes are still sessionForUser's.
+    plugins: [...options.plugins, pikkuVirtualUser({
+      verifyKey: await variables.get('VIRTUAL_USER_VERIFY_KEY'),
+      allowSignIn: await variables.get(VIRTUAL_USER_SIGN_IN_OPT_IN_ENV),
+      virtualUserSignIn: { virtualUsers: virtualUserList },
+    })],
     ...(google ? { socialProviders: { google } } : {}),
   })
 })
