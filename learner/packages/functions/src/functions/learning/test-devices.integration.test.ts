@@ -1,31 +1,34 @@
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { Client } from 'pg'
+import { DEVICE_GRANT_TYPE, DeviceCodeResponse, DeviceTokenResponse } from '@learner/contract'
 import { database } from '@learner/core/db/handle.js'
 import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
 import { graderNoise } from '@learner/core/lib/learning/grader-noise.js'
 import { masteryNotifications } from '@learner/core/lib/learning/mastery-notifications.js'
-import { NotFoundError, TooManyRequestsError } from '@learner/core/runtime/errors.js'
+import { ForbiddenError, NotFoundError, TooManyRequestsError, UnauthorizedError } from '@learner/core/runtime/errors.js'
 import type { Session } from '@learner/core/runtime/index.js'
-import { CI_MINT_EMAIL, createAuth, deviceEmail, sessionForUser } from '../../auth.js'
+import { CI_MINT_EMAIL, createAuth, deviceEmail, pairingSession, sessionForUser } from '../../auth.js'
 import { mintMachineKey } from '../../devices.js'
 import { resolveEndpoints } from '../../pairing.js'
-import { PairDesktopInput } from '@learner/contract'
-import { getLearnerDesktopStatus, getPairingEndpoints, pairDesktop, recordAppHeartbeat } from './learner-desktop.function.js'
+import { exchangeDeviceSession, getLearnerDesktopStatus, getPairingEndpoints, recordAppHeartbeat } from './learner-desktop.function.js'
 import { getBaselineStatus, getMasteryNotifications, masteryLearnerFor, recordNotificationFeedback } from './mastery-notifications.function.js'
 import { createTestDevice, MAX_LIVE_TEST_DEVICES, MAX_TEST_DEVICES_PER_HOUR, revokeTestDevice, SEED_QUOTE, seedMasteryGain, sweepTestDevices, TEST_DEVICE_GAIN_RULE } from './test-devices.function.js'
 import { call } from '../../../test/fixtures/call.js'
 
-// CI test devices end to end on a migrated database (docs/specs/server-desktop-pairing.md, round 2).
-// Keys and codes are throwaway, and still never printed: assertions compare them, they never show them.
-// The shared learner_test the pre-commit hook uses gets 0040 only at deploy; pre-push and CI migrate a fresh database.
+// Pairing through Better Auth's device authorization, and CI test devices, end to end on a migrated database
+// (docs/specs/server-desktop-pairing.md). Keys, tokens and codes are throwaway, and still never printed: assertions
+// compare them, they never show them. The shared learner_test gets new migrations only at deploy; pre-push and CI
+// migrate a fresh database.
 const migrated = process.env.TEST_DATABASE_URL
-  ? (await metaDbQuery<{ present: boolean }>(`SELECT to_regclass('public.learner_test_devices') IS NOT NULL AS present`)).rows[0]?.present === true
+  ? (await metaDbQuery<{ present: boolean }>(`SELECT to_regclass('public.device_code') IS NOT NULL AS present`)).rows[0]?.present === true
   : false
-describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
+describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
   const db = database()
   const secret = 'test-devices-integration-secret-0123456789'
-  const authConfig = { baseUrl: 'http://127.0.0.1:3010', adminEmails: [] as string[] }
+  const ADMIN = 'td-admin@admins.learner.invalid'
+  const authConfig = { baseUrl: 'http://127.0.0.1:3010', adminEmails: [ADMIN], pairingCodeTtlSeconds: 600, endpoints: { web: null } }
   const auth = createAuth(db.kysely, authConfig, secret)
   const logs: string[] = []
   const logger = { info: (o: unknown) => logs.push(JSON.stringify(o)), warn: () => {}, error: () => {}, debug: () => {} }
@@ -34,18 +37,60 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
   const ctx = (session?: Session) => ({ session }) as never
   /** A native function's body is typed `Out | void`; these call it directly with its output always returned. */
   const out = <T>(p: Promise<T | void>) => p as Promise<T>
-  const decode = (code: string) => JSON.parse(Buffer.from(code.slice('learner-pair-v1:'.length), 'base64url').toString()) as { apiUrl: string; clientId: string; apiKey: string }
   const sessionOf = async (key: string) => {
     const verified = await auth.api.verifyApiKey({ body: { key } })
     return verified.valid && verified.key ? sessionForUser(db.kysely, authConfig, verified.key.referenceId) : undefined
   }
-  const create = async (runId = 'run-1') => {
-    const created = await out(call(createTestDevice, services, { runId, ttlMinutes: 30 }, ctx()))
-    const payload = decode(created.pairingCode)
-    return { ...created, key: payload.apiKey, session: (await sessionOf(payload.apiKey))! }
+
+  // The device's side, over HTTP as the desktop calls it: no credential until the exchange.
+  const http = (path: string, body?: object, headers: Record<string, string> = {}) => auth.handler(new Request(`${authConfig.baseUrl}/api/auth${path}`, body
+    ? { method: 'POST', headers: { 'content-type': 'application/json', origin: authConfig.baseUrl, ...headers }, body: JSON.stringify(body) } : { headers }))
+  const requestCode = async (clientId: string) => DeviceCodeResponse.parse(await (await http('/device/code', { client_id: clientId })).json())
+  /** One poll, as a desktop waiting its interval makes it (the interval itself is Better Auth's). */
+  const poll = async (clientId: string, deviceCode: string) => {
+    await metaDbQuery(`UPDATE device_code SET last_polled_at = NULL WHERE device_code = $1`, [deviceCode])
+    const res = await http('/device/token', { grant_type: DEVICE_GRANT_TYPE, device_code: deviceCode, client_id: clientId })
+    return { status: res.status, body: await res.json() as Record<string, string> }
   }
+  /** The pairing session a token is, as the session middleware maps it. */
+  const asPairing = async (accessToken: string) => pairingSession((await auth.api.getSession({ headers: new Headers({ authorization: `Bearer ${accessToken}` }) }))!)!
+  const exchange = (session: Session, clientId: string) => out(call(exchangeDeviceSession, services, { clientId }, ctx(session)))
+
+  // The approver's side: a signed-in person (a Better Auth session, as the web app's cookie carries it).
+  const signedIn = async (email: string) => {
+    const user = await db.kysely.selectFrom('user').select('id').where('email', '=', email).executeTakeFirst()
+      ?? await db.kysely.insertInto('user').values({ id: randomUUID(), name: email, email, emailVerified: true, createdAt: new Date(), updatedAt: new Date() }).returning('id').executeTakeFirstOrThrow()
+    const s = await (await auth.$context).internalAdapter.createSession(user.id)
+    return new Headers({ authorization: `Bearer ${s.token}` })
+  }
+  const decide = async (headers: Headers, userCode: string, verdict: 'approve' | 'deny' = 'approve') => {
+    await auth.api.deviceVerify({ query: { user_code: userCode }, headers })
+    return verdict === 'approve' ? auth.api.deviceApprove({ body: { userCode }, headers }) : auth.api.deviceDeny({ body: { userCode }, headers })
+  }
+  let admin: Headers
+  let ciMint: Session
+
+  /** The whole flow for one device: a code, the approval, one poll, the exchange. */
+  const pair = async (clientId: string, approve: (userCode: string) => Promise<unknown>) => {
+    const code = await requestCode(clientId)
+    await approve(code.user_code)
+    const token = DeviceTokenResponse.parse((await poll(clientId, code.device_code)).body)
+    const { apiKey } = await exchange(await asPairing(token.access_token), clientId)
+    return { clientId, key: apiKey, session: (await sessionOf(apiKey))! }
+  }
+  const pairReal = (clientId: string) => pair(clientId, (userCode) => decide(admin, userCode))
+  const testId = (runId: string) => `ci-${runId}-${randomBytes(4).toString('hex')}`
+  const approveTest = (userCode: string, ttlMinutes = 30) => out(call(createTestDevice, services, { userCode, ttlMinutes }, ctx(ciMint)))
+  const create = async (runId = 'run-1') => {
+    let expiresAt = ''
+    const paired = await pair(testId(runId), async (userCode) => { expiresAt = (await approveTest(userCode)).expiresAt })
+    return { ...paired, expiresAt }
+  }
+  /** Approved, not exchanged: what createTestDevice alone leaves (the caps count these). */
+  const approved = async (runId: string) => approveTest((await requestCode(testId(runId))).user_code, 5)
   const seed = (clientId: string, conceptId?: string) => out(call(seedMasteryGain, services, { clientId, ...(conceptId ? { conceptId } : {}) }, ctx()))
   const userIdOf = async (clientId: string) => (await metaDbQuery<{ id: string }>(`SELECT id FROM "user" WHERE email = $1`, [deviceEmail(clientId)])).rows[0]?.id
+  const keysOf = async (clientId: string) => (await metaDbQuery(`SELECT 1 FROM apikey k JOIN "user" u ON u.id = k.reference_id WHERE u.email = $1`, [deviceEmail(clientId)])).rowCount
   /** Every row keyed to a user, as the purge must leave none. */
   const footprint = async (userId: string, clientId: string) => (await metaDbQuery<Record<string, number>>(`SELECT
       (SELECT count(*)::int FROM "user" WHERE id = $1) AS users, (SELECT count(*)::int FROM apikey WHERE reference_id = $1) AS keys,
@@ -55,27 +100,40 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
       (SELECT count(*)::int FROM learning_concept_assessment_replicate_summaries s JOIN learning_concept_assessment_runs r USING (run_id) WHERE r.user_id = $1) AS summaries,
       (SELECT count(*)::int FROM learner_desktop_devices WHERE client_id = $2) AS devices`, [userId, clientId])).rows[0]!
   const beat = (session: Session, clientId: string) => call(recordAppHeartbeat, services, { clientId, appVersion: 't', captureState: 'recording', outboxDepth: 0, detail: {} }, ctx(session))
+  const removeDevice = async (clientId: string) => {
+    const userId = await userIdOf(clientId)
+    await metaDbQuery(`DELETE FROM learner_desktop_devices WHERE client_id = $1`, [clientId])
+    if (userId) await metaDbQuery(`DELETE FROM "user" WHERE id = $1`, [userId]).then(() => metaDbQuery(`DELETE FROM apikey WHERE reference_id = $1`, [userId]))
+  }
   const wipe = async () => {
     await metaDbQuery(`UPDATE learner_test_devices SET expires_at = now() - interval '1 second' WHERE revoked_at IS NULL`)
     await call(sweepTestDevices, services, undefined, ctx())
     await metaDbQuery(`DELETE FROM learner_test_devices`)
+    await metaDbQuery(`DELETE FROM device_code`)
   }
+  beforeAll(async () => {
+    admin = await signedIn(ADMIN)
+    ciMint = (await sessionForUser(db.kysely, authConfig, (await mintMachineKey(db.kysely, auth, CI_MINT_EMAIL, 'ci-mint')).userId))!
+  })
   beforeEach(async () => { await wipe(); logs.length = 0 })
-  afterAll(wipe)
+  afterAll(async () => {
+    await wipe()
+    for (const email of [ADMIN, CI_MINT_EMAIL]) await metaDbQuery(`DELETE FROM apikey WHERE reference_id IN (SELECT id FROM "user" WHERE email = $1)`, [email])
+      .then(() => metaDbQuery(`DELETE FROM "user" WHERE email = $1`, [email]))
+  })
 
-  test('create: one pairing code that works as that test device only, with confined scopes, and is never logged', async () => {
+  test('a test device: the minter approves its code, it exchanges for a key that works as that device only, confined, never logged', async () => {
     // The longest runId the contract allows: its key name (device:ci-<runId>-<8 hex>, 59 chars) is past Better Auth's default 32.
     expect((await create('a'.repeat(40))).session.scopes).toEqual(['device:test'])
     const d = await create('12345-1')
     expect(/^ci-12345-1-[0-9a-f]{8}$/.test(d.clientId)).toBe(true)
-    const payload = decode(d.pairingCode)
-    expect([payload.apiUrl, payload.clientId]).toEqual(['https://h.example.org/learner-api', d.clientId])
+    expect(Date.parse(d.expiresAt) - Date.now()).toBeGreaterThan(29 * 60_000)
     expect(d.session.scopes).toEqual(['device:test'])
     expect(d.session.userId).toBe((await userIdOf(d.clientId))!)
     // As that device and no other.
     await expect(Promise.resolve().then(() => call(getPairingEndpoints, services, { clientId: 'ben-mbp' }, ctx(d.session)))).rejects.toThrow('not ben-mbp')
     expect(logs.length).toBeGreaterThan(0)
-    expect(logs.some((line) => line.includes(d.key) || line.includes(d.pairingCode.slice(16)))).toBe(false)
+    expect(logs.some((line) => line.includes(d.key))).toBe(false)
   })
 
   test('the key dies at its TTL before any sweep, and the sweep leaves an unexpired device alone', async () => {
@@ -141,8 +199,8 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
     expect(await call(revokeTestDevice, services, { clientId: d.clientId }, ctx())).toEqual({ revoked: true })
     expect(await footprint(d.session.userId, d.clientId)).toEqual({ users: 0, keys: 0, runs: 0, receipts: 0, feedback: 0, summaries: 0, devices: 0 })
     expect(await sessionOf(d.key)).toBeUndefined()
-    // A device user with a test-shaped id but no learner_test_devices row (mint-api-key and pairDesktop refuse
-    // ci- ids, so only a purge-then-recreate could make one): it gets no session, and revoke and seed refuse it alike.
+    // A device user with a test-shaped id but no learner_test_devices row (the exchange never creates a ci- user,
+    // so only a purge-then-recreate could make one): it gets no session, and revoke and seed refuse it alike.
     const real = 'ci-real-0badc0de'
     const { userId } = await mintMachineKey(db.kysely, auth, deviceEmail(real), `device:${real}`)
     expect(await sessionForUser(db.kysely, authConfig, userId)).toBeUndefined()
@@ -168,34 +226,20 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
     expect((await footprint(d.session.userId, d.clientId)).devices).toBe(0)
   })
 
-  test('B1: a device purged between its commit and its key mint gets no key, and a recreated ci- user no session', async () => {
-    // createTestDevice's mint reads the user through services.kysely: the sweep lands right before that read.
-    const hook = <T extends object>(target: T, before: () => Promise<unknown>): T => new Proxy(target, { get: (t, p) => {
-      const v = Reflect.get(t, p)
-      if (p === 'executeTakeFirst') return async () => { await before(); return (v as () => unknown).call(t) }
-      return typeof v === 'function' ? (...a: unknown[]) => { const r = v.apply(t, a); return r && typeof r === 'object' && p !== 'then' ? hook(r, before) : r } : v
-    } })
-    let fired = false
-    const sweepFirst = async () => {
-      if (fired) return
-      fired = true
-      await metaDbQuery(`UPDATE learner_test_devices SET expires_at = now() - interval '1 second' WHERE run_id = 'race'`)
-      await call(sweepTestDevices, services, undefined, ctx())
-    }
-    const racing = new Proxy(db.kysely, { get: (t, p) => {
-      const v = Reflect.get(t, p)
-      return p === 'selectFrom' ? (...a: unknown[]) => hook((v as (...x: unknown[]) => object).apply(t, a), sweepFirst) : typeof v === 'function' ? v.bind(t) : v
-    } })
-    await expect(call(createTestDevice, { ...(services as object), kysely: racing } as never, { runId: 'race', ttlMinutes: 1 }, ctx())).rejects.toBeInstanceOf(NotFoundError)
-    expect(fired).toBe(true)
-    const [row] = (await metaDbQuery<{ client_id: string }>(`SELECT client_id FROM learner_test_devices WHERE run_id = 'race'`)).rows
-    expect(await userIdOf(row!.client_id)).toBeUndefined()
-    expect((await metaDbQuery(`SELECT 1 FROM apikey WHERE name = $1`, [`device:${row!.client_id}`])).rowCount).toBe(0)
-    // Defense in depth: had the user been recreated (the mint before the fix), its key gets no session.
-    const recreated = await mintMachineKey(db.kysely, auth, deviceEmail(row!.client_id), `device:${row!.client_id}`)
+  test('B1: a test device revoked between its approval and its exchange gets no key, and a recreated ci- user no session', async () => {
+    const clientId = testId('race')
+    const code = await requestCode(clientId)
+    await approveTest(code.user_code)
+    const token = DeviceTokenResponse.parse((await poll(clientId, code.device_code)).body)
+    await call(revokeTestDevice, services, { clientId }, ctx())
+    await expect(exchange(await asPairing(token.access_token), clientId)).rejects.toBeInstanceOf(NotFoundError)
+    expect(await userIdOf(clientId)).toBeUndefined()
+    expect(await keysOf(clientId)).toBe(0)
+    // Defense in depth: had the user been recreated, its key gets no session, and the sweep removes both.
+    const recreated = await mintMachineKey(db.kysely, auth, deviceEmail(clientId), `device:${clientId}`)
     expect(await sessionOf(recreated.key)).toBeUndefined()
     await call(sweepTestDevices, services, undefined, ctx())
-    expect(await footprint(recreated.userId, row!.client_id)).toMatchObject({ users: 0, keys: 0 })
+    expect(await footprint(recreated.userId, clientId)).toMatchObject({ users: 0, keys: 0 })
   })
 
   test('S1: an API key over /api/auth reads its session and nothing else', async () => {
@@ -260,7 +304,8 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
   })
 
   test('S3: the caps hold under concurrent creates, and a seed racing a revoke leaves nothing behind', async () => {
-    const results = await Promise.allSettled(Array.from({ length: 25 }, (_, i) => call(createTestDevice, services, { runId: `burst-${i}`, ttlMinutes: 5 }, ctx())))
+    const codes = await Promise.all(Array.from({ length: 25 }, (_, i) => requestCode(testId(`burst-${i}`))))
+    const results = await Promise.allSettled(codes.map((code) => approveTest(code.user_code, 5)))
     expect(results.filter((r) => r.status === 'fulfilled').length).toBe(MAX_LIVE_TEST_DEVICES)
     expect(results.every((r) => r.status === 'fulfilled' || r.reason instanceof TooManyRequestsError)).toBe(true)
     await wipe()
@@ -273,12 +318,12 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
   })
 
   test('a leaked ci-mint key is capped: live devices and devices per hour', async () => {
-    for (let i = 0; i < MAX_LIVE_TEST_DEVICES; i++) await call(createTestDevice, services, { runId: `cap-${i}`, ttlMinutes: 5 }, ctx())
-    await expect(call(createTestDevice, services, { runId: 'cap-over', ttlMinutes: 5 }, ctx())).rejects.toBeInstanceOf(TooManyRequestsError)
+    for (let i = 0; i < MAX_LIVE_TEST_DEVICES; i++) await approved(`cap-${i}`)
+    await expect(approved('cap-over')).rejects.toBeInstanceOf(TooManyRequestsError)
     await wipe()
     await metaDbQuery(`INSERT INTO learner_test_devices(client_id, user_id, run_id, expires_at, revoked_at)
       SELECT 'ci-rate-' || i || '-0000000' || (i % 10), 'rate-' || i, 'rate', now(), now() FROM generate_series(1, $1) i`, [MAX_TEST_DEVICES_PER_HOUR])
-    await expect(call(createTestDevice, services, { runId: 'rate-over', ttlMinutes: 5 }, ctx())).rejects.toThrow('in the last hour')
+    await expect(approved('rate-over')).rejects.toThrow('in the last hour')
   })
 
   test('test devices stay out of the owner\'s device dashboard and every cross-user read\'s predicate', async () => {
@@ -289,41 +334,132 @@ describe.skipIf(!migrated)('CI test devices (learner_test)', () => {
     expect((await metaDbQuery(`SELECT learner_test_user($1) AS test, learner_test_user('someone') AS other`, [d.session.userId])).rows[0]).toEqual({ test: true, other: false })
   })
 
-  test('pairDesktop: admin only, never a ci- id, one live code per device', async () => {
-    expect(pairDesktop.scopes).toEqual(['admin'])
-    expect(PairDesktopInput.safeParse({ clientId: 'ci-run-0badc0de' }).success).toBe(false)
-    const first = await call(pairDesktop, services, { clientId: 'td-mac' }, ctx())
-    const out = await call(pairDesktop, services, { clientId: 'td-mac' }, ctx())
-    expect(decode(out.pairingCode).clientId).toBe('td-mac')
-    expect((await sessionOf(decode(out.pairingCode).apiKey))?.scopes).toEqual(['device'])
-    // Re-pairing revokes the code shown before.
-    expect(await sessionOf(decode(first.pairingCode).apiKey)).toBeUndefined()
-    expect(logs.some((line) => line.includes(decode(out.pairingCode).apiKey))).toBe(false)
-    const userId = (await userIdOf('td-mac'))!
-    await metaDbQuery(`DELETE FROM apikey WHERE reference_id = $1`, [userId])
-    await metaDbQuery(`DELETE FROM "user" WHERE id = $1`, [userId])
+  test('pairing: an admin approves, the session exchanges once for the one key, and pairing again revokes the old key', async () => {
+    const first = await pairReal('td-mac')
+    expect(first.session.scopes).toEqual(['device'])
+    expect(first.session.userId).toBe((await userIdOf('td-mac'))!)
+    // Approving the same code twice: the second is refused, and the token is issued once.
+    const code = await requestCode('td-mac')
+    await decide(admin, code.user_code)
+    await expect(decide(admin, code.user_code)).rejects.toMatchObject({ body: { error_description: 'Device code already processed' } })
+    const token = DeviceTokenResponse.parse((await poll('td-mac', code.device_code)).body)
+    expect((await poll('td-mac', code.device_code)).body.error).toBe('invalid_grant')
+    const session = await asPairing(token.access_token)
+    expect(session.scopes).toEqual(['pairing'])
+    // The session works for its own id only, then once: the exchange signs it out.
+    await expect(exchange(session, 'td-other')).rejects.toBeInstanceOf(ForbiddenError)
+    const second = await exchange(session, 'td-mac')
+    await expect(exchange(session, 'td-mac')).rejects.toBeInstanceOf(UnauthorizedError)
+    expect(await auth.api.getSession({ headers: new Headers({ authorization: `Bearer ${token.access_token}` }) })).toBeNull()
+    expect(await keysOf('td-mac')).toBe(1)
+    expect((await sessionOf(second.apiKey))?.scopes).toEqual(['device'])
+    expect(await sessionOf(first.key)).toBeUndefined()
+    expect(logs.some((line) => line.includes(second.apiKey) || line.includes(token.access_token))).toBe(false)
+    await removeDevice('td-mac')
   })
 
-  test('mint-api-key: --pairing-code prints only the code, --ci-mint only a confined key, and ci- device ids are refused', async () => {
+  test('deny and expiry end the poll, and no key is minted', async () => {
+    const denied = await requestCode('td-denied')
+    expect((await poll('td-denied', denied.device_code)).body.error).toBe('authorization_pending')
+    await decide(admin, denied.user_code, 'deny')
+    expect((await poll('td-denied', denied.device_code)).body.error).toBe('access_denied')
+    const expired = await requestCode('td-expired')
+    await metaDbQuery(`UPDATE device_code SET expires_at = now() - interval '1 second' WHERE device_code = $1`, [expired.device_code])
+    await expect(decide(admin, expired.user_code)).rejects.toMatchObject({ body: { error: 'expired_token' } })
+    expect((await poll('td-expired', expired.device_code)).body.error).toBe('expired_token')
+    expect([await keysOf('td-denied'), await keysOf('td-expired')]).toEqual([0, 0])
+  })
+
+  test('who approves: an admin for a real device, the minter for a test device, nobody else', async () => {
+    const real = await requestCode('td-guarded'), test = await requestCode(testId('guard'))
+    const human = await signedIn('td-human@example.org')
+    const device = await pairReal('td-device')
+    const asKey = new Headers({ 'x-api-key': device.key })
+    for (const headers of [human, asKey]) for (const code of [real, test]) await expect(decide(headers, code.user_code)).rejects.toThrow()
+    await expect(decide(admin, test.user_code)).rejects.toThrow('Only the CI minter')
+    // The minter approves only test devices: a real device's code is refused, and stays pending for its admin.
+    await expect(approveTest(real.user_code)).rejects.toThrow('Only an admin')
+    expect((await poll('td-guarded', real.device_code)).body.error).toBe('authorization_pending')
+    // A pairing session approves nothing either.
+    const pending = await requestCode('td-third')
+    const code = await requestCode('td-fourth')
+    await decide(admin, code.user_code)
+    const pairingHeaders = new Headers({ authorization: `Bearer ${DeviceTokenResponse.parse((await poll('td-fourth', code.device_code)).body).access_token}` })
+    await expect(decide(pairingHeaders, pending.user_code)).rejects.toThrow('Only an admin')
+    for (const id of ['td-device', 'td-human-unused']) await removeDevice(id)
+    await metaDbQuery(`DELETE FROM "user" WHERE email = 'td-human@example.org'`)
+  })
+
+  test('/api/auth over HTTP: a bearer token (a pairing session) is refused everywhere; a code cannot be pre-bound to a user', async () => {
+    const code = await requestCode('td-bearer')
+    await decide(admin, code.user_code)
+    const { access_token } = DeviceTokenResponse.parse((await poll('td-bearer', code.device_code)).body)
+    for (const [path, body] of [['/get-session', undefined], ['/api-key/create', { name: 'more' }], ['/device/approve', { userCode: 'X' }]] as const) {
+      expect([path, (await http(path, body, { authorization: `Bearer ${access_token}` })).status]).toEqual([path, 403])
+    }
+    const bound = await http('/device/code', { client_id: 'td-bound', user_id: 'someone' })
+    expect(bound.status).toBe(400)
+    expect((await http('/device/code', { client_id: 'Not A Valid Id' })).status).toBe(400)
+  })
+
+  test('mint-api-key: --ci-mint prints only a confined key; it hands no key to a desktop', async () => {
     const run = (...extra: string[]) => {
       const proc = Bun.spawnSync(['bun', join(import.meta.dir, '../../../scripts/mint-api-key.ts'), ...extra], {
-        env: { ...process.env, DATABASE_URL: process.env.TEST_DATABASE_URL, BETTER_AUTH_SECRET: secret, LEARNER_PUBLIC_API_URL: 'https://h.example.org/learner-api' },
+        env: { ...process.env, DATABASE_URL: process.env.TEST_DATABASE_URL, BETTER_AUTH_SECRET: secret },
       })
       return { code: proc.exitCode, out: proc.stdout.toString().trim(), err: proc.stderr.toString() }
     }
-    const paired = run('--device', 'td-script', '--pairing-code')
-    expect(paired.code).toBe(0)
-    expect(/^learner-pair-v1:[A-Za-z0-9_-]+$/.test(paired.out)).toBe(true)
-    expect(decode(paired.out).apiUrl).toBe('https://h.example.org/learner-api')
-    expect(paired.err.includes(decode(paired.out).apiKey)).toBe(false)
     const ci = run('--ci-mint')
     expect(ci.code).toBe(0)
     expect((await sessionOf(ci.out))?.scopes).toEqual(['ci-mint'])
-    expect(run('--ci-mint', '--revoke').code).toBe(0)
-    expect((await metaDbQuery(`SELECT 1 FROM "user" WHERE email = $1`, [CI_MINT_EMAIL])).rowCount).toBe(0)
-    expect(run('--device', 'ci-sneaky-0badc0de', '--pairing-code').code).not.toBe(0)
+    expect(ci.err.includes(ci.out)).toBe(false)
+    expect(run('--device', 'td-script').code).not.toBe(0)
     expect(run('--device', 'td-script', '--revoke').code).toBe(0)
+    // Rotating the minter: the old key dies with it.
+    expect(run('--ci-mint', '--revoke').code).toBe(0)
+    expect(await sessionOf(ci.out)).toBeUndefined()
+    ciMint = (await sessionForUser(db.kysely, authConfig, (await mintMachineKey(db.kysely, auth, CI_MINT_EMAIL, 'ci-mint')).userId))!
   })
+
+  // Restart safety (docs/operations/restart-safety.md): the exchange mints, then signs out and revokes in one
+  // transaction. Killed between the two (held on the session row's lock, after its key was minted), it leaves the
+  // pairing session live and an extra key; the retry ends with exactly one live key, the one it returns.
+  for (const signal of ['SIGKILL', 'SIGTERM'] as const) test(`an exchange killed after its mint (${signal}) is finished by the retry with one key`, async () => {
+    const old = await pairReal('td-crash')
+    const code = await requestCode('td-crash')
+    await decide(admin, code.user_code)
+    const { access_token } = DeviceTokenResponse.parse((await poll('td-crash', code.device_code)).body)
+    const session = await asPairing(access_token)
+    const blocker = new Client({ connectionString: process.env.TEST_DATABASE_URL })
+    await blocker.connect()
+    await blocker.query('BEGIN')
+    await blocker.query('SELECT 1 FROM session WHERE id = $1 FOR UPDATE', [session.pairing!.sessionId])
+    const app = `td-exchange-${signal}`
+    const child = Bun.spawn(['bun', '-e', `
+      const { createDatabase } = await import(${JSON.stringify(join(import.meta.dir, '../../../../core/src/db/handle.ts'))})
+      const { createAuth } = await import(${JSON.stringify(join(import.meta.dir, '../../auth.ts'))})
+      const { exchangeDeviceSession } = await import(${JSON.stringify(join(import.meta.dir, './learner-desktop.function.ts'))})
+      const db = createDatabase(process.env.TEST_DATABASE_URL, { max: 1, applicationName: ${JSON.stringify(app)} })
+      const auth = createAuth(db.kysely, ${JSON.stringify(authConfig)}, ${JSON.stringify(secret)})
+      const logger = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} }
+      await exchangeDeviceSession.func({ kysely: db.kysely, logger, auth: async () => auth }, { clientId: 'td-crash' }, { session: ${JSON.stringify(session)} })`],
+    { env: process.env, stdout: 'ignore', stderr: 'ignore' })
+    const waiting = async () => (await metaDbQuery(`SELECT 1 FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'`, [app])).rowCount > 0
+    for (let i = 0; !(await waiting()); i++) { if (i > 300) throw new Error('the exchange never reached the session row'); await Bun.sleep(50) }
+    child.kill(signal)
+    await child.exited
+    await blocker.query('ROLLBACK')
+    await blocker.end()
+    for (let i = 0; (await metaDbQuery(`SELECT 1 FROM pg_stat_activity WHERE application_name = $1`, [app])).rowCount > 0; i++) { if (i > 200) throw new Error('backend lingered'); await Bun.sleep(50) }
+    // The kill left the old key, the killed attempt's key and the live pairing session.
+    expect(await keysOf('td-crash')).toBe(2)
+    expect((await sessionOf(old.key))?.scopes).toEqual(['device'])
+    const { apiKey } = await exchange(await asPairing(access_token), 'td-crash')
+    expect(await keysOf('td-crash')).toBe(1)
+    expect((await sessionOf(apiKey))?.scopes).toEqual(['device'])
+    expect(await sessionOf(old.key)).toBeUndefined()
+    await removeDevice('td-crash')
+  }, 30_000)
 
   // Restart safety (docs/operations/restart-safety.md): revoke and sweep are one transaction with no outside
   // effect. Killed mid-purge (held on the user row's lock, after the readings were deleted inside it), the

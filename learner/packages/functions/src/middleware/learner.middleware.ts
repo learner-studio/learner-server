@@ -4,7 +4,7 @@ import { betterAuthSession } from '@pikku/better-auth'
 import { pikkuMiddleware } from '#pikku/middleware'
 import { getCurrentCliScope } from '@learner/llm/lib/cli/cli-observer-registry.js'
 import { withCliTelemetry } from '@learner/llm/lib/cli/cli-telemetry.js'
-import { sessionForUser } from '../auth.js'
+import { pairingSession, sessionForUser } from '../auth.js'
 import { ForbiddenError, RpcNotFoundError, UnauthorizedError } from '@learner/core/runtime/errors.js'
 import type { Session } from '@learner/core/runtime/index.js'
 import type { SingletonServices } from '../application-types.js'
@@ -12,7 +12,8 @@ import type { SingletonServices } from '../application-types.js'
 /**
  * Learner's runtime rules as Pikku middleware (wirings/middleware.wiring.ts):
  *
- *   learnerSession  global   the session of the OWNING USER (`sessionForUser`), never the key's or Better Auth's own
+ *   learnerSession  global   the session of the OWNING USER (`sessionForUser`), never the key's or Better Auth's own;
+ *                            a pairing session's is confined to the key exchange (`pairingSession`)
  *   learnerCallScope global  the model-call telemetry scope and the crash-test fault pause, around every function
  *   externalAccess  HTTP '*' what Pikku does not judge itself for the function a route or /rpc reaches: an
  *                            unexposed, unknown or workflow name is not found, and a confined credential is refused
@@ -36,7 +37,7 @@ const isOpen = (name: string) => (openFunctions ??= new Set(['learnerHealth', ..
  * one reaches only functions that require a scope, and Pikku admits it only where it holds that scope
  * (wirings/middleware.wiring.ts). Every function without `scopes`, including any added later, refuses it.
  */
-export const CONFINED_SCOPES: readonly string[] = ['ci-mint', 'device:test']
+export const CONFINED_SCOPES: readonly string[] = ['ci-mint', 'device:test', 'pairing']
 
 /** The external access rules Pikku leaves to the app, from Pikku's own function meta. */
 export function checkAccess(name: string, via: 'rpc' | 'route', session: Pick<Session, 'scopes'> | undefined): void {
@@ -72,9 +73,9 @@ export const externalAccess = pikkuMiddleware({
  * (priority 'lowest') finds the session set and stands down.
  */
 export const learnerSession = betterAuthSession({
-  mapSession: async ({ user }, services) => {
+  mapSession: async (result, services) => {
     const { kysely, config } = services as unknown as SingletonServices
-    const session = await sessionForUser(kysely, config, user.id)
+    const session = pairingSession(result as Parameters<typeof pairingSession>[0]) ?? await sessionForUser(kysely, config, result.user.id)
     if (!session) throw new UnauthorizedError('Authentication required')
     return { ...session, scopes: [...session.scopes] }
   },

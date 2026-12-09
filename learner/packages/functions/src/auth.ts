@@ -1,6 +1,8 @@
 import { betterAuth } from 'better-auth'
-import { APIError, createAuthMiddleware } from 'better-auth/api'
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
+import { bearer, deviceAuthorization } from 'better-auth/plugins'
 import { apiKey } from '@better-auth/api-key'
+import { TestClientId } from '@learner/contract'
 import { sql, type Kysely } from 'kysely'
 import { VIRTUAL_USER_SIGN_IN_OPT_IN_ENV, pikkuVirtualUser } from '@pikku/better-auth'
 import { pikkuBetterAuth } from '#pikku/auth'
@@ -16,8 +18,40 @@ import type { Session } from '@learner/core/runtime/index.js'
  * Privilege comes from the OWNING USER, never from the key: `admin` is granted
  * to the emails in LEARNER_ADMIN_EMAILS, so a minted key cannot self-elevate.
  */
-export interface AuthConfig { baseUrl: string; adminEmails: readonly string[] }
+export interface AuthConfig {
+  baseUrl: string
+  adminEmails: readonly string[]
+  /** How long a pairing code (device authorization) stays approvable, in seconds. */
+  pairingCodeTtlSeconds: number
+  /** The web app's root (`<origin>/learner/`), where the approve page is; null when this server publishes none. */
+  endpoints: { web: string | null }
+}
 export interface GoogleProvider { clientId: string; clientSecret: string }
+
+/** A pairing session outlives its approval by this much at most: time for a desktop restart to finish the exchange. */
+const PAIRING_SESSION_MS = 10 * 60_000
+const DEVICE_APPROVAL_PATHS = new Set(['/device', '/device/approve', '/device/deny'])
+
+/**
+ * Who may claim, approve or deny a pairing code (docs/specs/server-desktop-pairing.md): an admin for a real device,
+ * the CI minter (createTestDevice, server-side) for a `ci-` test device, nobody else. The caller is read here from its
+ * bearer token or cookie: the hook runs before `bearer` has turned the one into the other.
+ */
+async function assertDeviceApprover(ctx: Parameters<Parameters<typeof createAuthMiddleware>[0]>[0], kysely: Kysely<DB>, config: AuthConfig) {
+  const userCode = String(ctx.query?.user_code ?? ctx.body?.userCode ?? '')
+  // The code as the plugin will find it: exact, else upper-cased without separators (its default alphabet).
+  const code = await kysely.selectFrom('deviceCode').select('clientId')
+    .where('userCode', 'in', [userCode, userCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()]).executeTakeFirst()
+  if (!code) return // the plugin answers an unknown code
+  const token = /^bearer\s+([^.\s]+)/i.exec(ctx.headers?.get('authorization') ?? '')?.[1]
+  const caller = token ? await ctx.context.internalAdapter.findSession(token) : await getSessionFromCtx(ctx)
+  const live = caller && new Date(caller.session.expiresAt) > new Date() && !(caller.session as { pairingClientId?: string }).pairingClientId
+  const scopes = live ? (await sessionForUser(kysely, config, caller.user.id))?.scopes ?? [] : []
+  const test = TestClientId.safeParse(code.clientId).success
+  if (test ? !scopes.includes('ci-mint') : !scopes.includes('admin') || code.clientId?.startsWith('ci-')) {
+    throw new APIError('FORBIDDEN', { message: test ? 'Only the CI minter approves a test device' : 'Only an admin approves a desktop' })
+  }
+}
 
 /** The options the runtime and the key-minting script share, so both read and write one set of auth rows. */
 function authOptions(kysely: Kysely<DB>, config: AuthConfig, secret: string) {
@@ -27,12 +61,39 @@ function authOptions(kysely: Kysely<DB>, config: AuthConfig, secret: string) {
     baseURL: config.baseUrl,
     database: { db: kysely, type: 'postgres' as const },
     trustedOrigins: [config.baseUrl],
-    plugins: [apiKey({ enableMetadata: true, enableSessionForAPIKeys: true, rateLimit: { enabled: false }, maximumNameLength: 80 })],
-    // An API key is a machine credential for the RPCs; over /api/auth/* it may only read its session,
-    // never mint keys, rename its user or anything else Better Auth would let any session do.
+    session: { additionalFields: { pairingClientId: { type: 'string' as const, required: false, input: false } } },
+    plugins: [
+      apiKey({ enableMetadata: true, enableSessionForAPIKeys: true, rateLimit: { enabled: false }, maximumNameLength: 80 }),
+      // A pairing session is a bearer token (the desktop has no cookie jar); bearer is the one way it is presented.
+      bearer({ requireSignature: false }),
+      deviceAuthorization({
+        expiresIn: `${config.pairingCodeTtlSeconds}s`,
+        validateClient: (clientId) => CLIENT_ID_PATTERN.test(clientId),
+        ...(config.endpoints.web ? { verificationUri: new URL('device', config.endpoints.web).toString() } : {}),
+      }),
+    ],
+    databaseHooks: {
+      session: {
+        create: {
+          // The token endpoint's session is a pairing session: bound to the client id it was approved for, confined to
+          // exchangeDeviceSession (sessionForPairing), and short-lived. Every other session is untouched.
+          before: async (session: { expiresAt: Date }, ctx?: { path?: string; body?: { client_id?: string } } | null) => ctx?.path === '/device/token'
+            ? { data: { ...session, pairingClientId: ctx.body?.client_id, expiresAt: new Date(Math.min(+session.expiresAt, Date.now() + PAIRING_SESSION_MS)) } }
+            : undefined,
+        },
+      },
+    },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // An API key is a machine credential for the RPCs; over /api/auth/* it may only read its session,
+        // never mint keys, rename its user or anything else Better Auth would let any session do.
         if (ctx.headers?.get('x-api-key') && ctx.path !== '/get-session') throw new APIError('FORBIDDEN', { message: 'An API key may only call get-session on /api/auth' })
+        // A bearer token over HTTP is a pairing session (people sign in with a cookie): it is for /rpc/exchangeDeviceSession
+        // only. The server's own calls (createTestDevice's approval, the session middleware) carry no request.
+        if (ctx.request && ctx.headers?.get('authorization')) throw new APIError('FORBIDDEN', { message: 'A bearer token may not call /api/auth' })
+        // A device code is never bound to a user before an approver claims it.
+        if (ctx.path === '/device/code' && ctx.body?.user_id) throw new APIError('BAD_REQUEST', { message: 'user_id is not accepted' })
+        if (DEVICE_APPROVAL_PATHS.has(ctx.path ?? '')) await assertDeviceApprover(ctx, kysely, config)
       }),
     },
   }
@@ -46,8 +107,8 @@ export type Auth = ReturnType<typeof createAuth>
 
 /**
  * A desktop client signs in as its own device user, `<clientId>@devices.learner.invalid`.
- * The `.invalid` TLD can never complete a Google sign-in, so only
- * `mint-api-key.ts --device` creates one. A device user holds the `device` scope
+ * The `.invalid` TLD can never complete a Google sign-in, so only a pairing
+ * (exchangeDeviceSession) creates one. A device user holds the `device` scope
  * and nothing else, and its clientId is fixed by its email.
  */
 export const DEVICE_EMAIL_DOMAIN = 'devices.learner.invalid'
@@ -75,12 +136,20 @@ export async function sessionForUser(kysely: Kysely<DB>, config: Pick<AuthConfig
   const user = (await sql<{ id: string; email: string; test: boolean | null }>`SELECT u.id, u.email, t.revoked_at IS NULL AND t.expires_at > now() AS test
     FROM "user" u LEFT JOIN learner_test_devices t ON t.user_id = u.id WHERE u.id = ${userId}`.execute(kysely)).rows[0]
   // test === false: an expired or revoked test device. A `ci-` device with no test row at all can only be one recreated
-  // after its purge (createTestDevice mints without creating, mint-api-key and pairDesktop refuse ci- ids): no session either.
+  // after its purge (exchangeDeviceSession mints a test device's key without creating its user): no session either.
   if (!user || user.test === false || (user.test === null && deviceClientId(user)?.startsWith('ci-'))) return undefined
   const email = user.email.toLowerCase()
   const scopes = config.adminEmails.includes(email) ? ['admin', 'device:test:mastery'] : email === CI_MINT_EMAIL ? ['ci-mint']
     : deviceClientId(user) ? [user.test ? 'device:test' : 'device'] : []
   return { userId: user.id, email: user.email, scopes }
+}
+
+/**
+ * A pairing session (the device token endpoint's) as a Learner session: only the confined `pairing` scope, for the
+ * client id it was approved for, whoever approved it. Undefined for any other session, which is its user's.
+ */
+export function pairingSession({ user, session }: { user: { id: string }; session: { id: string; pairingClientId?: string | null } }): Session | undefined {
+  return session.pairingClientId ? { userId: user.id, email: null, scopes: ['pairing'], pairing: { clientId: session.pairingClientId, sessionId: session.id } } : undefined
 }
 
 /**

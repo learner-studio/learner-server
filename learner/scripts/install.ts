@@ -19,8 +19,8 @@
  *   nginx/                 remote only: learner-api.conf (the shipped file) + learner-upstream.conf
  * --apply merges the fragment into /etc/learner/learner.env (those keys only,
  * after a backup) and starts GrowthBook from /etc/learner/growthbook, refusing
- * when something already listens on its ports. Device keys are a separate step:
- *   packages/functions/scripts/mint-api-key.ts --device <id> --pairing <file> [--owner <user>]
+ * when something already listens on its ports. A desktop pairs afterwards on its own: it shows a code, and an
+ * admin approves it in the web app (docs/specs/server-desktop-pairing.md).
  */
 import { randomBytes } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
