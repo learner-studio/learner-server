@@ -462,6 +462,14 @@ impl Worker {
             return Ok(());
         }
         self.heartbeat.period = Periods::from_env().heartbeat;
+        // The pairing state shown is the server's verdict at the last fetch; until it reads
+        // `ok` (the beat that carried the new version came after that fetch), fetch it again.
+        if held.as_ref().and_then(|e| e.pointer("/device/pairingState")).and_then(Value::as_str) != Some("ok") {
+            let e = rpc.call("getPairingEndpoints", json!({ "clientId": rpc.client_id }));
+            if e.ok() {
+                self.core.store.write(pairing::ENDPOINTS, &e.body).map_err(|e| e.to_string())?;
+            }
+        }
         Ok(())
     }
 
