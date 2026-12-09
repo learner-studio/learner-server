@@ -13,12 +13,16 @@
 // start their run, and this script kills it (SIGKILL, then SIGTERM) when the hold is logged and starts a new one. A
 // scenario passes only if its run then completes with one effect, over the API.
 //
-// Every service is the app's own; only what leaves the process is faked: no paid CLI runs (ENV), and a crash case may put
-// a TCP hop between the API and Postgres (dbHold).
-import { mkdirSync, rmSync } from 'node:fs'
+// Every service is the app's own; only what leaves the process is faked: no paid CLI runs (ENV), a grading case's worker
+// runs a fake slow `codex` that counts its calls (fakeCli), and a crash case may put a TCP hop between the API and
+// Postgres (dbHold). A case whose run no RPC starts is seeded and started by seed.fixture.ts, which also checks what
+// the API does not show; its scenario reads the run ids from LEARNER_SCENARIO_RUNS.
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { connect, createServer, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { fakeCli } from '../packages/llm/src/lib/cli/testing/crash-harness.js'
+import type { Seeded } from '../packages/functions/test/scenarios/seed.fixture.js'
 import { migrate } from './migrate.js'
 import { pikkuArgv } from './pikku.js'
 import { PLATFORM_SERVICES, ROOT, killOnInterrupt, launch, stop, until } from './stack.js'
@@ -56,25 +60,66 @@ function dbHold(target: string, fate: 'before' | 'after') {
 }
 
 /**
- * The crash cases: the scenario tag, the process killed, how it is started to hold mid-way (after an effect, before
- * what records it or replies) and how that shows, and what else must hold.
+ * The crash cases: the scenario tag, the process killed (with the signals, both by default), and how it is started
+ * to hold mid-way (after an effect, before what records it or replies): how that shows, the env of the process that
+ * replaces it, the runs the scenario reads, the CLI process group killed with it, and what else must hold.
  */
-type Hold = { env: Record<string, string>; held: (out: string) => boolean; close?: () => void }
-type Crash = { tag: string; victim: 'worker' | 'api'; hold: () => Hold; check: (out: string, killed: Set<number>) => string | undefined }
-const pausedAfter = (step: string) => (): Hold => ({ env: { LEARNER_FAULT_PAUSE_AFTER_STEP_RPC: `${step}:600000` }, held: (out) => /workflow-step-pause/.test(out) })
-const heldDecision = (fate: 'before' | 'after') => (): Hold => { const hop = dbHold(url!, fate); return { env: { DATABASE_URL: hop.url() }, held: hop.held, close: hop.close } }
-const retried = (out: string) => /"attempts":([2-9]|\d\d+),"replayed":true/.test(out) ? undefined : 'the submit was not retried after the API died mid-way'
+type Hold = { env: Record<string, string>; held: (out: string) => boolean; close?: () => void; after?: Record<string, string>; runs?: Record<string, string>
+  group?: { pidFile: string; when: 'before' | 'after' }; check?: (out: string, killed: Set<number>, next: string) => string | undefined }
+type Crash = { tag: string; victim: 'worker' | 'api'; signals?: ('SIGKILL' | 'SIGTERM')[]; hold: () => Hold }
+const pausedAfter = (step: string, check?: Hold['check']) => (): Hold => ({ env: { LEARNER_FAULT_PAUSE_AFTER_STEP_RPC: `${step}:600000` }, held: (out) => /workflow-step-pause/.test(out), check })
+const heldDecision = (fate: 'before' | 'after') => (): Hold => {
+  const hop = dbHold(url!, fate)
+  return { env: { DATABASE_URL: hop.url() }, held: hop.held, close: hop.close,
+    check: (out) => /"attempts":([2-9]|\d\d+),"replayed":true/.test(out) ? undefined : 'the submit was not retried after the API died mid-way' }
+}
+/** seed.fixture.ts with the server's environment (its own runtime directory): what it printed after `seeded` or `failed`. */
+const fixture = (args: string[]) => {
+  const proc = Bun.spawnSync(['bun', join(ROOT, 'packages/functions/test/scenarios/seed.fixture.ts'), ...args],
+    { cwd: ROOT, env: { ...ENV, LEARNER_RUNTIME_ROLE: 'api', LEARNER_RUNTIME_DIRECTORY: join(WORK, 'seed-runtime') } })
+  const out = proc.stdout.toString()
+  return { ok: proc.exitCode === 0, out: /^seeded (.*)$/m.exec(out)?.[1] ?? out.slice(out.lastIndexOf('failed ')).slice(-3000), err: proc.stderr.toString().slice(-2000) }
+}
+const seed = (kind: 'assessment' | 'drift' | 'stall'): Seeded => {
+  const r = fixture(['seed', kind])
+  if (!r.ok) throw new Error(`seeding ${kind} failed: ${r.out}\n${r.err}`)
+  return JSON.parse(r.out)
+}
+/**
+ * A grading case: its run seeded and started, the worker on a fake `codex` answering after `sleepMs` (300 ms on the
+ * replacing worker), held once the fake has been called `heldAt` times; then seed.fixture.ts's `check`.
+ */
+const graded = (kind: 'assessment' | 'drift', check: string, o: { sleepMs: number; heldAt?: number; group?: 'before' | 'after'; metered?: boolean }) => (): Hold => {
+  const s = seed(kind)
+  const fake = (ms: number) => fakeCli(WORK, s.fake!.name, s.fake!.answer, ms, o.metered ? { LEARNER_METERED_BACKENDS: 'codex' } : {})
+  return { env: fake(o.sleepMs).env, after: fake(300).env, runs: s.runs, held: () => fake(0).calls() >= (o.heldAt ?? 1),
+    group: o.group && { pidFile: s.wrapperPid!, when: o.group },
+    check: (_out, _killed, next) => {
+      writeFileSync(join(WORK, 'next.log'), next)
+      const r = fixture(['check', check, JSON.stringify(s), String(fake(0).calls()), join(WORK, 'next.log')])
+      return r.ok ? undefined : `${r.out}\n${r.err}`
+    } }
+}
 const CRASHES: Crash[] = [
   // The probe returns the pid its identity step ran on: the step that paused must have run again, on the new worker.
-  { tag: 'crash-probe', victim: 'worker', hold: pausedAfter('learningWorkerIdentityStep'), check: (out, killed) => {
+  { tag: 'crash-probe', victim: 'worker', hold: pausedAfter('learningWorkerIdentityStep', (out, killed) => {
     const ranOn = Number(/→ \{"before":\{"pid":(\d+)/.exec(out)?.[1])
     return Number.isInteger(ranOn) && !killed.has(ranOn) ? undefined : `the probe reports pid ${ranOn}, a killed worker's`
-  } },
+  }) },
   // The run ends compensated only if the new worker ran the handler step the killed one held unrecorded.
-  { tag: 'crash-handler', victim: 'worker', hold: pausedAfter('prepareLearningCliVectorE2EStep:compensate'), check: () => undefined },
+  { tag: 'crash-handler', victim: 'worker', hold: pausedAfter('prepareLearningCliVectorE2EStep:compensate') },
   // The API dies with the feedback stored and the decision not (before) or committed and unanswered (after).
-  { tag: 'crash-submit-before', victim: 'api', hold: heldDecision('before'), check: retried },
-  { tag: 'crash-submit-after', victim: 'api', hold: heldDecision('after'), check: retried },
+  { tag: 'crash-submit-before', victim: 'api', hold: heldDecision('before') },
+  { tag: 'crash-submit-after', victim: 'api', hold: heldDecision('after') },
+  // A drift regrade killed with the worker (its CLI child lives on: adopted) or with the CLI child too (run again).
+  { tag: 'crash-regrade', victim: 'worker', hold: graded('drift', 'regrade', { sleepMs: 2_500 }) },
+  { tag: 'crash-regrade-group', victim: 'worker', hold: graded('drift', 'regrade-rerun', { sleepMs: 6_000, group: 'before' }) },
+  // Replicate grading: the main call adopted after a SIGKILL, the replicate handed over on a SIGTERM, a control-group
+  // stop (the CLI child too) runs the free call again, and a metered backend's killed call is never repeated.
+  { tag: 'crash-grading', victim: 'worker', signals: ['SIGKILL'], hold: graded('assessment', 'adopt', { sleepMs: 2_500 }) },
+  { tag: 'crash-replicate', victim: 'worker', signals: ['SIGTERM'], hold: graded('assessment', 'handover', { sleepMs: 2_500, heldAt: 2 }) },
+  { tag: 'crash-grading-group', victim: 'worker', hold: graded('assessment', 'rerun', { sleepMs: 6_000, group: 'before' }) },
+  { tag: 'crash-metered', victim: 'worker', signals: ['SIGKILL'], hold: graded('assessment', 'metered', { sleepMs: 2_500, group: 'after', metered: true }) },
 ]
 
 const args = process.argv.slice(2)
@@ -125,9 +170,10 @@ const startWorker = async (extra: Record<string, string> = {}) => {
   return w
 }
 
-/** `pikku scenario run local` with `filters`; resolves to its exit code and output. */
-const runScenarios = (filters: string[]) => {
-  const proc = Bun.spawn(['bun', ...pikkuArgv(['scenario', 'run', 'local', '--api-url', BASE, ...filters])], { cwd: ROOT, env: { ...process.env, PIKKU_INSPECTOR: 'go' }, stdout: 'pipe', stderr: 'pipe' })
+/** `pikku scenario run local` with `filters`, the seeded `runs` named to it; resolves to its exit code and output. */
+const runScenarios = (filters: string[], runs: Record<string, string> = {}) => {
+  const proc = Bun.spawn(['bun', ...pikkuArgv(['scenario', 'run', 'local', '--api-url', BASE, ...filters])],
+    { cwd: ROOT, env: { ...process.env, PIKKU_INSPECTOR: 'go', LEARNER_SCENARIO_RUNS: JSON.stringify(runs) }, stdout: 'pipe', stderr: 'pipe' })
   return Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]).then(([code, out, err]) => {
     process.stdout.write(out)
     if (code !== 0) process.stdout.write(err.slice(-4000))
@@ -143,25 +189,29 @@ try {
   await startWorker()
 
   const only = [...(flag('--flows') ? ['--flows', flag('--flows')!] : []), ...(flag('--features') ? ['--features', flag('--features')!] : [])]
-  const plain = await runScenarios(only)
+  // The grading cases need a worker on the fake model: only their crash cases run them.
+  const plain = await runScenarios([...only, '--exclude-tags', 'graded'], seed('stall').runs)
   outcomes.push({ name: 'scenarios', ok: plain.code === 0 })
 
   const crashes = flag('--crash')?.split(',') ?? (only.length || args.includes('--no-crash') ? [] : CRASHES.map((c) => c.tag))
-  for (const crash of CRASHES.filter((c) => crashes.includes(c.tag))) for (const signal of ['SIGKILL', 'SIGTERM'] as const) {
+  for (const crash of CRASHES.filter((c) => crashes.includes(c.tag))) for (const signal of crash.signals ?? ['SIGKILL', 'SIGTERM'] as const) {
     // A victim that holds the step after its effect, before what records it, for 10 minutes.
     const start = crash.victim === 'api' ? startApi : startWorker
     await stop(crash.victim === 'api' ? api : worker)
     const hold = crash.hold()
     const victim = await start(hold.env)
-    const run = runScenarios(['--tags', crash.tag])
+    const run = runScenarios(['--tags', crash.tag], hold.runs)
     await until(`${crash.tag}: the ${crash.victim} to hold mid-step`, 180_000, () => hold.held(victim.output()))
     const killed = new Set(Bun.spawnSync(['ps', '-o', 'pid=', '-g', String(victim.pid)]).stdout.toString().split('\n').map(Number).filter(Boolean))
+    const killGroup = () => process.kill(-Number(readFileSync(hold.group!.pidFile, 'utf8')), signal)
+    if (hold.group?.when === 'before') killGroup()
     await stop(victim, signal)
+    if (hold.group?.when === 'after') killGroup()
     hold.close?.()
-    console.log(`crash ${crash.tag}: ${signal} to the ${crash.victim} (pids ${[...killed].join(', ')}) mid-step; starting a new one`)
-    await start()
+    console.log(`crash ${crash.tag}: ${signal} to the ${crash.victim}${hold.group ? ' and its CLI child' : ''} (pids ${[...killed].join(', ')}) mid-step; starting a new one`)
+    const next = await start(hold.after)
     const crashed = await run
-    const failed = crashed.code === 0 ? crash.check(crashed.out, killed) : undefined
+    const failed = crashed.code === 0 ? hold.check?.(crashed.out, killed, next.output()) : undefined
     if (failed) console.log(`FAIL ${crash.tag} ${signal}: ${failed}`)
     outcomes.push({ name: `${crash.tag} ${signal}`, ok: crashed.code === 0 && !failed })
   }

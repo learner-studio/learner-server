@@ -127,7 +127,7 @@ docker run -d --rm --name learner-scen-pg -e POSTGRES_PASSWORD=scen -p 127.0.0.1
 docker exec learner-scen-pg createdb -U postgres learner_scenarios_test
 TEST_CONCURRENCY=2 PIKKU_MAX_CPUS=2 \
   DATABASE_URL=postgres://postgres:scen@127.0.0.1:55427/learner_scenarios_test bun run scenarios   # every scenario, then the crash proof
-#   --features operatorRunsFeature  --flows a,b   only those (export names; no crash proof unless --crash crash-handler,…)   --no-crash   skip it
+#   --features operatorRunsFeature  --flows a,b   only those (export names; no crash proof unless --crash crash-grading,…)   --no-crash   skip it
 docker rm -f learner-scen-pg
 ```
 
@@ -140,9 +140,16 @@ side effect and before what records it, runs that entry's tagged scenarios,
 kills the held process group, starts a new one, and passes only if the run
 completes over the API with one effect. Every service is the app's own: only
 what leaves the process is faked. `claude`, `codex` and `agy` are `/bin/false`,
-and the API-kill cases put a TCP hop (`dbHold`) between the API and Postgres
-that holds one decision write before it reaches the database or after it
-commits. The database name must end in `_test` (the
+except on the worker of a grading case, whose `codex` is a fake slow CLI that
+counts its calls (`fakeCli`, `crash-harness.ts`); the API-kill cases put a TCP
+hop (`dbHold`) between the API and Postgres that holds one decision write
+before it reaches the database or after it commits. A case whose run no RPC
+starts (a prepared grading, a drift week, the stall check) is seeded and
+started by `test/scenarios/seed.fixture.ts`, which names the runs to the
+scenario in `LEARNER_SCENARIO_RUNS` and afterwards checks what the API does not
+show (receipts, replicates, leases, reclaims, model generations, the takeover
+log, the paid calls). The plain run holds back the `graded` scenarios: they run
+only in their crash cases, where the worker has the fake model. The database name must end in `_test` (the
 experiments refuse any other) and must not be `learner_test`. It prints `ok`
 or `FAIL` per part and exits non-zero on any failure, keeping its logs under
 `/var/tmp/learner-scenarios/`. `scripts/stack.ts` is the one way the gate and the

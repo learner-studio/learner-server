@@ -437,6 +437,6 @@ scaffolds off, so read run state from the tables. The
 health RPC and the stall-check workflow do not depend on the Console or the
 graph; they work in a release build that ships neither.
 
-Tests: `learning-reactive-stall-check.test.ts` runs the stall check's two step
-bodies in the workflow's order on the test database (a stalled owner fails with
-the reason; an idle one passes). The queued run itself is Pikku's.
+Tests: the `stallCheckScenario` (`test/scenarios/grading.scenario.ts`, run by
+`bun run scenarios`, `docs/checks.md`) runs the queued workflow on a server: a
+stalled owner's run fails in its fail step with the reason; an idle one passes.

@@ -126,3 +126,18 @@ export const retriesALostReply = pikkuScenarioStep<{ turn: Turn; probesOffAfterL
     }
   },
 })
+
+export type RunState = { status: string; output: unknown; steps: { stepName: string; status: string; error: unknown }[] }
+
+/** A run ended with `status`, its output holding `output`'s fields, and (failed) its failed step's error naming each of `reasons`. */
+export const endedAs = pikkuScenarioStep<{ run: RunState; status: string; output?: Record<string, unknown>; reasons?: string[] }, { status: string }>({
+  name: 'endedAs',
+  description: 'a run ended with the given status, output fields and failure reasons',
+  template: 'the run ended {status}',
+  default: async (_services, { run, status, output = {}, reasons = [] }) => {
+    const got = (run.output ?? {}) as Record<string, unknown>
+    const error = JSON.stringify(run.steps.find((s) => s.status === 'failed')?.error ?? null)
+    if (run.status !== status || Object.entries(output).some(([k, v]) => !same(got[k], v)) || reasons.some((r) => !error.includes(r))) throw new Error(`run ${JSON.stringify(run)}`)
+    return { status: run.status }
+  },
+})

@@ -136,7 +136,7 @@ test('plannedRunCalls: the learners\' planned keys by role, plus judge 156 for a
 // refused after its one re-ask, a claim refused for its takeover budget) is the item's durable output, unanswered
 // (judge incomplete). An unknown outcome (a dead CLI wrapper: durable.lost) and every other transport error (a timeout,
 // a reset, a non-zero exit, capacity) throws, so the step's retry runs it again under the lease, as the product
-// grader does (restart-recovery.test.ts, the control-group stop; paid-step-retries.test.ts). Every case below goes
+// grader does (the crash-grading-group scenario, a control-group stop; paid-step-retries.test.ts). Every case below goes
 // through the real callWithRetries; the durable ones through the real simCall on a fake table and in-memory leases.
 const jItem = (index: number) => ({ runId: '00000000-0000-4000-8000-000000000001', index, sentence: 'S.', fact: 'F.', model: { model: 'm', effort: 'low', timeoutSec: 1 }, transport: 'codex' as const })
 const codex = (fn: (durable: DurableCallPlan) => Promise<string>) => {
