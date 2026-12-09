@@ -83,7 +83,8 @@ ignores a duplicate, so retrying after a timeout is always safe.
 | `recordAppHeartbeat` | **new** | `{ clientId, appVersion, screenpipeVersion, captureState, outboxDepth, lastSentAt, lastVaultExportAt }` → `{ serverTime }`. Sent every 5 min, so silence becomes visible. |
 | `getPairingEndpoints` | **new** | `{ clientId }` → every URL the server advertises (`api`, `web`, `growthbook`, each null when not published), `topology`, `uploader.required`, `endpointsVersion`, and the server's view of this device (`pairingState`). See **Pairing** below. |
 | `getSpeakingCoachDesign` | **new** | `{}` → the deployed Speaking Coach experiment's design (variations, metrics, variables), read from GrowthBook with a read-only key, cached 5 min (a failure 60 s); 503 naming the cause when GrowthBook is down or unconfigured. |
-| `createTestDevice` / `revokeTestDevice` / `seedMasteryGain` | **new**, `ci-mint` key only | CI test devices: a confined, expiring device and its one-paste pairing code; revoke deletes it and every row it wrote; a seeded gain ("▲ 50% → 65%" through the real feed and its chance gate) for the toast → open → feedback path; `getBaselineStatus` is open to test devices too (`coach` null). See docs/specs/server-desktop-pairing.md, round 2. |
+| `createTestDevice` / `revokeTestDevice` / `seedMasteryGain` | **new**, `ci-mint` key only | CI test devices: `createTestDevice({ userCode })` approves a `ci-*` device's pairing code and creates its confined, expiring row; revoke deletes it and every row it wrote; a seeded gain ("▲ 50% → 65%" through the real feed and its chance gate) for the toast → open → feedback path; `getBaselineStatus` is open to test devices too (`coach` null). See docs/specs/server-desktop-pairing.md. |
+| `exchangeDeviceSession` | **new** (ALL-228), pairing session only | `{ clientId }` → `{ clientId, apiKey }`: the device's long-lived key, once, for the bearer token device authorization returned. See **Pairing** below. |
 | `beginLearningFeedbackTurn`, `submitLearningTurnFeedback`, `getLearningFeedbackCatalog`, `getLearningHookContext`, `recordLearningFeedbackTrace`, `recordLearningHookHealth`, `notifyLearningTranscriptChanged` | exists, open to a paired device since 2026-11-17 | The Claude Code hook's transport (`clients/hook`). With a device key they read and write the learner's live turns, as `getMasteryNotifications` reads the learner's mastery (`hookLearnerFor`); a test device and a scopeless sign-in are refused. `notifyLearningTranscriptChanged` does nothing for a device: its transcripts arrive through `uploadTranscript`. Install with `bun clients/hook/src/install.ts --server-url … --key-command-json …`. |
 | `uploadTranscript` | exists | Offset-addressed Claude/Codex `.jsonl` chunks, `≤ 4 MB` each. Use it only if the Mac's own agent transcripts should feed Learning. |
 
@@ -150,23 +151,30 @@ Error statuses the client must handle:
 
 ## Pairing: which URLs each side uses
 
-**One paste.** The pairing payload travels as one code, `learner-pair-v1:<base64url(JSON {apiUrl, clientId, apiKey})>`,
-from `mint-api-key.ts --device <id> --pairing-code`, from the web app's Settings > Integrations > Pair a desktop
-(also as the link `learner-desktop://pair?code=<code>`), or from `createTestDevice`. The code IS the key: the
-desktop must not log it or the link that carries it.
+**Device authorization (RFC 8628, Better Auth's plugin).** The desktop asks for a code, an admin approves it
+in the web app, the desktop gets a short pairing session and exchanges it once for its key. No key or code is ever
+pasted, linked or written to a file:
 
+1. `POST <apiUrl>/api/auth/device/code { client_id }` → `{ device_code, user_code, verification_uri,
+   verification_uri_complete, expires_in, interval }`. Show `user_code` (and the link, when the server publishes a web).
+2. An admin approves at `<web>/device?user_code=…`.
+3. Poll `POST <apiUrl>/api/auth/device/token { grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+   device_code, client_id }` every `interval` s: `authorization_pending` / `slow_down` (wait longer) /
+   `access_denied` / `expired_token` (start again), then `{ access_token }`.
+4. `POST <apiUrl>/rpc/exchangeDeviceSession { clientId }` with `Authorization: Bearer <access_token>` →
+   `{ clientId, apiKey }`. Store the key (keyring) and forget the token; a second call is 401. Re-pairing revokes the
+   device's earlier key.
+
+The paths, bodies and errors are `DEVICE_AUTH` and friends in `@learner/contract` (and `deviceAuth` in
+`contract.json`). The desktop must not log the token or the key.
 
 Spec and rationale: `docs/specs/server-desktop-pairing.md`. Two configurations:
 the server on the same machine as the desktop (API on loopback), or remote
 (API behind nginx on a public origin). The server derives which from its
 advertised API URL (`LEARNER_PUBLIC_API_URL`; loopback means same-machine).
 
-- **Pairing payload.** `mint-api-key.ts --device <id> --pairing <file> [--owner <user>]`
-  writes `{ apiUrl, clientId, apiKey }` as mode-600 JSON. On the same machine:
-  `~/Library/Application Support/Learner/desktop-pairing.json` for the console
-  user; the app imports it into the Keychain and deletes it. Remote: hand it
-  over out of band. The desktop pins `apiUrl` and never sends the key to
-  another origin.
+- **Trust anchor.** The API URL the user pairs against: the desktop pins it
+  and never sends the key to another origin.
 - **Before the key:** `GET <apiUrl>/api/health` answers `product: 'learner-server'`, `contract: 1`.
 - **Server → desktop:** `getPairingEndpoints`. A null `web` or `growthbook`
   means this install publishes none to this client. `uploader.required` is
@@ -176,12 +184,10 @@ advertised API URL (`LEARNER_PUBLIC_API_URL`; loopback means same-machine).
   `endpointsVersion`; refetch `getPairingEndpoints` when it changes. The
   server's verdict is `pairingState`: `ok`, `stale` (refetch), `mismatch` (the
   desktop uses a URL the server does not advertise), `unknown`.
-- **E2E harness:** `scripts/pairing-server.ts --topology same-machine|remote
-  [--port 3019] [--pairing-dir DIR] [--check]` runs a real server against the
-  TEST database (remote behind a throwaway nginx with the shipped
-  `deploy/nginx/learner-api.conf`), writes a throwaway pairing file, prints its
-  URLs as JSON, and revokes the device on exit. `bun run gate` runs it with
-  `--check` in both configurations.
+- **E2E:** `bun run e2e:desktop` (`scripts/e2e-desktop.ts`) builds the Linux
+  desktop app and pairs it, headless, against a real API and worker on a
+  throwaway Postgres, in both configurations (remote behind a throwaway nginx
+  running the shipped `deploy/nginx/learner-api.conf`).
 
 ## Server behaviour (learner-server)
 

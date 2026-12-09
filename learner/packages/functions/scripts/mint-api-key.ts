@@ -9,14 +9,18 @@ import { mintMachineKey } from '../src/devices.js'
  * `LEARNER_API_KEY=…`. The key is never printed.
  *   bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env \
  *     packages/functions/scripts/mint-api-key.ts <email> [--out /etc/learner/agent-key.env] [--force]
+ *   ... --device <clientId> [--out /etc/learner/device-<clientId>.key.env] [--force]
+ * creates the device user `<clientId>@devices.learner.invalid` when absent (scope `device`)
+ * and mints its key into the env file: for `clients/uploader` on a machine with no desktop.
  *   ... --ci-mint            PRINTS a new key for the CI minter (scope `ci-mint`: it can only
  *                            approve, seed and revoke test devices), once, for the CI secret.
  *   ... --ci-mint --revoke   deletes the CI minter and every key it holds.
  *   ... --device <clientId> --revoke
  * deletes the device user, every key it holds and its device row.
  *
- * A desktop is never given a key here: it pairs through device authorization, approved by an
- * admin in the web app (docs/specs/server-desktop-pairing.md).
+ * The desktop app does not take a key from here: it pairs through device authorization,
+ * approved by an admin in the web app (docs/specs/server-desktop-pairing.md).
+ * `ci-*` device ids are reserved for test devices (createTestDevice).
  */
 const args = process.argv.slice(2)
 const flag = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
@@ -24,9 +28,10 @@ const device = flag('--device')
 const ciMint = args.includes('--ci-mint')
 const revoke = args.includes('--revoke')
 const email = ciMint ? CI_MINT_EMAIL : device ? deviceEmail(device) : args[0]
-if (!email || email.startsWith('--') || (device && !revoke)) throw new Error('usage: mint-api-key.ts <email> [--out path] [--force] | --ci-mint [--revoke] | --device <clientId> --revoke')
+if (!email || email.startsWith('--')) throw new Error('usage: mint-api-key.ts <email> | --device <clientId> [--out path] [--force] | --device <clientId> --revoke | --ci-mint [--revoke]')
 if (device && !CLIENT_ID_PATTERN.test(device)) throw new Error(`clientId must match ${CLIENT_ID_PATTERN}`)
-const out = flag('--out') ?? '/etc/learner/agent-key.env'
+if (device?.startsWith('ci-')) throw new Error('ci- client ids are reserved for test devices (createTestDevice)')
+const out = flag('--out') ?? (device ? `/etc/learner/device-${device}.key.env` : '/etc/learner/agent-key.env')
 if (!revoke && !ciMint && existsSync(out) && !args.includes('--force')) throw new Error(`${out} exists; pass --force to replace it`)
 
 const config = loadConfig('api')
@@ -40,8 +45,8 @@ try {
     console.log(JSON.stringify({ event: ciMint ? 'ci-mint-revoked' : 'device-revoked', ...(device ? { device } : {}), keysDeleted: keys, userDeleted: Boolean(found) }))
     process.exit(0)
   }
-  if (!ciMint && !await db.kysely.selectFrom('user').select('id').where('email', '=', email).executeTakeFirst()) throw new Error(`No user with email ${email}`)
-  const created = await mintMachineKey(db.kysely, createAuth(db.kysely, config, process.env.BETTER_AUTH_SECRET ?? ''), email, ciMint ? 'ci-mint' : 'learner-hook')
+  if (!device && !ciMint && !await db.kysely.selectFrom('user').select('id').where('email', '=', email).executeTakeFirst()) throw new Error(`No user with email ${email}`)
+  const created = await mintMachineKey(db.kysely, createAuth(db.kysely, config, process.env.BETTER_AUTH_SECRET ?? ''), email, ciMint ? 'ci-mint' : device ? `device:${device}` : 'learner-hook')
   if (ciMint) {
     // The operator asked for the secret on this terminal: the key alone on stdout, the receipt on stderr.
     console.log(created.key)
@@ -53,7 +58,7 @@ try {
   writeFileSync(temp, `LEARNER_API_KEY=${created.key}\n`, { mode: 0o600, flag: 'wx' })
   chmodSync(temp, 0o600)
   renameSync(temp, out)
-  console.log(JSON.stringify({ event: 'api-key-minted', keyId: created.keyId, userId: created.userId, out }))
+  console.log(JSON.stringify({ event: 'api-key-minted', keyId: created.keyId, userId: created.userId, ...(device ? { device } : {}), out }))
 } finally {
   await db.close()
 }

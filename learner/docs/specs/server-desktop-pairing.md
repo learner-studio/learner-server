@@ -66,14 +66,13 @@ forwarded-header inference.
 
 ## Trust and keys
 
-- No discovery. The pairing payload `{ apiUrl, clientId, apiKey }` is the
-  trust anchor: the desktop pins `apiUrl` and never sends the key to another
-  origin. If an advertised `api.rpcBase` differs from the pinned one, it asks
-  the user; advertised web and GrowthBook URLs are open-in-browser only.
-- `mint-api-key.ts --device <clientId> --pairing <file> [--owner <user>]`
-  writes the payload as JSON to a mode-600 file (temp + rename; chowned to
-  `--owner`). Never printed. same-machine: into the desktop user's config
-  dir; remote: copied to the Mac over the operator's own channel.
+- No discovery. The API URL the user types into the desktop, and pairs
+  against, is the trust anchor: the desktop pins it and never sends the key
+  to another origin. If an advertised `api.rpcBase` differs from the pinned
+  one, it asks the user; advertised web and GrowthBook URLs are
+  open-in-browser only.
+- The key comes only from device authorization (Pairing, below). There is no
+  pairing file, code or link any more (removed in ALL-228, no shim).
 
 ## Installer
 
@@ -105,9 +104,12 @@ for a Mac is the next piece.
   state for each case.
 - **Integration (learner_test):** heartbeat with `pairing` is stored;
   `getPairingEndpoints` needs scope `device`, refuses another device's id.
-- **E2E (`bun run gate`, new `pairing` stage, every runtime):**
-  - same-machine: API on loopback; mint a `gate-*` device with `--pairing`;
-    the desktop flow reads ONLY the pairing file, checks `/api/health`'s
+- **E2E (`bun run e2e:desktop`, `scripts/e2e-desktop.ts`; it replaced the
+  gate's `pairing` stage and `scripts/pairing-server.ts` in ALL-228):** the
+  real Linux desktop app pairs against a real API and worker on a throwaway
+  Postgres, in both configurations, with the checks below.
+  - same-machine: API on loopback; pair a `ci-*` device by code;
+    the desktop flow checks `/api/health`'s
     `product`, calls `getPairingEndpoints`, then follows every advertised URL:
     health 200, web index plus one JS asset it references with a JS content
     type (an SPA fallback returns 200 for anything); heartbeat → `ok`.
@@ -120,10 +122,8 @@ for a Mac is the next piece.
   - remote, through nginx: Better Auth and a REST route get nginx's 404 while
     the API serves both directly (the harness adds no catch-all of its own);
     a bad-token Read.ai delivery reaches the API's 401.
-  - `mint-api-key --api-url` lands in the payload; `--owner nobody` (as root)
-    owns the file (600) and its new parent dir (700).
-  - gate devices are revoked at teardown and the revoke is VERIFIED: the old
-    key gets 401 and no user, key or device row is left, or `--check` fails.
+  - test devices are revoked at teardown and the revoke is VERIFIED through
+    the API: the old key gets 401 and `revokeTestDevice` answers `false`.
   - GrowthBook URLs are asserted to equal the rendered compose env; actually
     loading the UI is NOT covered (stated in the gate output).
 - **Installer render test:** output for both topologies; the env fragment and
@@ -137,34 +137,67 @@ for a Mac is the next piece.
 - Not covered: the `stale` state end to end (unit only); `localhost` vs
   `127.0.0.1` counts as `mismatch` (only trailing slashes are normalised).
 
-## One-paste pairing and CI test devices (round 2, 2026-11-12)
+## Pairing and CI test devices
 
-Owner: pairing must be at most one paste, and the desktop's heavy tests run
-against the real server as a separate test device that is cleaned up.
-Everything below is a Pikku function with a wiring (Console, graph, inspector);
-no ad-hoc REST, and `/api/health` is unchanged.
+Round 2 (2026-11-12) asked for at most one paste and for the desktop's heavy
+tests to run against the real server as a separate, cleaned-up test device.
+Round 3 (ALL-228, 2026-12) replaced the paste with Better Auth's
+`deviceAuthorization` plugin (RFC 8628): the desktop shows a code, an admin
+approves it in the web app, and nothing secret is ever copied by a person.
+Everything below is Better Auth or a Pikku function with a wiring; no ad-hoc
+REST, and `/api/health` is unchanged.
 
-### Pairing code
+### Pairing (device authorization)
 
-`learner-pair-v1:<base64url(JSON PairingPayload)>`, the same `{ apiUrl,
-clientId, apiKey }` the pairing file holds (`pairingCode()` in the contract).
-Three producers, one helper (`mintDeviceKey`, `devices.ts`):
+The wire is in the contract (`packages/contract/src/learning/desktop.ts`,
+`DEVICE_AUTH`, and the `deviceAuth` block of `contract.json`):
 
-- `mint-api-key.ts --device <id> --pairing-code` prints the code (only with
-  that flag: it is for the operator to copy).
-- RPC `pairDesktop({ clientId })` → `{ clientId, pairingCode }`, scope
-  `admin`, behind the web app's human sign-in (Settings > Integrations > Pair a
-  desktop), which also shows the link `learner-desktop://pair?code=<code>`.
-  Re-pairing a device revokes its earlier keys: one live code per device.
-- RPC `createTestDevice` (below).
+1. The desktop calls `POST /api/auth/device/code { client_id }` (no auth).
+   `client_id` is the device's own id (`DesktopClientId`; a `ci-<runId>-<8 hex>`
+   id is a test device). It gets `{ device_code, user_code,
+   verification_uri, verification_uri_complete, expires_in, interval }` and
+   shows the user code (and, when the server publishes a web app, the link).
+2. An admin opens `<web>/device?user_code=…` (`ApproveDevice.tsx`), signed in,
+   and approves or denies. A test device's code is approved by
+   `createTestDevice` instead (below).
+3. The desktop polls `POST /api/auth/device/token { grant_type, device_code,
+   client_id }` every `interval` seconds: `authorization_pending`,
+   `slow_down`, `access_denied`, `expired_token`, then `{ access_token }`.
+4. The access token is a PAIRING session: Better Auth creates it for the
+   approver, `databaseHooks.session.create` marks it with the client id and
+   caps it at 10 minutes, and the middleware maps it to the single scope
+   `pairing` (confined, below), never to the approver's own scopes.
+5. With `Authorization: Bearer <access_token>` the desktop calls
+   `exchangeDeviceSession({ clientId })` → `{ clientId, apiKey }` and keeps
+   the key. In one transaction the function deletes the pairing session (the
+   atomic claim: a second call, a replay or a second approval gets 401 and no
+   key) and revokes the device's earlier keys; the key is minted just before
+   by the shared `mintMachineKey` (`devices.ts`). A crash between the mint
+   and the commit leaves the session live and the fresh key deleted by the
+   retry's revoke, so a retry yields exactly one key (crash test in
+   `test-devices.integration.test.ts`).
 
-`ci-*` client ids are reserved for test devices: the script and `pairDesktop`
-refuse them.
+Who may reach what under `/api/auth` (`hooks.before` in `auth.ts`):
+
+| Path | Who |
+|---|---|
+| `/device/code`, `/device/token` | anyone (they hand out nothing until an approval); `/device/code` refuses `user_id` |
+| `/device`, `/device/approve`, `/device/deny` | a signed-in admin, for a non-`ci-` client id; the `ci-mint` principal (as a server-side session, see createTestDevice), for a `ci-` id only |
+| anything, with `x-api-key` | `get-session` only (unchanged) |
+| anything, with an `Authorization` header over HTTP | nothing: a pairing token reaches only `/rpc/exchangeDeviceSession` |
+
+Through the shipped nginx (`deploy/nginx/learner-api.conf`) only
+`POST /learner-api/api/auth/device/{code,token}` is public; approval happens in
+the web app, behind its own human gate, never through the machine route.
+`LEARNER_PAIRING_CODE_TTL_SECONDS` (default 600) sets the code's lifetime.
+
+`mint-api-key.ts` keeps `<email> [--out]` (machine keys), `--ci-mint`
+[`--revoke`] and `--device <id> --revoke`; it no longer mints device keys.
 
 ### Confined credentials
 
-Two new principals hold a scope that CONFINES them (`CONFINED_SCOPES` in
-`middleware/learner.middleware.ts`: `ci-mint` and `device:test`): `checkAccess` refuses every external call by such a
+Three principals hold a scope that CONFINES them (`CONFINED_SCOPES` in
+`middleware/learner.middleware.ts`: `ci-mint`, `device:test` and `pairing`): `checkAccess` refuses every external call by such a
 session to a function that names no scope; Pikku's own scope check does the rest (`device:test` and
 `device:test:mastery` sit below `device`, so a paired device holds them too). A new
 function is closed to them until it names one; the test enumerates Pikku's function meta.
@@ -172,6 +205,7 @@ function is closed to them until it names one; the test enumerates Pikku's funct
 | Principal | User | Scopes | May call |
 |---|---|---|---|
 | CI minter | `ci-mint@ci.learner.invalid` (`mint-api-key.ts --ci-mint`, prints the key once) | `ci-mint` | `createTestDevice`, `revokeTestDevice`, `seedMasteryGain` |
+| Pairing session | the approver's user, a 10-minute bearer session marked `pairingClientId` | `pairing` | `exchangeDeviceSession` for its own client id |
 | Test device | `ci-<runId>-<8 hex>@devices.learner.invalid` + a live `learner_test_devices` row | `app`, `test-device` | `recordAppHeartbeat`, `getPairingEndpoints`, `getMasteryNotifications`, `recordNotificationFeedback`, `getSpeakingCoachDesign` |
 
 A real device key (scope `device`, not confined) also reaches the Learning hook's transport
@@ -189,14 +223,23 @@ stops working (401) the moment its row is expired or revoked, before any sweep.
 
 ### RPCs
 
-- `createTestDevice({ runId: /^[a-z0-9][a-z0-9-]{0,39}$/, ttlMinutes: 1..120 = 60 })`
-  → `{ clientId, expiresAt, pairingCode }`. One transaction under an advisory
-  lock: refuses (429) past 10 live test devices or 30 created in the last hour,
-  then inserts the user and the `learner_test_devices` row; the key is minted
-  after, for that user only: if a sweep or revoke purged it in between, the
-  mint refuses (404) instead of recreating the user, which would have held a
-  plain, unconfined `app` key (review B1). A crash between the two leaves a
-  keyless row the sweep removes at TTL. Defense in depth: a `ci-` device user
+- `createTestDevice({ userCode, ttlMinutes: 1..120 = 60 })` → `{ clientId,
+  expiresAt }`. The test device has already asked for a code with its own
+  `ci-<runId>-<8 hex>` client id; the CI minter passes the user code. The
+  function claims the code (`deviceVerify`), refuses a non-`ci-` client id,
+  then in one transaction under an advisory lock refuses (429) past 10 live
+  test devices or 30 created in the last hour and inserts the user and the
+  `learner_test_devices` row (an existing live row for that id is reused, a
+  revoked one refused), and approves the code (`deviceApprove`). The device
+  then polls and exchanges like a real desktop; the key is minted at the
+  exchange, for the test row's user only: if a sweep or revoke purged it in
+  between, `exchangeDeviceSession` refuses (404) instead of recreating the
+  user, which would have held a plain, unconfined `app` key (review B1). A
+  crash before the exchange leaves a keyless row the sweep removes at TTL.
+  Better Auth cannot approve with an API key (the api-key plugin's session
+  is not the authoritative session the approve endpoint reads), so the
+  function signs in a 60-second `ci-mint` session server-side, approves
+  through the plugin's own endpoint with it and deletes it in `finally`. Defense in depth: a `ci-` device user
   with no test row gets no session at all, and the purge removes any user whose
   email is a revoked device's, whatever its id.
   Key names (`device:<clientId>`, up to 70 chars) need Better Auth's api-key
@@ -208,9 +251,9 @@ stops working (401) the moment its row is expired or revoked, before any sweep.
   device's own user on EXISTING concepts it has no reading of (concepts are
   global: never created). Refused (404, one message for unknown and real ids)
   unless the row is live; 422 when too few unread concepts are left. See Seeding.
-  `scripts/pairing-server.ts --seed-mastery-gain` uses this path over HTTP (a
-  ci-mint key on the test database, createTestDevice, seedMasteryGain,
-  revokeTestDevice): one seeder, not two.
+  `bun run e2e:desktop` uses this path over HTTP (a ci-mint key on its
+  throwaway database, createTestDevice, seedMasteryGain, revokeTestDevice):
+  one seeder, not two.
 - `getSpeakingCoachDesign({})` → `{ experimentId, trackingKey, name, status,
   phase, variations, metrics, variables }` (scope `device`, test devices allowed):
   `exp_speech_coach_settings_v1` read from GrowthBook's REST API with a READ-ONLY
@@ -291,7 +334,7 @@ grader model, which it and the drift panel filter on).
 
 | Threat | Bound | Test |
 |---|---|---|
-| Leaked ci-mint key | creates ≤10 live / 30 per hour test devices, each confined as below; revokes and seeds test devices only; every other RPC 403 | registry sweep; cap; real-device revoke/seed refused |
+| Leaked ci-mint key | approves only `ci-*` codes; creates ≤10 live / 30 per hour test devices, each confined as below; revokes and seeds test devices only; every other RPC 403 | registry sweep; cap; real-device revoke/seed refused |
 | Leaked test-device key | its own heartbeat, endpoints, its own seeded mastery; never the owner's feed or feedback, no uploads, no habits; dead at TTL | owner run not visible, feedback on owner run `recorded: false`, uploads 403, expired key no session |
 | TTL sweep vs a live run | the run sets its TTL (≤120 min); the key dies at TTL whether or not the sweep ran | unexpired device untouched by sweep |
 | Revoke vs in-flight writes | seed: row lock; heartbeat: purged again next sweep; feedback: FK refuses | seed after revoke refused; late device row purged; seed racing revoke leaves no row (S3) |
@@ -300,7 +343,11 @@ grader model, which it and the drift panel filter on).
 | A row naming another user | purge and trigger both require the user's email to be `<client_id>@devices…` | trigger refuses a real user's and a live device's readings under the GUC; a poisoned revoked row leaves its user and key |
 | Seeding a real device | refused in SQL (`INSERT … SELECT` from a live test row) | real id → 404, nothing written |
 | Seeded rows reaching real statistics | no grader model (grader noise reads `d.model = LIVE_GRADER_MODEL` only); the declared calibration applies to test-device sessions only | grader noise unchanged by a seed; real-rule read of the seed is empty |
-| Pairing code in logs/URLs | the server never logs it (only the script with `--pairing-code` prints); the deep link is handed to the OS, so it can land in browser history or the desktop's own logs: the desktop must not log it | functions' log lines carry no key |
+| Keys in logs/URLs | no key travels in a URL or a paste; the server logs only client and key ids; the user code is short-lived and useless without an admin's approval | functions' log lines carry no key |
+| Code phishing (an attacker's code shown to the admin) | the approve page names the client id before approving; approval needs an admin session; codes expire (`LEARNER_PAIRING_CODE_TTL_SECONDS`) | non-admin and ci-mint approval of a real id 403 |
+| Stolen device code or access token | the access token reaches only `exchangeDeviceSession` for its own client id, lives 10 minutes and dies at the first exchange; Bearer is refused on `/api/auth` over HTTP | pairing session reaches no other function; replayed exchange 401 |
+| Approving twice / retrying the exchange | the session delete is the claim; the device ends with one live key | approve twice, exchange twice: one key; crash after mint: one key |
+| Re-pairing | the exchange revokes the device's earlier keys | old key 401 after re-pair |
 | Enumerating client ids | revoke/seed answer identically for unknown and real ids; a device key gets the same 403 for any other id | — |
 | Better Auth `/api/auth/*` with any API key | a `hooks.before` refuses every request carrying `x-api-key` except `get-session`: no self-minted keys, no rename. `get-session` answers only with the caller's own identity and is NOT a liveness check: it still answers 200 for an expired test key or a ghost `ci-` key that `/rpc` refuses with 401 | `api-key/create` and `update-user` 403 with a test-device key, `get-session` 200 |
 

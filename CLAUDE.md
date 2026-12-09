@@ -41,14 +41,14 @@ bun run start                          # API: `pikku serve --port ${LEARNER_PORT
 bun run worker                         # worker: `pikku serve --port 0`
 bun run build:release                  # the standalone build: learner/.deploy/standalone (bundle, compiled binary, migrations); docker/learner.Dockerfile
 bun run pikku <command> ...            # any Pikku CLI command, through learner/scripts/pikku.ts (output dir and go inspector pinned); never bunx
-LEARNER_PORT=3019 bun run gate         # api + upload + uploader + queue + hook + kill -9/resume + pairing (both configurations); the dev API holds :3010, and the gate pauses learner-worker while it runs
+LEARNER_PORT=3019 bun run gate         # api + upload + uploader + queue + hook + kill -9/resume; the dev API holds :3010, and the gate pauses learner-worker while it runs
 DATABASE_URL=postgres://…/<throwaway>_test bun run scenarios   # Pikku scenarios against a server it boots (pikku dev, :3019), then the SIGKILL/SIGTERM crash proof; docs/checks.md "Scenarios"
+bun run e2e:desktop                    # the Linux desktop app (LEARNER_DESKTOP_DIR) paired, headless, against a real API + worker on a throwaway docker Postgres, both configurations; checks 1-9 PASS/FAIL
 
 # pairing with learner-desktop (learner/docs/specs/server-desktop-pairing.md)
 bun learner/scripts/install.ts --out DIR [--api-url URL] [--growthbook ...] [--apply]   # render (and install) a new server's endpoint config
-bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/packages/functions/scripts/mint-api-key.ts --device ID --pairing-code   # PRINTS the one-paste code learner-pair-v1:… for the operator
-bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/packages/functions/scripts/mint-api-key.ts --ci-mint [--revoke]   # PRINTS a key that can only create/seed/revoke CI test devices (spec, round 2)
-bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/scripts/pairing-server.ts --topology same-machine|remote [--port 3019] [--pairing-dir DIR] [--check]   # a real server on the TEST DB + throwaway pairing file
+# a desktop pairs by device authorization: it shows a code, an admin approves it at <web>/device (code TTL: LEARNER_PAIRING_CODE_TTL_SECONDS, default 600)
+bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/packages/functions/scripts/mint-api-key.ts --ci-mint [--revoke]   # PRINTS a key that can only approve (createTestDevice)/seed/revoke CI test devices
 
 # framework codegen for typecheck and tests (the functions package's `prepare`, so `bun install` runs it; red on any CLI diagnostic)
 cd learner/packages/functions && bun run generate

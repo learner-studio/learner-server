@@ -402,7 +402,7 @@ describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
     expect((await http('/device/code', { client_id: 'Not A Valid Id' })).status).toBe(400)
   })
 
-  test('mint-api-key: --ci-mint prints only a confined key; it hands no key to a desktop', async () => {
+  test('mint-api-key: --ci-mint prints only a confined key; ci- device ids are refused', async () => {
     const run = (...extra: string[]) => {
       const proc = Bun.spawnSync(['bun', join(import.meta.dir, '../../../scripts/mint-api-key.ts'), ...extra], {
         env: { ...process.env, DATABASE_URL: process.env.TEST_DATABASE_URL, BETTER_AUTH_SECRET: secret },
@@ -413,7 +413,7 @@ describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
     expect(ci.code).toBe(0)
     expect((await sessionOf(ci.out))?.scopes).toEqual(['ci-mint'])
     expect(ci.err.includes(ci.out)).toBe(false)
-    expect(run('--device', 'td-script').code).not.toBe(0)
+    expect(run('--device', 'ci-sneaky-0badc0de', '--out', '/dev/null', '--force').code).not.toBe(0)
     expect(run('--device', 'td-script', '--revoke').code).toBe(0)
     // Rotating the minter: the old key dies with it.
     expect(run('--ci-mint', '--revoke').code).toBe(0)
