@@ -274,16 +274,23 @@ impl Worker {
                 });
                 pairing::after_poll(p.clone(), pairing::poll(&p), Utc::now().timestamp())
             }
-            Progress::Exchanging { api_url, client_id, access_token } if access_token.is_empty() => {
+            Progress::Exchanging { .. } | Progress::Confirming { .. } if p.token().is_empty() => {
                 // Resumed after a restart: the token waits in the Secret Service.
-                match pairing::token_get(client_id) {
+                match pairing::token_get(p.target().1) {
                     Some(t) => {
                         self.token_kept = true;
-                        Next::Exchange(Progress::Exchanging { api_url: api_url.clone(), client_id: client_id.clone(), access_token: t })
+                        let p = p.with_token(t);
+                        if matches!(p, Progress::Confirming { .. }) {
+                            return self.confirm(p);
+                        }
+                        Next::Exchange(p)
                     }
+                    // Confirming with no token: the confirm went through and only the file was left.
+                    None if matches!(p, Progress::Confirming { .. }) => return self.paired(&p),
                     None => Next::Restart,
                 }
             }
+            Progress::Confirming { .. } => return self.confirm(p.clone()),
             Progress::Exchanging { .. } => Next::Exchange(p.clone()),
         };
         match next {
@@ -315,39 +322,33 @@ impl Worker {
                 });
                 let previous: Option<Pin> = self.core.store.read(pairing::PIN);
                 // A key already exchanged but not stored (the Secret Service refused) is
-                // stored again, not exchanged again; only a restart exchanges again.
+                // stored again, not exchanged again; a restart exchanges again (repeatable).
                 let key = match self.exchanged.take() {
                     Some(k) => Ok(k),
-                    None => pairing::exchange(&p),
+                    None => pairing::exchange(&p).inspect(|_| {
+                        if std::env::var("LEARNER_TEST_HOLD_AFTER_EXCHANGE").as_deref() == Ok("1") {
+                            // For the e2e runner: a window to kill the app between "key issued" and "key stored".
+                            eprintln!("held after exchange");
+                            std::thread::sleep(Duration::from_secs(30));
+                        }
+                    }),
                 };
                 let stored = key.and_then(|key| {
-                    pairing::finish(&self.core.store, &p, &key).map_err(|e| {
+                    pairing::store_key(&self.core.store, &p, &key).map_err(|e| {
                         self.exchanged = Some(key);
                         (Kind::Transient, e)
                     })
                 });
                 match stored {
                     Ok(pin) => {
-                        self.flow = None;
-                        self.rpc = None;
                         if previous.as_ref() != Some(&pin) {
                             // Another server or device: its feed starts afresh.
                             self.core.store.remove(feed::FILE);
                             self.feed_state = Feed::default();
                         }
-                        for j in [&mut self.heartbeat, &mut self.feed, &mut self.chats, &mut self.hook, &mut self.health] {
-                            j.kick();
-                            j.problem = None;
-                        }
-                        self.core.set(|v| {
-                            v.pair_state = "paired".into();
-                            v.pair_message = format!("paired with {} as {}", pin.api_url, pin.client_id);
-                            v.user_code = None;
-                            v.verify_url = None;
-                            v.heartbeats = 0;
-                            v.endpoints_version = None;
-                            v.pairing_state = None;
-                        });
+                        let c = p.confirming();
+                        self.save_flow(&c);
+                        self.confirm(c);
                     }
                     Err((Kind::Transient, why)) => {
                         self.core.set(|v| v.pair_message = format!("{why}; trying again"));
@@ -374,6 +375,42 @@ impl Worker {
             Next::Expired => self.flow_ended("expired", "The code expired".into()),
             Next::Failed(why) => self.flow_ended("error", why),
         }
+    }
+
+    /// Ends the pairing session once the key is stored (repeated after a restart).
+    fn confirm(&mut self, p: Progress) {
+        self.core.set(|v| {
+            v.pair_state = "exchanging".into();
+            v.pair_message = "key stored; confirming".into();
+        });
+        match pairing::confirm(&p) {
+            Ok(()) => self.paired(&p),
+            Err((_, why)) => {
+                self.flow = Some(p);
+                self.core.set(|v| v.pair_message = format!("{why}; trying again"));
+                self.next_poll = Instant::now() + self.p.backoff * 3;
+            }
+        }
+    }
+
+    fn paired(&mut self, p: &Progress) {
+        let (api_url, client_id) = (p.target().0.to_string(), p.target().1.to_string());
+        pairing::done(&self.core.store, &client_id);
+        self.flow = None;
+        self.rpc = None;
+        for j in [&mut self.heartbeat, &mut self.feed, &mut self.chats, &mut self.hook, &mut self.health] {
+            j.kick();
+            j.problem = None;
+        }
+        self.core.set(|v| {
+            v.pair_state = "paired".into();
+            v.pair_message = format!("paired with {api_url} as {client_id}");
+            v.user_code = None;
+            v.verify_url = None;
+            v.heartbeats = 0;
+            v.endpoints_version = None;
+            v.pairing_state = None;
+        });
     }
 
     fn save_flow(&mut self, p: &Progress) {

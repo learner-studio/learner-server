@@ -37,8 +37,10 @@ through Better Auth's device authorization, which the macOS app (pinned in the t
 
 Restart-proof: every in-flight step is saved (atomic, mode 600; the approved pairing
 session in the Secret Service, service `learner-server-pairing`) before the call that
-depends on it. A 401 on the exchange (the session was already used) discards it and
-requests a new code. A kill at any moment resumes pairing where it stopped (an approved pairing
+depends on it, and the token is kept until the key is stored and `confirmDeviceKey` ends
+the session. The exchange is repeatable until then, so a kill anywhere in pairing finishes
+on restart with one live key and no second approval. A 401 on the exchange (the session
+was confirmed or expired) discards it and requests a new code. A kill at any moment resumes pairing where it stopped (an approved pairing
 finishes without a click), never re-adds a notification, resends unacknowledged feedback
 and chats (the server dedupes them), and the uploader child dies with the app.
 
@@ -68,13 +70,14 @@ the app inherits **tauri-driver's** environment, so set these on tauri-driver:
 | `LEARNER_TEST_MODE=1` | periods in seconds: health 2 s, heartbeat/feed/chats 3 s, uploader 2 s, backoff from 1 s; the hook once at launch |
 | `LEARNER_SERVER_REPO`, `LEARNER_BUN` | learner-server checkout and bun for the hook installer and the uploader |
 | `AI_VAULT_DATA` | the ai-vault export root for chats |
+| `LEARNER_TEST_HOLD_AFTER_EXCHANGE=1` | after the exchange returns a key and before it is stored, log `held after exchange` to stderr and wait 30 s (a window to kill the app in) |
 
 Element ids:
 
 | Id | What |
 |---|---|
 | `#server-url`, `#client-id`, `#pair-start` | the pairing form |
-| `#pair-status[data-state]` | `idle`, `checking`, `waiting`, `exchanging`, `paired`, `denied`, `expired`, `error` |
+| `#pair-status[data-state]` | `idle`, `checking`, `waiting`, `exchanging` (exchange, store and confirm), `paired`, `denied`, `expired`, `error` |
 | `#pair-message` | the human-readable outcome |
 | `#user-code`, `#verify-link[href]` | the device code and the approval link |
 | `#health[data-state]`, `#health-reason` | `green` or `red`, and why; the tray shows the same |

@@ -7,12 +7,12 @@
 //! Wire shapes: linux/contract/desktop.ts ("Pairing") at linux/contract/PINNED_COMMIT.
 //!
 //! Restart-proof: every in-flight step is saved (`pairing-progress.json`, mode 600; the
-//! access token in the Secret Service) before the call that depends on it, as the contract asks,
-//! so a kill at any instant resumes where it stopped. The key is stored before the pin, and
-//! the pin before the progress is removed: a kill between them re-runs the exchange, and the
-//! server revokes the device's earlier keys. A kill after the server minted the key but
-//! before the app stored it gets 401 on the retry (the pairing session is gone): the app
-//! discards the token and starts a new device code, as the contract specifies.
+//! approved session's token in the Secret Service) before the call that depends on it, and
+//! the token is kept until the confirm. The exchange is repeatable until then (each call
+//! revokes the device's other keys), so a kill at any instant finishes on restart with one
+//! live key and no second approval: no key stored -> exchange again; key stored -> confirm
+//! again (a 401 there means an earlier confirm got through, and the stored key stands).
+//! Only a 401 on the exchange (session confirmed or expired) needs a new code.
 
 use crate::rpc::{self, Kind};
 use crate::store::Store;
@@ -31,6 +31,7 @@ const DEVICE_CODE_PATH: &str = "/api/auth/device/code";
 const DEVICE_TOKEN_PATH: &str = "/api/auth/device/token";
 const GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 const EXCHANGE_RPC: &str = "exchangeDeviceSession";
+const CONFIRM_RPC: &str = "confirmDeviceKey";
 
 /// The pinned server and device (pairing.json).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -66,13 +67,48 @@ pub enum Progress {
         #[serde(skip, default)]
         access_token: String,
     },
+    /// The key is stored and pinned; the session (token still in the Secret Service) is
+    /// confirmed next, which ends it.
+    #[serde(rename_all = "camelCase")]
+    Confirming {
+        api_url: String,
+        client_id: String,
+        #[serde(skip, default)]
+        access_token: String,
+    },
 }
 
 impl Progress {
     pub fn target(&self) -> (&str, &str) {
         match self {
-            Progress::Waiting { api_url, client_id, .. } | Progress::Exchanging { api_url, client_id, .. } => (api_url, client_id),
+            Progress::Waiting { api_url, client_id, .. }
+            | Progress::Exchanging { api_url, client_id, .. }
+            | Progress::Confirming { api_url, client_id, .. } => (api_url, client_id),
         }
+    }
+
+    /// The session token of an approved pairing ("" once read back from the file).
+    pub fn token(&self) -> &str {
+        match self {
+            Progress::Exchanging { access_token, .. } | Progress::Confirming { access_token, .. } => access_token,
+            Progress::Waiting { .. } => "",
+        }
+    }
+
+    /// The same step with the token filled in (from the Secret Service after a restart).
+    pub fn with_token(&self, token: String) -> Progress {
+        let (api_url, client_id) = (self.target().0.to_string(), self.target().1.to_string());
+        match self {
+            Progress::Confirming { .. } => Progress::Confirming { api_url, client_id, access_token: token },
+            _ => Progress::Exchanging { api_url, client_id, access_token: token },
+        }
+    }
+
+    /// Exchanging -> Confirming, once the key is stored.
+    pub fn confirming(&self) -> Progress {
+        let p = self.with_token(self.token().to_string());
+        let Progress::Exchanging { api_url, client_id, access_token } = p else { return p };
+        Progress::Confirming { api_url, client_id, access_token }
     }
 }
 
@@ -212,26 +248,39 @@ pub fn poll(p: &Progress) -> Poll {
     classify_token(status, &body)
 }
 
-/// The key exchange: the device session (Bearer) for the device's API key.
-pub fn exchange(p: &Progress) -> Result<String, (Kind, String)> {
-    let Progress::Exchanging { api_url, client_id, access_token } = p else {
-        return Err((Kind::Unexpected, "not approved yet".into()));
-    };
-    let bearer = format!("Bearer {access_token}");
+/// One call with the pairing session (Bearer) instead of a key: the exchange or the confirm.
+fn session_call(p: &Progress, name: &str) -> Result<Value, (Kind, String)> {
+    let (api_url, client_id) = p.target();
+    let bearer = format!("Bearer {}", p.token());
     let (status, body) = rpc::post(
-        &format!("{api_url}/rpc/{EXCHANGE_RPC}"),
+        &format!("{api_url}/rpc/{name}"),
         &[("authorization", &bearer)],
         &json!({ "data": { "clientId": client_id } }),
         Duration::from_secs(20),
     );
     let kind = rpc::classify(status);
     if kind != Kind::Ok {
-        return Err((kind, format!("key exchange: HTTP {status}{}", error_text(&body))));
+        return Err((kind, format!("{name}: HTTP {status}{}", error_text(&body))));
     }
-    let data = body.get("data").unwrap_or(&body);
+    Ok(body.get("data").cloned().unwrap_or(body))
+}
+
+/// The key exchange: the session for a new device key. Repeatable until confirmed: each
+/// call revokes the device's other keys, so the last key returned is the one live key.
+pub fn exchange(p: &Progress) -> Result<String, (Kind, String)> {
+    let data = session_call(p, EXCHANGE_RPC)?;
     match data.get("apiKey").and_then(Value::as_str) {
         Some(k) if k.len() >= 16 => Ok(k.to_string()),
         _ => Err((Kind::Rejected, "key exchange answered without a key".into())),
+    }
+}
+
+/// After the key is stored: ends the pairing session. A 401 means an earlier confirm got
+/// through (a restart after it), so the stored key stands: both are Ok.
+pub fn confirm(p: &Progress) -> Result<(), (Kind, String)> {
+    match session_call(p, CONFIRM_RPC) {
+        Ok(_) | Err((Kind::Auth, _)) => Ok(()),
+        Err(e) => Err(e),
     }
 }
 
@@ -243,8 +292,9 @@ fn error_text(body: &Value) -> String {
         .unwrap_or_default()
 }
 
-/// Key into the Secret Service, then the pin, then the progress removed (in that order).
-pub fn finish(store: &Store, p: &Progress, key: &str) -> Result<Pin, String> {
+/// Key into the Secret Service, then the pin (in that order). The progress and the session
+/// token stay until the confirm (`done`).
+pub fn store_key(store: &Store, p: &Progress, key: &str) -> Result<Pin, String> {
     let (api_url, client_id) = p.target();
     secret_set(client_id, key)?;
     let previous: Option<Pin> = store.read(PIN);
@@ -258,9 +308,13 @@ pub fn finish(store: &Store, p: &Progress, key: &str) -> Result<Pin, String> {
             store.remove(ENDPOINTS);
         }
     }
+    Ok(pin)
+}
+
+/// Confirmed: the pairing is over.
+pub fn done(store: &Store, client_id: &str) {
     store.remove(PROGRESS);
     token_delete(client_id);
-    Ok(pin)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -355,6 +409,12 @@ mod tests {
         store.write(PROGRESS, &p).unwrap();
         assert!(!std::fs::read_to_string(store.path(PROGRESS)).unwrap().contains("\"t\""), "the token stays out of the file");
         assert_eq!(store.read::<Progress>(PROGRESS), Some(Progress::Exchanging { api_url: "http://x".into(), client_id: "c".into(), access_token: String::new() }));
+        let c = Progress::Exchanging { api_url: "http://x".into(), client_id: "c".into(), access_token: "t".into() }.confirming();
+        assert_eq!(c.token(), "t");
+        store.write(PROGRESS, &c).unwrap();
+        let back: Progress = store.read(PROGRESS).unwrap();
+        assert!(matches!(back, Progress::Confirming { .. }) && back.token().is_empty(), "a restart confirms, never exchanges again");
+        assert_eq!(back.with_token("t".into()), c);
         let w = waiting(5);
         store.write(PROGRESS, &w).unwrap();
         assert_eq!(store.read::<Progress>(PROGRESS), Some(w));
@@ -364,7 +424,7 @@ mod tests {
     #[test]
     fn the_pinned_contract_has_every_call() {
         let c: Value = serde_json::from_str(include_str!("../../contract/contract.json")).unwrap();
-        for name in [EXCHANGE_RPC, "getPairingEndpoints", "recordAppHeartbeat", "getMasteryNotifications", "getBaselineStatus",
+        for name in [EXCHANGE_RPC, CONFIRM_RPC, "getPairingEndpoints", "recordAppHeartbeat", "getMasteryNotifications", "getBaselineStatus",
                      "recordNotificationFeedback", "archiveConversationDocuments"] {
             assert_eq!(c["rpc"][name]["client"], "desktop", "{name}");
         }

@@ -172,10 +172,14 @@ export const RecordAppHeartbeatOutput = z.object({ serverTime: z.string(), endpo
 //   4. The desktop polls POST DEVICE_AUTH.token (no credential, DeviceTokenRequest) no faster than `interval`
 //      seconds: 400 DeviceTokenError `authorization_pending` (keep polling), `slow_down` (add 5 s), `access_denied`
 //      (denied: stop), `expired_token` (expired: stop), anything else (stop). 200 DeviceTokenResponse: a pairing
-//      session, good for one call. Store `access_token` before using it, so a restart can finish the exchange.
+//      session (10 minutes from approval at most). Store `access_token` before using it, so a restart can finish.
 //   5. POST /rpc/exchangeDeviceSession with `Authorization: Bearer <access_token>`, body `{ data: { clientId } }`
-//      -> the device's long-lived API key. The pairing session is signed out; earlier keys of the device are revoked.
-//      Every later call is `x-api-key` as before. A retry after a lost reply gets 401 (session gone): pair again.
+//      -> the device's long-lived API key; the device's earlier keys are revoked. Repeatable until step 6: a repeat
+//      (the reply was lost, or the app died before storing the key) revokes the key the last call returned and
+//      mints a new one, so the device always has exactly one live key and never needs a second approval.
+//   6. Store the key, then POST /rpc/confirmDeviceKey (same Bearer, `{ data: { clientId } }`): the pairing session
+//      is signed out. A 401 there means it already was (a restart after confirming): the stored key stands.
+//      Every later call is `x-api-key`. A pairing session never confirmed ends at its expiry.
 
 export const DEVICE_AUTH = { code: '/api/auth/device/code', token: '/api/auth/device/token' } as const
 export const DEVICE_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code'
@@ -206,6 +210,9 @@ export const DeviceVerification = z.object({ user_code: z.string(), status: z.en
 export const ExchangeDeviceSessionInput = z.object({ clientId: DesktopClientId })
 /** The device's long-lived API key (`x-api-key` from now on). It is a password: store it, never log it. */
 export const ExchangeDeviceSessionOutput = z.object({ clientId: DesktopClientId, apiKey: z.string().min(16) })
+/** After the key is stored: ends the pairing session, so no later exchange can replace the key. */
+export const ConfirmDeviceKeyInput = ExchangeDeviceSessionInput
+export const ConfirmDeviceKeyOutput = z.object({ clientId: DesktopClientId })
 
 // ---------------------------------------------------------------------------
 // CI test devices (docs/specs/server-desktop-pairing.md, "CI test devices").
