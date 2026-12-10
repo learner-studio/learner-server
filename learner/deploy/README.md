@@ -81,6 +81,8 @@ sed -i 's/^LEARNER_AUTH_SECRET=/BETTER_AUTH_SECRET=/' /etc/learner/learner.env
 #    GOOGLE_OAUTH={"clientId":"...","clientSecret":"..."}.
 
 # 4. The new units: WorkingDirectory /root/learner/learner, `pikku dev`; the web app moved to studio/apps/web.
+#    They set NODE_ENV=production (the virtual-user gate stays shut) and LEARNER_ENV=dev: without it the runtime
+#    reads NODE_ENV as prod and turns the Learning MVP off, and the hook RPCs answer 500.
 install -m 644 learner/deploy/systemd/learner-api.service learner/deploy/systemd/learner-worker.service \
   learner/deploy/systemd/learner-web.service /etc/systemd/system/ && systemctl daemon-reload
 

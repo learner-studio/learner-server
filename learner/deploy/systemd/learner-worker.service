@@ -14,6 +14,8 @@ Environment=HOME=/root
 Environment=PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=LEARNER_RUNTIME_ROLE=learning-worker
 Environment=NODE_ENV=production
+# NODE_ENV=production keeps the virtual-user gate shut; LEARNER_ENV says which host this is (runtime-flags.ts reads it first: prod would turn Learning off).
+Environment=LEARNER_ENV=dev
 # pg-boss polls on a handful of connections.
 Environment=LEARNER_BOSS_POOL_MAX=4
 # Restart safety (docs/operations/restart-safety.md). A model call runs in a detached wrapper that writes its

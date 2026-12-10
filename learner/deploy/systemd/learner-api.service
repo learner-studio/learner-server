@@ -13,9 +13,10 @@ WorkingDirectory=/root/learner/learner
 Environment=HOME=/root
 Environment=PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=LEARNER_RUNTIME_ROLE=api
-# The default inspector cannot load learner's Zod schemas under Bun.
 # Keep 500 bodies opaque (the server exposes error messages outside production).
 Environment=NODE_ENV=production
+# NODE_ENV=production keeps the virtual-user gate shut; LEARNER_ENV says which host this is (runtime-flags.ts reads it first: prod would turn Learning off).
+Environment=LEARNER_ENV=dev
 # The port the URLs advertised to clients name (config.ts); learner.env may override it.
 Environment=LEARNER_PORT=3010
 Environment=LEARNER_BOSS_POOL_MAX=3

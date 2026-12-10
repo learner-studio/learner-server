@@ -15,7 +15,7 @@ export async function startingServices() {
   const { createLocalServices } = await import('../.pikku/pikku-local-services.gen.js')
   const { createPlatformServices } = await import('../src/platform-services.js')
   const config = await createConfig(new LocalVariablesService())
-  const local = await createLocalServices(config, { kysely: createDatabase(config.postgresUrl, { max: 4, applicationName: `learner-${config.role}` }).kysely })
+  const local = await createLocalServices(config, { kysely: createDatabase(config.postgresUrl, { max: Number(process.env.LEARNER_POOL_MAX ?? 20), applicationName: `learner-${config.role}` }).kysely })
   const services = await createSingletonServices(config, { ...local, ...await createPlatformServices(process.env, local, { requiredServices: [] }) })
   // A caller starts each run with its workflow's name written out, `services.workflowService.startWorkflow('<name>', input,
   // { type: 'internal' }, rpc)`: that literal is how the inspector sees who starts the workflow.
