@@ -191,7 +191,10 @@ advertised API URL (`LEARNER_PUBLIC_API_URL`; loopback means same-machine).
 - **E2E:** `bun run e2e:desktop` (`scripts/e2e-desktop.ts`) builds the Linux
   desktop app and pairs it, headless, against a real API and worker on a
   throwaway Postgres, in both configurations (remote behind a throwaway nginx
-  running the shipped `deploy/nginx/learner-api.conf`).
+  running the shipped `deploy/nginx/learner-api.conf`). The API and worker
+  start as the shipped `deploy/systemd` units start them (NODE_ENV=production,
+  no virtual-user opt-in); the approving admin's session cookie is minted with
+  the throwaway server's secret, as a Google sign-in would leave it.
 
 ## Server behaviour (learner-server)
 

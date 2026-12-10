@@ -4,21 +4,26 @@
 //   LEARNER_DESKTOP_DIR=/path/to/learner-desktop   (default: the ALL-229 worktree) whose linux/ app is built here
 //   LEARNER_PORT=3029                              the API's port; nginx, the recorder and tauri-driver take the next ones
 //
-// The server is the real thing: an API (`pikku dev --no-watch`, so a Pikku virtual user can sign in as the approving
-// admin) and a worker, as processes (stack.ts), on a THROWAWAY docker postgres:17 that is deleted at the end. Nothing
-// reads /etc/learner. The remote configuration runs the SHIPPED deploy/nginx/learner-api.conf in a throwaway nginx.
+// The server is the real thing, started as the SHIPPED units start it (deploy/systemd/learner-{api,worker}.service:
+// their ExecStart and Environment, NODE_ENV=production, no virtual-user opt-in), on a THROWAWAY docker postgres:17
+// that is deleted at the end; only paths and the database differ. Nothing reads /etc/learner. The approving admin
+// signs in as production's admins end up signed in: a Better Auth session cookie, here minted with the throwaway
+// server's own secret instead of through Google. The remote configuration runs the SHIPPED
+// deploy/nginx/learner-api.conf in a throwaway nginx.
 // Every assertion goes through the server's API or the app's UI (WebDriver through tauri-driver, under Xvfb, with a
 // throwaway D-Bus session and Secret Service: linux/scripts/headless.sh); seeding goes through createTestDevice and
 // seedMasteryGain. The app's own `learner-desktop key <id>` reads a device key back, to call the API as that device.
 // No key, token or code is printed.
 import { spawn, spawnSync } from 'node:child_process'
-import { createHash, randomBytes } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { DEVICE_AUTH, DEVICE_GRANT_TYPE } from '@learner/contract'
+import { createDatabase } from '../packages/core/src/db/handle.js'
+import { createAuth } from '../packages/functions/src/auth.js'
 import { migrate } from './migrate.js'
-import { ROOT, VIRTUAL_DOMAIN, killOnInterrupt, launched, serverStack, sleep, stop, throwawayEnv, until } from './stack.js'
+import { ROOT, killOnInterrupt, launch, launched, sleep, stop, until } from './stack.js'
 
 const DESKTOP = process.env.LEARNER_DESKTOP_DIR ?? '/root/learner-desktop/.claude/worktrees/all-229-linux-tauri'
 const TAURI = join(DESKTOP, 'linux/src-tauri')
@@ -72,11 +77,23 @@ async function ok(name: string, input: unknown, headers: Record<string, string>,
 }
 const asKey = (key: string) => ({ 'x-api-key': key })
 
-/** A Pikku virtual user signed in through Better Auth (virtual-users.virtual-user.ts); its cookie. */
-async function signIn(id: string) {
-  const r = await http(`${BASE}/api/auth/sign-in/switch-virtual-user`, { body: { id }, headers: { origin: BASE } })
-  must(r.status === 200, `virtual-user sign-in as ${id} -> ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`)
-  return { cookie: r.setCookie.map((c) => c.split(';')[0]).join('; '), origin: BASE }
+/**
+ * A person signed in to the web app: a Better Auth session for `email` and its signed cookie, as a Google sign-in
+ * leaves them, minted with the throwaway server's own secret and database (the server has no other sign-in in
+ * production: no virtual users, no password).
+ */
+async function signIn(email: string) {
+  const db = createDatabase(ENV.DATABASE_URL!, { max: 1, applicationName: 'e2e-desktop-sign-in' })
+  try {
+    const auth = createAuth(db.kysely, { baseUrl: BASE, adminEmails: [], pairingCodeTtlSeconds: 600, endpoints: { web: null } }, ENV.BETTER_AUTH_SECRET!)
+    const now = new Date()
+    const user = await db.kysely.insertInto('user').values({ id: randomUUID(), name: email, email, emailVerified: true, createdAt: now, updatedAt: now }).returning('id').executeTakeFirstOrThrow()
+    const { token } = await (await auth.$context).internalAdapter.createSession(user.id)
+    const signed = `${token}.${createHmac('sha256', ENV.BETTER_AUTH_SECRET!).update(token).digest('base64')}`
+    return { cookie: `better-auth.session_token=${encodeURIComponent(signed)}`, origin: BASE }
+  } finally {
+    await db.close()
+  }
 }
 type Person = Awaited<ReturnType<typeof signIn>>
 /** What the web app's approve page does: claim the code, then approve or deny it. Returns the decision's status. */
@@ -97,7 +114,10 @@ async function pairOverHttp(clientId: string): Promise<string> {
   must((await decide(admin, code.user_code)).status === 200, 'approval refused')
   const token = await pollToken(clientId, code.device_code)
   must(token.status === 200, `device/token -> ${token.status} ${token.body?.error}`)
-  return (await ok('exchangeDeviceSession', { clientId }, { authorization: `Bearer ${token.body.access_token}` })).apiKey
+  const bearer = { authorization: `Bearer ${token.body.access_token}` }
+  const { apiKey } = await ok('exchangeDeviceSession', { clientId }, bearer)
+  await ok('confirmDeviceKey', { clientId }, bearer)
+  return apiKey as string
 }
 const devices = async () => (await ok('getLearnerDesktopStatus', {}, admin)).devices as { clientId: string; liveKeys: number; lastHeartbeatAt: string | null }[]
 const device = async (clientId: string) => (await devices()).find((d) => d.clientId === clientId)
@@ -130,15 +150,19 @@ class App {
     return { PATH: process.env.PATH!, HOME: this.home, LEARNER_CONFIG_DIR: this.config, LEARNER_TEST_MODE: '1', LEARNER_SERVER_REPO: ROOT,
       LEARNER_BUN: process.execPath, AI_VAULT_DATA: join(this.home, 'ai-vault'), RUST_BACKTRACE: '1', ...this.env }
   }
+  /** The driver's log of the current session: the app's stderr lands here. */
+  log = ''
   private async wd(method: string, path: string, body?: unknown) {
     const r = await http(`http://127.0.0.1:${DRIVER_PORT}${path}`, { method, body })
     must(r.status === 200, `WebDriver ${method} ${path} -> ${r.status} ${JSON.stringify(r.body?.value?.message ?? r.body).slice(0, 300)}`)
     return r.body.value
   }
-  async open() {
-    const out = Bun.file(join(WORK, 'apps', this.name, `driver-${Date.now()}.log`)).writer()
+  /** Start tauri-driver (the app inherits its environment: `extra` is for this launch only) and open the app. */
+  async open(extra: Record<string, string> = {}) {
+    this.log = join(WORK, 'apps', this.name, `driver-${Date.now()}.log`)
+    const out = Bun.file(this.log).writer()
     this.driver = spawn('bash', [HEADLESS, '/root/.cargo/bin/tauri-driver', '--port', String(DRIVER_PORT), '--native-port', String(NATIVE_PORT),
-      '--native-driver', '/usr/bin/WebKitWebDriver'], { env: this.headlessEnv, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      '--native-driver', '/usr/bin/WebKitWebDriver'], { env: { ...this.headlessEnv, ...extra }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     this.driver.stdout!.on('data', (c) => out.write(c))
     this.driver.stderr!.on('data', (c) => out.write(c))
     launched.add(this.driver)
@@ -165,7 +189,10 @@ class App {
       document.getElementById('pair-start').click()`, apiUrl, clientId)
     return (await this.until('a user code', 60_000, (v) => v.pair === 'waiting' && v.userCode)).userCode
   }
-  pid() { return Number(spawnSync('pgrep', ['-f', `^${BIN}$`]).stdout.toString().trim().split('\n')[0]) || undefined }
+  /** The app this runner's driver started: only its own process tree is searched, never the box's. */
+  pid() {
+    return this.driver?.pid ? descendants(this.driver.pid).find((pid) => { try { return readlinkSync(`/proc/${pid}/exe`) === BIN } catch { return false } }) : undefined
+  }
   /** Quit (or kill the app with `signal`), then stop tauri-driver and its D-Bus session, display and keyring. */
   async close(signal?: NodeJS.Signals) {
     const pid = this.pid()
@@ -194,6 +221,20 @@ class App {
     reapKeyrings(this.home, running)
     return JSON.parse(r.stdout.toString().trim().split('\n').filter((l) => l.startsWith('{')).at(-1) ?? '{}')
   }
+}
+/** Every live descendant of `root`, from /proc's parent links. */
+function descendants(root: number) {
+  const children = new Map<number, number[]>()
+  for (const entry of readdirSync('/proc')) {
+    if (!/^\d+$/.test(entry)) continue
+    try {
+      const ppid = Number(readFileSync(`/proc/${entry}/stat`, 'utf8').split(') ').at(-1)!.split(' ')[1])
+      children.set(ppid, [...children.get(ppid) ?? [], Number(entry)])
+    } catch { /* exited */ }
+  }
+  const found: number[] = []
+  for (const queue = [root]; queue.length;) for (const child of children.get(queue.pop()!) ?? []) { found.push(child); queue.push(child) }
+  return found
 }
 /** The gnome-keyring-daemons whose HOME is `home`: they daemonize out of headless.sh's process group. */
 function keyrings(home: string) {
@@ -252,7 +293,47 @@ const recorder = Bun.serve({ hostname: '127.0.0.1', port: RECORDER_PORT, fetch(r
   return new Response('not here', { status: 404 })
 } })
 
-let stack: ReturnType<typeof serverStack> | undefined
+/** A shipped unit's Environment= and its `bun scripts/pikku.ts` arguments (ExecStart), `${LEARNER_PORT}` resolved. */
+function unit(name: 'learner-api' | 'learner-worker') {
+  const text = readFileSync(join(ROOT, 'deploy/systemd', `${name}.service`), 'utf8')
+  const env = Object.fromEntries([...text.matchAll(/^Environment=([A-Z0-9_]+)=(.*)$/gm)].map((m) => [m[1]!, m[2]!]))
+  const exec = /^ExecStart=\S*bun scripts\/pikku\.ts (.+)$/m.exec(text)?.[1]
+  must(exec, `${name}.service: ExecStart does not run \`bun scripts/pikku.ts\``)
+  return { env, exec, args: exec.replaceAll('${LEARNER_PORT}', String(PORT)).split(/\s+/) }
+}
+const UNITS = { api: unit('learner-api'), worker: unit('learner-worker') }
+const OPERATOR = 'operator@e2e.learner.invalid'
+/**
+ * The throwaway server's configuration, in place of /etc/learner/*.env: its own database, secret, directories and
+ * admin; HOME empty (so every transcript root is); no paid CLI ever runs (`claude`, `codex` and `agy` fail every
+ * call), and a CLI child runs in no systemd scope. The units' own Environment= comes first (NODE_ENV=production).
+ */
+let ENV: Record<string, string | undefined> = {}
+function serverEnv(url: string) {
+  const work = join(WORK, 'server')
+  for (const dir of ['home', 'uploads', 'attempts', 'runtime']) mkdirSync(join(work, dir), { recursive: true })
+  return {
+    PATH: process.env.PATH, HOME: join(work, 'home'), DATABASE_URL: url, LEARNER_PORT: String(PORT), LEARNER_BASE_URL: BASE,
+    BETTER_AUTH_SECRET: randomBytes(24).toString('hex'), LEARNER_ADMIN_EMAILS: OPERATOR,
+    LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNING_LOSSLESS_ARCHIVE_ENABLED: 'true', LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED: 'true',
+    LEARNER_TRANSCRIPT_UPLOAD_ROOT: join(work, 'uploads'), LEARNER_LLM_ATTEMPT_DIR: join(work, 'attempts'), LEARNER_RUNTIME_DIRECTORY: join(work, 'runtime'),
+    LEARNER_LLM_CHILD_SCOPE: '', LEARNING_PAUSE_FILE: join(work, 'no-pause'), LEARNER_LANGFUSE_ENV_FILE: join(work, 'no-langfuse.env'),
+    LEARNER_POOL_MAX: '6', PIKKU_MAX_CPUS: process.env.PIKKU_MAX_CPUS ?? '2',
+    CLAUDE_CLI_BIN: '/bin/false', CODEX_CLI_BIN: '/bin/false', AGY_CLI_BIN: '/bin/false', LEARNING_ANTHROPIC_LOG_ROOT: join(work, 'home/.claude/projects'),
+  }
+}
+let starts = 0
+const server: { api?: ReturnType<typeof launch>; worker?: ReturnType<typeof launch> } = {}
+/** The API as learner-api.service runs it (codegen at start, as `pikku dev` there does), with `extra`; waits for health. */
+async function startApi(extra: Record<string, string>) {
+  const a = server.api = launch(UNITS.api.args, { ...UNITS.api.env, ...ENV, ...extra }, join(WORK, 'server', `api-${++starts}.log`))
+  await until('API health', 300_000, async () => { if (a.exitCode !== null) throw new Error(`api exited ${a.exitCode}`); return (await fetch(`${BASE}/api/health`)).ok })
+}
+/** The worker as learner-worker.service runs it; waits until it serves. */
+async function startWorker() {
+  const w = server.worker = launch(UNITS.worker.args, { ...UNITS.worker.env, ...ENV }, join(WORK, 'server', `worker-${++starts}.log`))
+  await until('the worker to start', 120_000, () => { if (w.exitCode !== null) throw new Error(`worker exited ${w.exitCode}`); return /pikku: ready on/.test(w.output()) })
+}
 let nginx: ReturnType<typeof spawn> | undefined
 const apps: App[] = []
 let admin: Person
@@ -263,13 +344,14 @@ const ADVERTISED = { LEARNER_WEB_URL: `${RECORDER}/learner`, LEARNER_GROWTHBOOK_
 let current: Record<string, string> = SAME
 /** Restart the API with `extra` (the worker too when `worker`), each stopped with `signal`. */
 async function restart(extra: Record<string, string>, signal: NodeJS.Signals = 'SIGTERM', worker = false) {
-  if (!stack) throw new Error('no stack')
   current = extra
-  await stop(stack.api, signal)
-  if (worker) await stop(stack.worker, signal)
-  await stack.startApi(extra)
-  if (worker) await stack.startWorker()
+  await stop(server.api, signal)
+  if (worker) await stop(server.worker, signal)
+  await startApi(extra)
+  if (worker) await startWorker()
 }
+/** The app's test hold after the exchange answered, before the key is stored (ALL-229), and the line it logs. */
+const HOLD = { env: 'LEARNER_TEST_HOLD_AFTER_EXCHANGE', line: 'held after exchange' }
 const newApp = (name: string, extra: Record<string, string> = {}) => { const app = new App(name, extra); apps.push(app); return app }
 const hex8 = () => randomBytes(4).toString('hex')
 const sha = (buf: Buffer) => createHash('sha256').update(buf).digest('hex')
@@ -288,16 +370,14 @@ async function main() {
   const dbUrl = `postgres://learner:learner@127.0.0.1:${docker('port', PG, '5432').split('\n')[0]!.split(':').at(-1)}/learner_e2e`
   await until('postgres', 60_000, () => spawnSync('docker', ['exec', PG, 'psql', '-h', '127.0.0.1', '-U', 'learner', '-d', 'learner_e2e', '-c', 'select 1']).status === 0)
   await migrate(dbUrl)
-  // otherOperator signs in too, but is no admin.
-  const ENV = { ...throwawayEnv(join(WORK, 'server'), dbUrl, PORT), LEARNER_ADMIN_EMAILS: `operator@${VIRTUAL_DOMAIN}` }
-  const s = stack = serverStack(ENV, PORT, join(WORK, 'server'))
-  await s.startApi(SAME)
-  await s.startWorker()
+  ENV = serverEnv(dbUrl)
+  await startApi(SAME)
+  await startWorker()
   const mint = spawnSync('bun', ['packages/functions/scripts/mint-api-key.ts', '--ci-mint'], { cwd: ROOT, env: ENV })
   must(mint.status === 0, `mint-api-key --ci-mint exited ${mint.status}`)
   ciKey = mint.stdout.toString().trim()
-  admin = await signIn('operator')
-  const other = await signIn('otherOperator')
+  admin = await signIn(OPERATOR)
+  const other = await signIn('someone@e2e.learner.invalid') // signed in, no admin
   nginx = startNginx()
   log(`setup: throwaway postgres ${PG}, API ${BASE}, worker, nginx ${REMOTE} (${((Date.now() - t) / 1000).toFixed(0)} s)`)
 
@@ -306,7 +386,7 @@ async function main() {
   const same = newApp('e2e-same')
   let earlier = ''
   let sameCode = ''
-  await check(1, 'the app shows a code, an admin (virtual user) approves it, the app pairs, pairing state ok', async () => {
+  await check(1, 'the app shows a code, an admin approves it, the app pairs, pairing state ok', async () => {
     earlier = await pairOverHttp('e2e-same') // the device's earlier pairing, for check 3
     await same.open()
     sameCode = await same.pair(BASE, 'e2e-same')
@@ -401,7 +481,7 @@ async function main() {
     must(byKey.status === 403, `an API key on /device/approve -> ${byKey.status}`)
     return `non-admin ${byOther.status}, ci-mint ${byCi.status}, API key ${byKey.status}`
   })
-  await check(3, 'a device session calls nothing but the key exchange', async () => {
+  await check(3, 'a device session calls nothing but the key exchange and its confirm; it exchanges until confirmed, one key each time', async () => {
     const code = await requestCode('e2e-session')
     must((await decide(admin, code.user_code)).status === 200, 'approval refused')
     const token = await pollToken('e2e-session', code.device_code)
@@ -415,10 +495,15 @@ async function main() {
     }
     const session = await http(`${BASE}/api/auth/get-session`, { headers: bearer })
     must(session.status === 403, `get-session with the device session -> ${session.status}`)
-    must((await rpc('exchangeDeviceSession', { clientId: 'e2e-session' }, bearer)).status === 200, 'the exchange refused')
-    const replay = await rpc('exchangeDeviceSession', { clientId: 'e2e-session' }, bearer)
-    must(replay.status === 401, `a second exchange -> ${replay.status}`)
-    return `${refused.join(', ')}, get-session ${session.status}; exchange 200, then 401`
+    const lost = await ok('exchangeDeviceSession', { clientId: 'e2e-session' }, bearer)
+    const kept = await ok('exchangeDeviceSession', { clientId: 'e2e-session' }, bearer)
+    const lostNow = await rpc('getPairingEndpoints', { clientId: 'e2e-session' }, asKey(lost.apiKey))
+    must(lostNow.status === 401, `the key a repeated exchange replaced -> ${lostNow.status}`)
+    await ok('getPairingEndpoints', { clientId: 'e2e-session' }, asKey(kept.apiKey))
+    await ok('confirmDeviceKey', { clientId: 'e2e-session' }, bearer)
+    const after = await rpc('exchangeDeviceSession', { clientId: 'e2e-session' }, bearer)
+    must(after.status === 401, `an exchange after the confirm -> ${after.status}`)
+    return `${refused.join(', ')}, get-session ${session.status}; exchange 200, again 200 (the first key 401), confirm 200, exchange 401`
   })
 
   const deny = newApp('e2e-deny')
@@ -442,24 +527,16 @@ async function main() {
   // Remote: the shipped nginx in front of the API --------------------------------------------------
   log('remote')
   await restart({ LEARNER_PUBLIC_API_URL: REMOTE, ...ADVERTISED })
-  await check(2, 'nginx serves health and the device-authorization endpoints, and blocks the rest of /api/auth', async () => {
+  await check(2, 'nginx serves health and the device-authorization endpoints', async () => {
     const health = await http(`${REMOTE}/api/health`)
     must(health.status === 200 && JSON.stringify(Object.keys(health.body).sort()) === JSON.stringify(['contract', 'db', 'ok', 'product', 'role', 'uptime']), `health ${health.status} ${JSON.stringify(health.body)}`)
     must(health.body.product === 'learner-server' && health.body.contract === 1, 'not learner-server contract 1')
     const code = await requestCode('e2e-probe', REMOTE)
     const token = await http(`${REMOTE}${DEVICE_AUTH.token}`, { body: { grant_type: DEVICE_GRANT_TYPE, device_code: code.device_code, client_id: 'e2e-probe' } })
     must(token.status === 400 && token.body.error === 'authorization_pending', `device/token through nginx -> ${token.status} ${token.body?.error}`)
-    const blocked: string[] = []
-    for (const [path, method] of [['/api/auth/get-session', 'GET'], [`/api/auth/device?user_code=${code.user_code}`, 'GET'], ['/api/auth/device/approve', 'POST'], ['/api/auth/sign-in/switch-virtual-user', 'POST'], ['/api/auth/api-key/create', 'POST'], ['/api/learning/graph', 'GET']] as const) {
-      const viaNginx = await http(`${REMOTE}${path}`, { method, ...(method === 'POST' ? { body: {} } : {}) })
-      must(viaNginx.status === 404 && typeof viaNginx.body === 'string' && viaNginx.body.includes('nginx'), `${method} ${path} through nginx -> ${viaNginx.status}`)
-      const direct = await http(`${BASE}${path}`, { method, ...(method === 'POST' ? { body: {} } : {}) })
-      must(!(direct.status === 404 && String(direct.body).includes('nginx')), `${path} is not served directly either`)
-      blocked.push(path.split('?')[0]!)
-    }
     const readai = await http(`${REMOTE}/webhooks/readai/not-the-token`, { body: {} })
     must(readai.status === 401, `a bad-token Read.ai delivery through nginx -> ${readai.status}`)
-    return `health keys exact; device/code 200, device/token pending; nginx 404 for ${blocked.join(', ')}; Read.ai bad token 401`
+    return 'health keys exact; device/code 200, device/token pending; Read.ai bad token 401'
   })
   const remote = newApp('e2e-remote')
   const transcript = join(remote.home, '.claude/projects/e2e-project/session-1.jsonl')
@@ -508,6 +585,22 @@ async function main() {
       must(d.liveKeys === 1, `${d.liveKeys} live keys`)
       return `paired, tray green, 1 live key (${v.beats} heartbeat(s))`
     })
+    await check(8, `${signal} to the app between "key issued" and "key stored": it pairs alone, with no second approval, one key`, async () => {
+      const heldId = `e2e-held-${signal.toLowerCase()}`
+      const held = newApp(heldId)
+      await held.open({ [HOLD.env]: '1' })
+      const code = await held.pair(REMOTE, heldId)
+      must((await decide(admin, code)).status === 200, 'approval refused')
+      await until('the app to hold with its key issued', 60_000, () => readFileSync(held.log, 'utf8').includes(HOLD.line))
+      await held.close(signal)
+      await held.open()
+      const v = await held.until('paired with no click', 90_000, (v) => v.pair === 'paired' && v.health === 'green')
+      const d = await until('the device on the dashboard', 30_000, () => device(heldId))
+      must(d.liveKeys === 1, `${d.liveKeys} live keys`)
+      await ok('getPairingEndpoints', { clientId: heldId }, asKey(held.key(heldId)))
+      await held.close()
+      return `killed holding an issued key; paired on relaunch with one approval, 1 live key, the stored key 200 (${v.beats} heartbeat(s))`
+    })
     await check(8, `${signal} to the app, API and worker during an upload: nothing lost, nothing doubled, tray green again`, async () => {
       // A growing transcript: the uploader sends what is there, the kill lands while lines are still being added.
       const line = (i: number) => JSON.stringify({ type: 'assistant', i, message: { role: 'assistant', content: 'x'.repeat(2000) } }) + '\n'
@@ -516,11 +609,11 @@ async function main() {
       for (let i = 400; i < 800; i++) appendFileSync(file, line(i))
       const mid = await uploaded(clientId, file)
       await app.close(signal)
-      await stop(s.api, signal)
-      await stop(s.worker, signal)
+      await stop(server.api, signal)
+      await stop(server.worker, signal)
       for (let i = 800; i < 1200; i++) appendFileSync(file, line(i))
-      await s.startApi(current)
-      await s.startWorker()
+      await startApi(current)
+      await startWorker()
       await app.open()
       const r = await until('the whole transcript on the server', 120_000, async () => { const u = await uploaded(clientId, file); return u.same && u })
       await app.until('green', 60_000, (v) => v.health === 'green')
@@ -530,11 +623,11 @@ async function main() {
       const before = await app.until('a heartbeat', 30_000, (v) => v.beats > 0)
       await app.until('the next heartbeat', 30_000, (v) => v.beats > before.beats)
       await app.close(signal)
-      await stop(s.api, signal)
-      await stop(s.worker, signal)
+      await stop(server.api, signal)
+      await stop(server.worker, signal)
       const killedAt = Date.now()
-      await s.startApi(current)
-      await s.startWorker()
+      await startApi(current)
+      await startWorker()
       await app.open()
       await app.until('heartbeats again, green', 60_000, (v) => v.beats >= 2 && v.health === 'green' && v.pairingState === 'ok')
       const d = await device(clientId)
@@ -565,16 +658,34 @@ async function main() {
     must((await rpc('seedMasteryGain', { clientId: ciId }, asKey(ciKey))).status === 404, 'the revoked device can still be seeded')
     return 'revoked; its key 401; a second revoke finds nothing live; seeding it 404'
   })
-  await check(9, 'virtual-user sign-in stays closed on the dev unit', async () => {
-    const pid = spawnSync('systemctl', ['show', '-p', 'MainPID', '--value', 'learner-api']).stdout.toString().trim()
-    must(pid && pid !== '0', 'learner-api is not running')
-    const environ = readFileSync(`/proc/${pid}/environ`, 'latin1').split('\0')
-    const nodeEnv = environ.find((e) => e.startsWith('NODE_ENV='))?.slice(9)
-    const optIn = environ.some((e) => e.startsWith('PIKKU_ALLOW_VIRTUAL_USER_SIGN_IN='))
-    const probe = await http('http://127.0.0.1:3010/api/auth/sign-in/switch-virtual-user', { body: { id: 'operator' } })
-    must(probe.status === 404, `the dev unit answers the virtual-user sign-in with ${probe.status}`)
-    must(nodeEnv === 'production' && !optIn, `the dev unit runs with NODE_ENV=${nodeEnv ?? '(unset)'}, opt-in ${optIn ? 'set' : 'unset'}`)
-    return `NODE_ENV=production, opt-in unset, the sign-in route 404`
+  await check(9, 'the shipped units run `pikku dev` with NODE_ENV=production and no virtual-user opt-in', async () => {
+    for (const [name, u] of Object.entries(UNITS)) {
+      must(u.env.NODE_ENV === 'production', `${name}: NODE_ENV=${u.env.NODE_ENV ?? '(unset)'}`)
+      must(!('PIKKU_ALLOW_VIRTUAL_USER_SIGN_IN' in u.env) && !/PIKKU_ALLOW_VIRTUAL_USER_SIGN_IN/.test(readFileSync(join(ROOT, 'deploy/systemd', `learner-${name}.service`), 'utf8')), `${name}: the opt-in is set`)
+      must(u.args[0] === 'dev', `${name}: ExecStart runs \`pikku ${u.args[0]}\``)
+    }
+    return `api: ${UNITS.api.exec}; worker: ${UNITS.worker.exec}`
+  })
+  await check(9, 'the API, started as the unit starts it, refuses every virtual-user sign-in', async () => {
+    const refused: string[] = []
+    for (const [path, body] of [['/api/auth/sign-in/switch-virtual-user', { id: 'operator' }], ['/api/auth/sign-in/virtual-user', { statement: 'unsigned' }]] as const) {
+      const r = await http(`${BASE}${path}`, { body, headers: { origin: BASE } })
+      must(r.status !== 200 && r.setCookie.length === 0, `${path} -> ${r.status}, ${r.setCookie.length} cookie(s)`)
+      refused.push(`${path.split('/').at(-1)} ${r.status}`)
+    }
+    return `${refused.join(', ')}; no session cookie`
+  })
+  await check(9, 'through the shipped nginx, /api/auth is closed but for device code and token', async () => {
+    const code = await requestCode('e2e-probe-9', REMOTE)
+    const blocked: string[] = []
+    for (const [path, method] of [['/api/auth/get-session', 'GET'], [`/api/auth/device?user_code=${code.user_code}`, 'GET'], ['/api/auth/device/approve', 'POST'],
+      ['/api/auth/device/deny', 'POST'], ['/api/auth/sign-in/switch-virtual-user', 'POST'], ['/api/auth/sign-in/virtual-user', 'POST'], ['/api/auth/api-key/create', 'POST'],
+      ['/api/learning/graph', 'GET']] as const) {
+      const viaNginx = await http(`${REMOTE}${path}`, { method, ...(method === 'POST' ? { body: {} } : {}) })
+      must(viaNginx.status === 404 && typeof viaNginx.body === 'string' && viaNginx.body.includes('nginx'), `${method} ${path} through nginx -> ${viaNginx.status}`)
+      blocked.push(path.split('?')[0]!)
+    }
+    return `nginx 404 for ${blocked.join(', ')}`
   })
 }
 
@@ -587,8 +698,8 @@ try {
   log(`FAIL setup: ${fatal}`)
 } finally {
   for (const app of apps) await app.close().catch(() => {})
-  await stop(stack?.worker)
-  await stop(stack?.api)
+  await stop(server.worker)
+  await stop(server.api)
   await stop(nginx)
   recorder.stop(true)
   spawnSync('docker', ['rm', '-f', PG])
