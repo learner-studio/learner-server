@@ -382,7 +382,7 @@ describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
     for (const headers of [human, asKey]) for (const code of [real, test]) await expect(decide(headers, code.user_code)).rejects.toThrow()
     await expect(decide(admin, test.user_code)).rejects.toThrow('Only the CI minter')
     // The minter approves only test devices: a real device's code is refused, and stays pending for its admin.
-    await expect(approveTest(real.user_code)).rejects.toThrow('Only an admin')
+    await expect(approveTest(real.user_code)).rejects.toBeInstanceOf(ForbiddenError)
     expect((await poll('td-guarded', real.device_code)).body.error).toBe('authorization_pending')
     // A pairing session approves nothing either.
     const pending = await requestCode('td-third')

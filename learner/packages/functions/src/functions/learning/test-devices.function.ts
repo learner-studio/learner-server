@@ -6,7 +6,8 @@ import {
 import { FALLBACK_BLIND_SD } from '@learner/core/lib/learning/grader-noise.js'
 import { combineReplicates } from '@learner/core/lib/learning/mastery-change-statistics.js'
 import type { GainRule } from '@learner/core/lib/learning/mastery-notifications.js'
-import { NotFoundError, TooManyRequestsError, UnprocessableContentError } from '@learner/core/runtime/errors.js'
+import { ForbiddenError, NotFoundError, TooManyRequestsError, UnprocessableContentError } from '@learner/core/runtime/errors.js'
+import { APIError } from 'better-auth/api'
 import { deviceEmail } from '../../auth.js'
 import { revokeTestDevices } from '../../devices.js'
 import { pikkuFunc, pikkuVoidFunc } from '#pikku/function'
@@ -36,8 +37,11 @@ export const createTestDevice = pikkuFunc({
     const minter = await internal.createSession(session.userId, false, { expiresAt: new Date(Date.now() + 60_000) }, true)
     const headers = new Headers({ authorization: `Bearer ${minter.token}` })
     try {
-      // Claims the code for the minter (the approver guard in auth.ts refuses any code that is not a test device's).
-      const code = DeviceVerification.parse(await authApi.api.deviceVerify({ query: { user_code: userCode }, headers }))
+      // Claims the code for the minter (the approver guard in auth.ts refuses any code that is not a test device's: a
+      // 403, not the 401 every other Better Auth error maps to in services.ts).
+      const code = DeviceVerification.parse(await authApi.api.deviceVerify({ query: { user_code: userCode }, headers }).catch((error: unknown) => {
+        throw error instanceof APIError && error.status === 'FORBIDDEN' ? new ForbiddenError(error.body?.message ?? 'forbidden') : error
+      }))
       const clientId = TestClientId.safeParse(code.client_id)
       if (!clientId.success) throw new NotFoundError('No pending test-device pairing code by that user code')
       const runId = clientId.data.slice(3, -9)
