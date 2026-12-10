@@ -4,6 +4,8 @@ import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
 import { z } from 'zod'
 import { readFile } from 'node:fs/promises'
 import { runtimeRole, workerRuntimeDirectory } from '@learner/core/lib/learning/learning-worker-runtime.js'
+import { WorkflowRunStatus, getRunUserId } from '@learner/core/lib/workflow/workflow-runs.js'
+import { NotFoundError } from '@learner/core/runtime/errors.js'
 // No fields. Loose, so its type is an open record of unknown rather than Record<string, never>, which
 // the schema generator cannot follow (PKU492) when it reads a shared function's input from its type.
 export const Empty = z.looseObject({})
@@ -54,15 +56,19 @@ export const getLearningWorkerProbe = pikkuFunc({
 })
 
 export const WorkflowRunId = z.object({ workflowRunId: z.string().uuid() })
-export const WorkflowRunState = z.object({ workflow: z.string(), status: z.string(), output: z.unknown(),
+export const WorkflowRunState = z.object({ workflow: z.string(), status: WorkflowRunStatus, output: z.unknown(),
   steps: z.array(z.object({ stepName: z.string(), status: z.string(), attemptCount: z.number(), error: z.unknown() })) })
-/** Any workflow run's state, output and steps (attempts, error): how a scenario sees that a killed step ran again, or why a run failed. */
+/**
+ * A workflow run's state, output and steps (attempts, error): how a scenario sees that a killed step ran again, or why
+ * a run failed. A run with an owner is its owner's alone, as every owned run's own reader has it.
+ */
 export const getLearningWorkflowRun = pikkuFunc({
-  title: 'Read a workflow run and its steps', expose: true, readonly: true, scopes: ['admin'],
+  title: 'Read a workflow run and its steps (an owned run: its owner only)', expose: true, readonly: true, scopes: ['admin'],
   input: WorkflowRunId, output: WorkflowRunState,
-  func: async ({ workflowRunService }, { workflowRunId }) => {
+  func: async ({ workflowRunService }, { workflowRunId }, { session }) => {
     const run = await workflowRunService.getRun(workflowRunId)
-    if (!run) throw new Error('Workflow run not found')
+    const owner = run && getRunUserId(run)
+    if (!run || (owner && owner !== session.userId)) throw new NotFoundError('Workflow run not found')
     const steps = await workflowRunService.getRunSteps(workflowRunId)
     return { workflow: run.workflow, status: run.status, output: run.output, steps: steps.map(({ stepName, status, attemptCount, error }) => ({ stepName, status, attemptCount, error })) }
   },

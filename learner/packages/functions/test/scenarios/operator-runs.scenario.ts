@@ -29,6 +29,8 @@ export const ownedRunsScenario = pikkuScenario({
       { virtualUser: virtualUsers.operator, within: '2m' })
     await scenario.expectError('another operator cannot read that sweep', 'getLearningTranscriptArchiveSweep', { runId: sweep.runId },
       { virtualUser: virtualUsers.otherOperator, matches: 'not found' })
+    await scenario.expectError('nor read it as a workflow run', 'getLearningWorkflowRun', { workflowRunId: sweep.runId },
+      { virtualUser: virtualUsers.otherOperator, matches: 'not found' })
     return { checkpoint: checkpoint.runId, sweep: sweep.runId }
   },
 })

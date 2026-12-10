@@ -11,6 +11,7 @@ import {
 } from '@learner/core/lib/learning/learning-spaced-repetition-experiment.js'
 import { beginLearningFeedbackTurn } from './learning-live-feedback.function.js'
 import { priorRun } from '../../runtime/start-once.js'
+import { WorkflowRunStatus } from '@learner/core/lib/workflow/workflow-runs.js'
 
 export const SpacedRepetitionRun = z.object({ runId: z.string().uuid(), export: z.boolean().default(false) })
 export const SpacedRepetitionCaseRef = z.object({ runId: z.string().uuid(), caseId: z.string() })
@@ -79,7 +80,7 @@ export const startSpacedRepetitionExperiment = pikkuFunc({
   },
 })
 
-export const SpacedRepetitionOutcome = z.object({ status: z.string(), problems: z.array(z.string()).nullable() })
+export const SpacedRepetitionOutcome = z.object({ status: WorkflowRunStatus, problems: z.array(z.string()).nullable() })
 /** A run's status and, once it completed, what it failed to show (spacedRepetitionRunProblems; [] for a clean run). */
 export const getSpacedRepetitionExperiment = pikkuFunc({
   title: 'Read a spaced-repetition experiment run', expose: true, readonly: true, scopes: ['admin'],
