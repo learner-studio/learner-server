@@ -113,13 +113,9 @@ export type SimServices = LiveTurnServices & {
   learningCurriculumStore: Pick<LearningCurriculumStore, 'listGraphs'>
   learningCurriculumGenerationStore: Pick<LearningCurriculumGenerationStore, 'writeCurriculum'>
   llmService: { callLLM(prompt: string, options: Record<string, unknown>): Promise<unknown> }
-  /** Replaces the config's transport (the crash test hangs one call with it). */
+  /** Replaces the config's transport (unit tests). The workflow-level test seams went with the sim crash tests (ALL-250). */
   simTransport?: SimTransport
-  /** Test wiring only (the sim tests' worker installs it; the sim worker never does): the looks a test run takes, and
-   * whether every look but the last is recorded "continue" (stub learners have no arm effect, so a real look 1 stops). */
-  simTest?: SimTestWiring
 }
-export type SimTestWiring = { looks: readonly number[]; continueLooks?: boolean }
 /** Rev10 N5: the paid (codex) transport refuses every database but learner_sim (assertSimDatabase also admits the
  * test databases), so the iteration-log query over learner_sim sees every paid run. A plain Error: the step fails. */
 export function paidTransport(llm: SimServices['llmService'], database: () => Promise<string> = assertSimDatabase): SimTransport {

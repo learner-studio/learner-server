@@ -6,7 +6,7 @@
 import { join } from 'node:path'
 import { metaDbQuery as q } from '../db-metadata/_shared.js'
 import { loadLearningPolicy, saveLearningPolicy } from './learning-policy-settings.js'
-import { SimLearnerConfig, SIM_ARMS, SIM_LANES, assertSimDatabase, pinSimLearner, transportFor, type SimServices, type SimTestWiring } from './learning-sim-experiment.js'
+import { SimLearnerConfig, SIM_ARMS, SIM_LANES, assertSimDatabase, pinSimLearner, transportFor, type SimServices } from './learning-sim-experiment.js'
 import { SIM_PREREGISTRATION, SIM_PREREGISTRATION_HASH, analyzeSimRun, loadSimRun, plannedCalls, renderSimReport, simRecordIntegrity, simRunDifferences, simRunRecord, simTransportRefusal, type SimLearnerData } from './learning-sim-analysis.js'
 import { laneFactBudget, simSlots } from './learning-sim-design.js'
 import { seeded, SIM_RUNGS, type SimRung } from './learning-sim-memory.js'
@@ -97,13 +97,11 @@ export function simBlocks(configs: Config[]): Config[][] {
 /**
  * Why a run may not run in this database (null: it may), from the learners alone. learner_sim takes only a real run:
  * codex learners, a call cap of at most the pre-registered one, the pre-registered looks, and sequential once a
- * primary lane reaches the first look. A learner_sim_test database takes only stub learners, at the test wiring's
- * looks. Test wiring never runs on learner_sim.
+ * primary lane reaches the first look. A learner_sim_test database takes only stub learners.
  */
-export function simRunRefusal(database: string, configs: Config[], test?: SimTestWiring): string | null {
+export function simRunRefusal(database: string, configs: Config[]): string | null {
   const real = database === 'learner_sim'
   if (!real && !/^learner_sim_test(_[a-z0-9]{8})?$/.test(database)) return `${database} is not a sim database`
-  if (real && test) return 'test wiring never runs on learner_sim'
   const transport = simTransportRefusal(configs.map((c) => c.transport), !real)
   if (transport) return transport
   const run = simRunRecord(configs)
@@ -124,7 +122,7 @@ export function simRunRefusal(database: string, configs: Config[], test?: SimTes
     const floor = Math.ceil(Math.round(K * factor * 1e6) / 1e6)
     if (run.maxCalls < floor) return `a call cap of ${run.maxCalls} is below the floor ceil(${K} × ${factor}) = ${floor} (the planned call keys plus the pre-registered margin)`
   }
-  const looks = test?.looks ?? PREREGISTERED.looks
+  const looks = PREREGISTERED.looks
   if (JSON.stringify(run.looks) !== JSON.stringify(looks)) return `the record's looks (${run.looks.join(',')}) are not ${looks.join(',')}`
   if (reachesFirstLook(configs, looks) && !run.sequential) return `${looks[0]} or more pairs in a primary lane is the main batch; it runs sequentially`
   return null
@@ -347,10 +345,10 @@ export type SimExperimentInput = { runId: string; concurrency: number; configs: 
  * policy's k is set, and no other experiment run of the run id may be live. Returns the blocks, each in waves of at
  * most `concurrency` learners.
  */
-export async function pinSimRun(input: SimExperimentInput, workflowRunId: string, test?: SimTestWiring) {
+export async function pinSimRun(input: SimExperimentInput, workflowRunId: string) {
   const database = await assertSimDatabase()
   if (input.configs.some((c) => c.runId !== input.runId)) throw new Error(`Refusing run ${input.runId}: a learner of another run is in its input`)
-  const refusal = simRunRefusal(database, input.configs, test)
+  const refusal = simRunRefusal(database, input.configs)
   if (refusal) throw new Error(`Refusing run ${input.runId} in ${database}: ${refusal}`)
   const run = simRunRecord(input.configs)!
   const changed = database === 'learner_sim' ? frozenProblem(frozenSimState(run.commit)) : null
@@ -386,21 +384,18 @@ export async function simBlockOpen(runId: string, index: number, blocks: number)
  * The efficacy look after block `index`, by code, on the learners of blocks 1..index+1 only; recorded once
  * (learning_sim_looks) and never re-taken: a replay adopts the recorded look. A run that is not sequential takes none.
  */
-export async function takeSimLook(runId: string, index: number, test?: SimTestWiring) {
+export async function takeSimLook(runId: string, index: number) {
   const all = await loadSimRun(runId)
   const run = simRunRecord(all.map((d) => d.config))
   if (!run?.sequential) return { decision: null }
   const recorded = (await readLooks(runId))[index]
   if (recorded) return { decision: recorded.decision }
   const data = lookLearners(all, simBlocks(all.map((d) => d.config)), index)
-  // Under the test wiring's continueLooks the earlier looks were forced, so the sequence would not recompute to here:
-  // this look is taken alone at its pair count (only the wiring is under test, not the decision).
-  const look = analyzeSimRun(data, { integrity: await integrityOf(data), looks: test?.continueLooks ? [run.looks[index]!] : [...run.looks], endedPairs: run.looks[index] }).sequential
+  const look = analyzeSimRun(data, { integrity: await integrityOf(data), looks: [...run.looks], endedPairs: run.looks[index] }).sequential
   const decision = look?.decisions.at(-1)
   if (!look || !decision || decision.plannedPairs !== run.looks[index]) throw new Error(`look ${index + 1} could not be taken (${look ? look.scheduledPairs : 0} pairs scheduled); the sequence is stopped`)
-  const forced = Boolean(test?.continueLooks) && index < run.looks.length - 1
-  const entry = await recordLook(runId, { look: index + 1, plannedPairs: decision.plannedPairs, decision: forced ? 'continue' : decision.decision,
-    failedChecks: forced ? [] : look.failedChecks, learners: data.map((d) => d.config.learnerId).sort(), ...(forced ? { forced: true as const } : {}) })
+  const entry = await recordLook(runId, { look: index + 1, plannedPairs: decision.plannedPairs, decision: decision.decision,
+    failedChecks: look.failedChecks, learners: data.map((d) => d.config.learnerId).sort() })
   return { decision: entry.decision }
 }
 
@@ -432,7 +427,7 @@ export async function simRunReport(runId: string) {
   const verified = await integrityOf(data)
   const recomputed = (analyzeSimRun(data, { looks, endedPairs: ended }).sequential?.decisions ?? []).map((l) => l.decision).join(',')
   const asRecorded = recorded.map((l) => l.decision).join(',')
-  const integrity = !run?.sequential || recorded.some((l) => l.forced) || recomputed === asRecorded ? verified
+  const integrity = !run?.sequential || recomputed === asRecorded ? verified
     : { ok: false, detail: `${verified.detail}; recorded looks (${asRecorded}) differ from the data (${recomputed})` }
   const judge = simJudgeRuns(data.map((d) => d.config)) ? await simJudgeReceipts(runId, judgeSample(runId, data).items.length) : null
   const report = analyzeSimRun(data, { integrity, looks, endedPairs: ended, stoppedBy: run?.sequential && position.stopped ? position.by : undefined, judge: judge?.answers, judgeCalls: judge?.calls })

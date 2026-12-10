@@ -1,8 +1,6 @@
 import type { CoreConfig, CoreServices, CoreSingletonServices, CoreUserSession } from '@pikku/core/types'
 import type { LearnerConfig } from './config.js'
 import type { LearnerServices } from './services.js'
-import type { SimTestWiring } from '@learner/core/lib/learning/learning-sim-experiment.js'
-import type { SimTransport } from '@learner/core/lib/learning/learning-sim-model.js'
 import type { auth } from './auth.js'
 
 /** The Learner process configuration is the framework config. */
@@ -22,9 +20,6 @@ export interface SingletonServices
   workflowService: LearnerServices['workflowService']
   workflowRunService: LearnerServices['workflowRunService']
   queueService: LearnerServices['queueService']
-  /** Simulated-learner test wiring: seams a test worker may install; the sim worker never sets them (no test installs them since ALL-227). */
-  simTransport?: SimTransport
-  simTest?: SimTestWiring
   /** Lazy Better Auth factory (auth.ts), injected by the generated pikkuServices wrapper. */
   auth: () => Promise<Awaited<ReturnType<typeof auth>>>
 }

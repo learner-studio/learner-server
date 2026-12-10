@@ -21,14 +21,14 @@ export const SimLearnerPlan = z.object({ sessions: z.array(SimSessionPlan) })
 export type SimLearnerPlan = z.infer<typeof SimLearnerPlan>
 
 export const prepareSimLearnerStep = pikkuSessionlessFunc({ input: SimLearnerConfig, output: SimLearnerPlan,
-  func: async ({ learningVectorTurns, learningCurriculumStore, learningCurriculumGenerationStore, llmService, logger, simTransport, simTest }, config): Promise<SimLearnerPlan> => ({ sessions: (await prepareSimLearner({ learningVectorTurns, learningCurriculumStore, learningCurriculumGenerationStore, llmService, logger, simTransport, simTest }, config)).sessions }) })
+  func: async ({ learningVectorTurns, learningCurriculumStore, learningCurriculumGenerationStore, llmService, logger }, config): Promise<SimLearnerPlan> => ({ sessions: (await prepareSimLearner({ learningVectorTurns, learningCurriculumStore, learningCurriculumGenerationStore, llmService, logger }, config)).sessions }) })
 export const simSummaryStep = pikkuSessionlessFunc({ input: SimLearnerConfig, output: Any,
   func: async (_s, config) => plain(simSummary(config)) })
 
 /** One action of a session, by kind (the session workflow walks its action list in a single flat loop). */
 export const simActionStep = pikkuSessionlessFunc({ input: SimActionInput, output: Any,
-  func: async ({ learningVectorTurns, learningCurriculumStore, learningCurriculumGenerationStore, llmService, logger, simTransport, simTest }, { config, action }) => {
-    const s: SimServices = { learningVectorTurns, learningCurriculumStore, learningCurriculumGenerationStore, llmService, logger, simTransport, simTest }
+  func: async ({ learningVectorTurns, learningCurriculumStore, learningCurriculumGenerationStore, llmService, logger }, { config, action }) => {
+    const s: SimServices = { learningVectorTurns, learningCurriculumStore, learningCurriculumGenerationStore, llmService, logger }
     const result: unknown = action.kind === 'probe' ? await simProbe(s, config, action.session)
       : action.kind === 'learner' ? await simLearnerTurn(s, config, action.session, action.turn)
       : action.kind === 'agent' ? await simAgentTurn(s, config, action.session, action.turn)
@@ -53,14 +53,14 @@ export const SimWave = z.object({ learners: z.array(SimLearnerConfig) })
 export const SimBlock = SimBlockRef.extend({ waves: z.array(SimWave) })
 export const PinSimRunOutput = z.object({ blocks: z.array(SimBlock) })
 export const pinSimRunStep = pikkuSessionlessFunc({ input: SimExperimentInput, output: PinSimRunOutput,
-  func: async ({ simTest }, input, { workflowStep }) => pinSimRun(input, workflowStep!.runId, simTest) })
+  func: async (_s, input, { workflowStep }) => pinSimRun(input, workflowStep!.runId) })
 export const SimBlockOpenOutput = z.object({ open: z.boolean() })
 export const simBlockOpenStep = pikkuSessionlessFunc({ input: SimBlockRef, output: SimBlockOpenOutput,
   func: async (_s, { runId, index, blocks }) => simBlockOpen(runId, index, blocks) })
 export const SimLookInput = SimBlockRef.pick({ runId: true, index: true })
 export const SimLookOutput = z.object({ decision: z.string().nullable() })
 export const takeSimLookStep = pikkuSessionlessFunc({ input: SimLookInput, output: SimLookOutput,
-  func: async ({ simTest }, { runId, index }): Promise<{ decision: string | null }> => takeSimLook(runId, index, simTest) })
+  func: async (_s, { runId, index }): Promise<{ decision: string | null }> => takeSimLook(runId, index) })
 export const SimRunRef = z.object({ runId: z.string().uuid() })
 export const SimReportOutput = z.object({ runId: z.string(), integrityOk: z.boolean(), markdown: z.string() })
 export const simReportStep = pikkuSessionlessFunc({ input: SimRunRef, output: SimReportOutput,
@@ -75,4 +75,4 @@ export const simJudgePlanStep = pikkuSessionlessFunc({ input: SimRunRef, output:
 export const SimJudgeAnswer = z.object({ index: z.number().int(), states: z.enum(['yes', 'no']).nullable(), failed: z.string().optional() })
 export type SimJudgeAnswer = z.infer<typeof SimJudgeAnswer>
 export const simJudgeStep = pikkuSessionlessFunc({ input: SimJudgeItem, output: SimJudgeAnswer,
-  func: async ({ learningVectorTurns, learningCurriculumStore, learningCurriculumGenerationStore, llmService, logger, simTransport, simTest }, item): Promise<SimJudgeAnswer> => simJudgeItem({ learningVectorTurns, learningCurriculumStore, learningCurriculumGenerationStore, llmService, logger, simTransport, simTest }, item) })
+  func: async ({ learningVectorTurns, learningCurriculumStore, learningCurriculumGenerationStore, llmService, logger }, item): Promise<SimJudgeAnswer> => simJudgeItem({ learningVectorTurns, learningCurriculumStore, learningCurriculumGenerationStore, llmService, logger }, item) })

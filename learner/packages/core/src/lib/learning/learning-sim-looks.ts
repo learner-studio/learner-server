@@ -8,8 +8,7 @@
 import { metaDbQuery as q } from '../db-metadata/_shared.js'
 import type { LookDecision } from './learning-sim-sequential.js'
 
-/** `forced`: a stub run's look recorded as "continue" by --stub-continue (the runner's e2e), never a real run's. */
-export type RecordedLook = { look: number; plannedPairs: number; decision: LookDecision; failedChecks: string[]; learners: string[]; at: string; forced?: true }
+export type RecordedLook = { look: number; plannedPairs: number; decision: LookDecision; failedChecks: string[]; learners: string[]; at: string }
 
 /** Writes look k of the run unless it exists; returns what is recorded (the existing look wins: never revised). */
 export async function recordLook(runId: string, look: Omit<RecordedLook, 'at'>): Promise<RecordedLook> {

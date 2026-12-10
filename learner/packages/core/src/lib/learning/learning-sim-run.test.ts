@@ -37,7 +37,7 @@ describe('paidTransport: the codex transport refuses every database but learner_
 })
 
 // Review 10 S5 (X1): both sides of what a database may run. Every route to learner_sim goes through this: a refusal
-// of a legitimate real run would stop the experiment, an accepted stub or test wiring would mix stub data into it.
+// of a legitimate real run would stop the experiment, an accepted stub would mix stub data into it.
 describe('simRunRefusal: learner_sim runs only a capped real run; a test database only stub learners', () => {
   test('a real run on learner_sim is accepted at the pre-registered cap and looks', () => {
     expect(simRunRefusal('learner_sim', design())).toBeNull()
@@ -60,20 +60,19 @@ describe('simRunRefusal: learner_sim runs only a capped real run; a test databas
     expect(simRunRefusal('learner_sim', repinned)).toBe(`the record's pre-registration sha256 ${'0'.repeat(64)} is not this code's ${SIM_PREREGISTRATION_HASH}`)
     expect(simRunRefusal('learner_sim_test', repinned.map((c) => ({ ...c, transport: 'stub' as const })))).toBeNull()
   })
-  test('learner_sim refuses no cap, a cap above the pre-registered one, stub learners and test wiring', () => {
+  test('learner_sim refuses no cap, a cap above the pre-registered one and stub learners', () => {
     expect(simRunRefusal('learner_sim', design({ maxCalls: null }))).toContain('call cap of at most 6600')
     expect(simRunRefusal('learner_sim', design({ maxCalls: 6601 }))).toContain('call cap of at most 6600')
     expect(simRunRefusal('learner_sim', design({ transport: 'stub' }))).toContain('the run has stub learners')
-    expect(simRunRefusal('learner_sim', design(), { looks: [12, 24, 36] })).toBe('test wiring never runs on learner_sim')
     expect(simRunRefusal('learner_sim', design({ looks: [2, 4, 6] }))).toContain('are not 12,24,36')
   })
-  test('a test database takes stub learners at the wiring\'s looks, never codex; no other database is a sim database', () => {
-    const stub = design({ transport: 'stub', maxCalls: null, looks: [2, 4, 6] })
-    expect(simRunRefusal('learner_sim_test_ab12cd34', stub, { looks: [2, 4, 6] })).toBeNull()
-    expect(simRunRefusal('learner_sim_test', design({ maxCalls: null, looks: [2, 4, 6] }), { looks: [2, 4, 6] })).toContain('the run has codex learners')
-    expect(simRunRefusal('learner', stub, { looks: [2, 4, 6] })).toBe('learner is not a sim database')
+  test('a test database takes stub learners, never codex; no other database is a sim database', () => {
+    const stub = design({ transport: 'stub', maxCalls: null })
+    expect(simRunRefusal('learner_sim_test_ab12cd34', stub)).toBeNull()
+    expect(simRunRefusal('learner_sim_test', design({ maxCalls: null }))).toContain('the run has codex learners')
+    expect(simRunRefusal('learner', stub)).toBe('learner is not a sim database')
     // Pairs that reach the first look are the main batch: sequential only.
-    expect(simRunRefusal('learner_sim_test', design({ transport: 'stub', maxCalls: null, looks: [1, 2, 3] }), { looks: [1, 2, 3] })).toContain('runs sequentially')
+    expect(simRunRefusal('learner_sim_test', design({ transport: 'stub', maxCalls: null, perArm: () => 12 }))).toContain('runs sequentially')
   })
 })
 
@@ -485,7 +484,7 @@ test('K: the main batch plans 6,062 call keys (judge 156) and the pilot 1,495, a
   expect(pilotAt(1569)).toContain('below the floor ceil(1495 × 1.05) = 1570')
   expect(pilotAt(1570)).toBeNull()
   // A stub run on a test database has no floor (no paid call).
-  expect(simRunRefusal('learner_sim_test', design({ transport: 'stub', maxCalls: 1, looks: [2, 4, 6] }), { looks: [2, 4, 6] })).toBeNull()
+  expect(simRunRefusal('learner_sim_test', design({ transport: 'stub', maxCalls: 1 }))).toBeNull()
 })
 
 // Stats review RC4: every number the pre-registration's call, cap, gate, programme and boundary text prints is derived
