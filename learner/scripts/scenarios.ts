@@ -133,7 +133,7 @@ const PORT = Number(process.env.LEARNER_PORT ?? 3019)
 const BASE = `http://127.0.0.1:${PORT}`
 const url = process.env.DATABASE_URL
 const database = url ? new URL(url).pathname.slice(1) : ''
-if (!url || ['learner', 'learner_test', 'learner_sim', 'habits'].includes(database)) {
+if (!url || !database.endsWith('_test') || database === 'learner_test') {
   console.error(`scenarios: DATABASE_URL must name a throwaway database (got ${database || 'none'})`)
   process.exit(2)
 }

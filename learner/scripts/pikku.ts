@@ -10,10 +10,11 @@ import { join } from 'node:path'
 
 const ROOT = join(import.meta.dir, '..')
 export const PIKKU_CLI = join(ROOT, '../node_modules/@pikku/cli/dist/bin/pikku.js')
-export const PIKKU_OUT_DIR = 'packages/functions/.pikku'
+const PIKKU_OUT_DIR = 'packages/functions/.pikku'
 
-/** `bun` argv for one `pikku` call from learner/, its output pinned to PIKKU_OUT_DIR. */
-export const pikkuArgv = (args: readonly string[]) => [PIKKU_CLI, ...args, '-o', PIKKU_OUT_DIR]
+/** `bun` argv for one `pikku` call from learner/, its output pinned to PIKKU_OUT_DIR. Not `deploy`: it reads backends/,
+ * which `pikku all` writes under learner/.pikku whatever -o says. */
+export const pikkuArgv = (args: readonly string[]) => [PIKKU_CLI, ...args, ...(args[0] === 'deploy' ? [] : ['-o', PIKKU_OUT_DIR])]
 
 /** Throws if learner/.pikku holds a tree: a call ran without `-o`. `pikku all` writes backends/ and sdk/ there anyway. */
 export function assertNoStrayRootPikku() {

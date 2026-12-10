@@ -6,10 +6,10 @@ import { pikkuArgv } from './pikku.js'
 
 export const ROOT = join(import.meta.dir, '..')
 export const PLATFORM_SERVICES = './packages/functions/src/platform-services.ts'
-export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Every process launched and not yet exited; an interrupted caller kills these. */
-export const launched = new Set<ChildProcess>()
+const launched = new Set<ChildProcess>()
 
 /** `pikku <args>` from learner/ with `env` (PIKKU_INSPECTOR=go added), its output appended to `log`. */
 export function launch(args: string[], env: Record<string, string | undefined>, log: string): ChildProcess & { output: () => string } {

@@ -156,8 +156,8 @@ scenarios (they run only in their crash cases, where the worker has the fake
 model) and the `stall-check` one, which runs last (`--crash stall-check`): it
 switches reactive grading on for both operators, and the runner removes those
 rows after. A case that fails, by its check or an exception, is reported and the
-next one runs on a live stack. The database name must end in `_test` (the
-experiments refuse any other) and must not be `learner_test`. It prints `ok`
+next one runs on a live stack. The database name must end in `_test` and must not be `learner_test`: the
+runner refuses any other (the experiments refuse other names too). It prints `ok`
 or `FAIL` per part and exits non-zero on any failure, keeping its logs under
 `/var/tmp/learner-scenarios/`. `scripts/stack.ts` is the one way the gate and the
 runner launch and stop a server process.
