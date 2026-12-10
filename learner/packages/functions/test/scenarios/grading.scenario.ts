@@ -3,8 +3,10 @@
  * (scripts/scenarios.ts) seeds each case and starts its run (seed.fixture.ts, as restart-recovery and
  * reactive-stall-check did), names the run to the scenario in LEARNER_SCENARIO_RUNS, starts the worker on the fake,
  * kills it mid-call (the CRASHES entry of the case's tag) and starts another; the scenario reads the run over the API.
- * What the API does not show (receipts, replicates, leases, reclaims, paid calls) the runner checks after.
- * Tagged `graded`: the plain run holds these back, since no worker there has a model. The stall check runs there.
+ * A grading's run and its receipt are the operator's, read through their owner's RPCs. What the API does not show
+ * (replicates, leases, reclaims, paid calls) the runner checks after. Tagged `graded`: the plain run holds these back,
+ * since no worker there has a model. The stall check runs once the crash cases are done (its owners' reactive rows
+ * would reach the other cases).
  */
 import { pikkuFeature, pikkuScenario } from '#pikku/scenarios'
 
@@ -39,6 +41,8 @@ export const assessmentScenario = pikkuScenario({
     const run = await scenario.expectEventually('the grading run finishes on its own', 'getLearningWorkflowRun', { workflowRunId: seeded('grading') },
       (r) => TERMINAL.includes(r.status), { virtualUser: virtualUsers.operator, within: '5m', interval: '2s' })
     await scenario.then('it published its reading', 'endedAs', { run, status: 'completed', output: { status: 'completed' } })
+    await scenario.expectEventually('its owner reads its completed receipt', 'getLearningAssessmentRun', { runId: seeded('assessment') },
+      (r) => r.status === 'completed' && r.receipt?.status === 'completed', { virtualUser: virtualUsers.operator, within: '10s' })
   },
 })
 
@@ -51,21 +55,24 @@ export const meteredScenario = pikkuScenario({
     const run = await scenario.expectEventually('the grading run finishes on its own', 'getLearningWorkflowRun', { workflowRunId: seeded('grading') },
       (r) => TERMINAL.includes(r.status), { virtualUser: virtualUsers.operator, within: '5m', interval: '2s' })
     await scenario.then('it published nothing', 'endedAs', { run, status: 'completed', output: { status: 'uncertain' } })
+    // The refused call stays reserved with no receipt (the read calls it uncertain after 7.5 min): nothing recorded as graded.
+    await scenario.expectEventually('its owner reads it reserved, with no receipt', 'getLearningAssessmentRun', { runId: seeded('assessment') },
+      (r) => r.receipt === null && r.status === 'reserved', { virtualUser: virtualUsers.operator, within: '10s' })
   },
 })
 
 export const stallCheckScenario = pikkuScenario({
   title: 'The reactive stall check fails on a stalled owner with the reason, and passes an idle one',
-  description: 'Seeded owners: one with a concept waiting 7 h and no settled pass, one idle. The check\'s fail step has no retries.',
+  description: 'Seeded owners, each reading its own check: otherOperator with a concept waiting 7 h and no settled pass, the operator idle. The check\'s fail step has no retries.',
   tags: ['stall-check'],
   func: async (_services, _data, { scenario, virtualUsers }) => {
-    if (!virtualUsers?.operator) throw new Error(`stallCheckScenario ${NEEDS}`)
-    const read = (name: string) => scenario.expectEventually(`the ${name} owner's check finishes`, 'getLearningWorkflowRun', { workflowRunId: seeded(name) },
-      (r) => TERMINAL.includes(r.status), { virtualUser: virtualUsers.operator, within: '2m', interval: '1s' })
-    const stalled = await read('stalled')
+    if (!virtualUsers?.operator || !virtualUsers.otherOperator) throw new Error(`stallCheckScenario ${NEEDS}`)
+    const read = (name: string, virtualUser: typeof virtualUsers.operator) => scenario.expectEventually(`the ${name} owner's check finishes`, 'getLearningWorkflowRun',
+      { workflowRunId: seeded(name) }, (r) => TERMINAL.includes(r.status), { virtualUser, within: '2m', interval: '1s' })
+    const stalled = await read('stalled', virtualUsers.otherOperator)
     await scenario.then('it failed in its fail step, naming the owner and the wait', 'endedAs',
       { run: stalled, status: 'failed', reasons: [`Reactive grading stalled: ${seeded('stalledUser')}: `, 'Grading stalled: 1 concepts waiting since'] })
-    const idle = await read('idle')
+    const idle = await read('idle', virtualUsers.operator)
     await scenario.then('the idle owner passed green', 'endedAs', { run: idle, status: 'completed', output: { checked: 1, status: 'ok', messages: [] } })
   },
 })

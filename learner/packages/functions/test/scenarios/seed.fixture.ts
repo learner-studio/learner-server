@@ -1,10 +1,12 @@
 /**
  * The scenario runner's setup, and its checks of what the API does not show (scripts/scenarios.ts). `seed` writes a
  * case's rows and starts its run, as restart-recovery and reactive-stall-check did in process; `check` reads a crash
- * case's effects after it: receipts, replicates, readings, leases, reclaims, the model generations, the takeover log
- * and the fake CLI's paid calls. Synthetic users and text only. The runner gives it the server's environment.
+ * case's effects after it: replicates, readings, leases, reclaims, the model generations, the takeover log and the
+ * fake CLI's paid calls. A run its scenario reads through an owner's RPC belongs to that virtual user (the operators
+ * exist once the plain run has signed them in); the rest are synthetic. The runner gives it the server's environment.
  *
  *   bun seed.fixture.ts seed assessment|drift|stall                        -> `seeded <JSON>`, the case (Seeded)
+ *   bun seed.fixture.ts clean stall                                        -> the stall owners' rows removed
  *   bun seed.fixture.ts check <check> '<Seeded>' <calls> <new worker log>  -> exit 1 with what differs
  */
 import { deepStrictEqual } from 'node:assert/strict'
@@ -25,6 +27,25 @@ export type Seeded = { runs: Record<string, string>; fake?: { name: string; answ
 
 const [mode, name, ...rest] = process.argv.slice(2)
 const attemptFiles = (key: string) => attemptDirectory(attemptFilesKey(key, process.env.DATABASE_URL))
+/** A virtual user's id (scripts/scenarios.ts signs them in on its plain run). */
+const userOf = async (id: string) => {
+  const user = (await q<{ id: string }>('SELECT id FROM "user" WHERE email=lower($1)', [`${id}@scenario.learner.invalid`])).rows[0]
+  if (!user) throw new Error(`${id} has not signed in: the plain scenario run signs the operators in`)
+  return user.id
+}
+// The stall check's owners: reactive grading switched on, the stalled one with a concept waiting.
+const STALL_OWNERS = [['otherOperator', 'stalled', 8], ['operator', 'idle', 0]] as const
+const unstall = async (userIds: string[]) => {
+  for (const t of ['learning_reactive_admission', 'learning_reactive_settings']) await q(`DELETE FROM ${t} WHERE user_id=ANY($1)`, [userIds])
+}
+
+if (mode === 'clean') {
+  const { bindDatabase, createDatabase } = await import('@learner/core/db/handle.js')
+  const db = bindDatabase(createDatabase(process.env.DATABASE_URL!, { max: 2, applicationName: 'learner-scenario-clean' }))
+  await unstall(await Promise.all(STALL_OWNERS.map(([id]) => userOf(id))))
+  await db.close()
+  process.exit(0)
+}
 
 if (mode === 'seed') {
   const { startingServices } = await import('../../scripts/starting-services.js')
@@ -36,7 +57,8 @@ if (mode === 'seed') {
       const replicates = JSON.stringify({ gradingReplicates: 2 })
       await q(`INSERT INTO learning_policy_settings(config_key,settings,updated_by,updated_at) VALUES('default',$1::text::jsonb || $2::text::jsonb,'scenario-seed',now())
         ON CONFLICT(config_key) DO UPDATE SET settings=learning_policy_settings.settings || $2::text::jsonb`, [JSON.stringify(DEFAULT_LEARNING_POLICY), replicates])
-      // One prepared manual run, as `prepare` leaves it, on a concept of the seeded curriculum (publishing version-guards against it).
+      // One prepared manual run of the operator's, as `prepare` leaves it, on a concept of the seeded curriculum
+      // (publishing version-guards against it). Its scenario reads it as the operator.
       const graphs = await services.learningCurriculumStore.listGraphs()
       const conceptId = graphs.flatMap((g) => g.concepts)[0]!.id
       const evidence = [{ id: 'm1', conversationId: 'c', role: 'user', text: 'I explained the synthetic concept.', occurredAt: '2026-10-01T12:00:00.000Z' }]
@@ -44,10 +66,10 @@ if (mode === 'seed') {
       const runId = randomUUID()
       const snapshot = { ...built, evidence, prior: null, model: ASSESSMENT_MODEL, promptRevision: 'scenario-seed', indexStartedAt: new Date().toISOString() }
       await q(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,$2,$1,$3,$4,$5,$6::text::jsonb)`,
-        [runId, `scenario-grading-${runId}`, conceptId, built.nodeVersion, `${built.inputHash}-${runId}`, JSON.stringify(snapshot)])
+        [runId, await userOf('operator'), conceptId, built.nodeVersion, `${built.inputHash}-${runId}`, JSON.stringify(snapshot)])
       const answer = JSON.stringify({ proposals: [{ conceptId, nodeVersion: built.nodeVersion, understandingPercent: 40, confidence: 'medium', demonstrated: [], gaps: [], nextCheck: 'Explain it.', needsReview: true }] })
       const key = `assessment:${runId}`
-      return { runs: { grading: (await workflowService.startWorkflow('learningConceptAssessmentWorkflow', { runId }, { type: 'internal' }, rpc)).runId }, fake: { name: runId, answer }, key, runId, wrapperPid: join(attemptFiles(key), 'call-1', 'wrapper.pid') }
+      return { runs: { grading: (await workflowService.startWorkflow('learningConceptAssessmentWorkflow', { runId }, { type: 'internal' }, rpc)).runId, assessment: runId }, fake: { name: runId, answer }, key, runId, wrapperPid: join(attemptFiles(key), 'call-1', 'wrapper.pid') }
     }
     if (name === 'drift') {
       // A one-item panel in a week of its own; the run regrades every panel, so earlier cases' go first.
@@ -61,10 +83,13 @@ if (mode === 'seed') {
       const key = `drift:${user}:0:${week}`
       return { runs: { grading: (await workflowService.startWorkflow('learningDriftPanelWorkflow', { week }, { type: 'internal' }, rpc)).runId }, fake: { name: user, answer }, key, wrapperPid: join(attemptFiles(key), 'call-1', 'wrapper.pid') }
     }
-    // Two reactive owners: one switched on 8 h ago with a concept waiting 7 h and no settled pass, one idle.
+    // Each owner's check is its own run (input.userId owns it): otherOperator switched on 8 h ago with a concept waiting
+    // 7 h and no settled pass, the operator idle. The runner removes these rows after (`clean`).
     const runs: Record<string, string> = {}
-    for (const [owner, hours] of [['stalled', 8], ['idle', 0]] as const) {
-      const userId = `stall-check-${owner}-${randomUUID()}`
+    const owners = await Promise.all(STALL_OWNERS.map(([id]) => userOf(id)))
+    await unstall(owners)
+    for (const [i, [, owner, hours]] of STALL_OWNERS.entries()) {
+      const userId = owners[i]!
       await q(`INSERT INTO learning_reactive_settings(user_id,enabled,activated_at,config,revision)
         VALUES($1,true,now()-make_interval(hours=>$2::int),'{"enabled":true,"assessmentEnabled":true,"concurrency":4}','stall-check-fixture')`, [userId, hours])
       if (owner === 'stalled') await q(`INSERT INTO learning_reactive_admission(user_id,session_id,requested_generation,captured_generation,attempts,last_notified_at)
@@ -88,13 +113,13 @@ const log = readFileSync(rest[2]!, 'utf8')
 const runId = seeded.runId!, wf = seeded.runs.grading!
 const rows = async <T>(sql: string) => (await q<T>(sql, [runId])).rows
 const outcome = async () => ({
-  receipts: (await rows<{ s: string }>(`SELECT receipt->>'status' AS s FROM learning_concept_assessment_receipts WHERE run_id=$1`)).map((r) => r.s),
   replicates: (await rows<{ s: string }>(`SELECT receipt->>'status' AS s FROM learning_concept_assessment_replicates WHERE run_id=$1 ORDER BY replicate`)).map((r) => r.s),
   readings: (await rows<{ n: number }>('SELECT count(*)::int AS n FROM learning_mastery_readings WHERE run_id=$1'))[0]!.n,
   reclaims: (await rows<{ attempt_key: string; action: string }>(`SELECT attempt_key, action FROM learning_llm_attempt_reclaims WHERE attempt_key LIKE '%' || $1 || '%' ORDER BY id`))
     .map((r) => `${r.action} ${r.attempt_key.split(':')[0]}`),
 })
-const graded = { receipts: ['completed'], replicates: ['completed'], readings: 1 }
+// The main receipt's status the scenario reads (getLearningAssessmentRun).
+const graded = { replicates: ['completed'], readings: 1 }
 const without = (o: Awaited<ReturnType<typeof outcome>>, healed: string[]) => ({ ...o, reclaims: o.reclaims.filter((r) => !healed.includes(r)) })
 const between = (lo: number, hi: number) => deepStrictEqual(calls >= lo && calls <= hi, true, `${calls} paid calls, not ${lo}..${hi}`)
 /**
@@ -131,8 +156,8 @@ const checks: Record<string, () => Promise<void>> = {
     deepStrictEqual(await rows(`SELECT detail->>'previousRunId' AS prev FROM learning_llm_attempt_reclaims WHERE action='takeover' AND attempt_key LIKE '%' || $1 || '%'`), [{ prev: wf }])
     deepStrictEqual(new RegExp(`llm-attempt-takeover[^}]*assessment:${runId}[^}]*${wf}`).test(log), true, 'no takeover in the new worker\'s log')
   },
-  // SIGTERM to the worker mid replicate call: the stop hands the step over; nothing paid twice.
-  handover: async () => { deepStrictEqual({ ...await outcome(), reclaims: [] }, { ...graded, reclaims: [] }); deepStrictEqual(calls, 2) },
+  // SIGTERM to the worker mid replicate call: the stop hands the step over (no reclaim); nothing paid twice.
+  handover: async () => { deepStrictEqual(await outcome(), { ...graded, reclaims: [] }); deepStrictEqual(calls, 2) },
   // The worker AND its CLI child (a control-group stop): the repeat-free call runs again, once at most. The heal is a
   // takeover (the next worker) or a wrapper-lost (the stopping worker's own retry). A SIGTERMed worker that retries the
   // call itself may reach the replicate before the runner's 15 s stop cap kills it: the next worker takes that over.
@@ -140,7 +165,7 @@ const checks: Record<string, () => Promise<void>> = {
   // A metered backend never pays twice: never taken over, each refused claim recorded, no reading.
   metered: async () => {
     const o = await outcome()
-    deepStrictEqual({ readings: o.readings, completed: o.receipts.includes('completed'), refused: [...new Set(o.reclaims)] }, { readings: 0, completed: false, refused: ['refused assessment'] })
+    deepStrictEqual({ readings: o.readings, refused: [...new Set(o.reclaims)] }, { readings: 0, refused: ['refused assessment'] })
     deepStrictEqual(calls, 1)
   },
   // A drift regrade: the live child's result adopted (one call), or the killed call run again (free), once at most.

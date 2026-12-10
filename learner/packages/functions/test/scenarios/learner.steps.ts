@@ -43,7 +43,7 @@ export const failedOnTheCall = pikkuScenarioStep<{ run: { status: string; error:
   description: 'a CLI vector run failed on its one model call, and its handler recorded that call\'s error and cleaned it',
   template: 'the handler recorded the model call\'s error once, after one call',
   default: async (_services, { run }) => {
-    // ALL-TBD: call() first stores the CLI's thrown plain object as "[object Object]"; the handler's message replaces it.
+    // ALL-230: call() first stores the CLI's thrown plain object as "[object Object]"; the handler's message replaces it.
     if (run.status !== 'failed' || run.callAttempts !== 1 || run.cliCompletedAt !== null || !run.cleanedAt || !run.error?.startsWith('Error: claude CLI exited with code 1')) throw new Error(`run ${JSON.stringify(run)}`)
     return { error: run.error }
   },
@@ -120,7 +120,8 @@ export const retriesALostReply = pikkuScenarioStep<{ turn: Turn; probesOffAfterL
         if (!submitted.guidance.context.includes('Blind probe: {"conceptId":')) throw new Error(`no blind probe: ${submitted.guidance.decision} ${submitted.guidance.conceptIds}`)
         return { turn, submitted, attempts }
       } catch (error) {
-        if (Date.now() > deadline || /blind probe/.test((error as Error).message)) throw error
+        // Only a lost reply is retried: a connection error or a 5xx while the API is down. A 4xx or a reply without the probe fails now.
+        if (Date.now() > deadline || /blind probe|returned 4\d\d:/.test((error as Error).message)) throw error
         await new Promise((r) => setTimeout(r, 1000))
       }
     }
