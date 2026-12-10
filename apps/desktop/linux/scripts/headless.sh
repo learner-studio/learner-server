@@ -9,8 +9,26 @@
 # The e2e runner wraps tauri-driver in it; the app it starts inherits the session.
 set -euo pipefail
 if [[ -z "${LEARNER_HEADLESS_INNER:-}" ]]; then
-  exec env LEARNER_HEADLESS_INNER=1 dbus-run-session -- "$0" "$@"
+  # A session bus with no service directories: nothing is D-Bus-activated, so no second
+  # keyring daemon can be started on demand and take the Secret Service name from ours.
+  conf="$(mktemp)"
+  cat > "$conf" <<'XML'
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=/tmp</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+XML
+  exec env LEARNER_HEADLESS_INNER="$conf" dbus-run-session --config-file="$conf" -- "$0" "$@"
 fi
+rm -f "$LEARNER_HEADLESS_INNER"   # the bus has read its config
 mkdir -p "$HOME/.local/share/keyrings"
 # A runtime folder of this session's own: its keyring daemon's control socket lives there,
 # so a daemon of another session (or a killed one's stale socket) on the same HOME is never
@@ -23,15 +41,16 @@ export XDG_RUNTIME_DIR
 # empty keyring with no default collection.
 eval "$(printf 'learner-headless' | gnome-keyring-daemon --daemonize --unlock --components=secrets)"
 export GNOME_KEYRING_CONTROL
-# Ready when the Secret Service on this bus names the unlocked login collection as default.
-for _ in $(seq 100); do
+# Ready when our daemon owns the Secret Service name (asked without activating anything)
+# and names the unlocked login collection as default.
+ready() {
+  gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+    --method org.freedesktop.DBus.NameHasOwner org.freedesktop.secrets 2>/dev/null | grep -q true &&
   gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets \
-    --method org.freedesktop.Secret.Service.ReadAlias default 2>/dev/null | grep -q collection/login && break
-  sleep 0.1
-done
-gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets \
-  --method org.freedesktop.Secret.Service.ReadAlias default 2>/dev/null | grep -q collection/login \
-  || { echo "headless.sh: the Secret Service has no unlocked login keyring after 10 s" >&2; exit 4; }
+    --method org.freedesktop.Secret.Service.ReadAlias default 2>/dev/null | grep -q collection/login
+}
+for _ in $(seq 300); do ready && break; sleep 0.1; done
+ready || { echo "headless.sh: the Secret Service has no unlocked login keyring after 30 s" >&2; exit 4; }
 # This session's daemon (it daemonizes out of the process group): stopped when the session ends.
 stop_keyring() {
   for pid in $(pgrep -x gnome-keyring-d); do
