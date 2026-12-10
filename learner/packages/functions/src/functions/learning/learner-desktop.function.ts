@@ -4,7 +4,7 @@ import { Empty } from './learning-worker-runtime.function.js'
 import {
   ArchiveConversationDocumentsInput, GetPairingEndpointsInput, GetPairingEndpointsOutput, PAIRING_CONTRACT, PairingReport, ArchiveConversationDocumentsOutput, RecordAppHeartbeatInput, RecordAppHeartbeatOutput, RecordCallTranscriptsInput, RecordCallTranscriptsOutput,
   RecordCallsInput, RecordCallsOutput,
-  RecordHabitEventsInput, RecordHabitEventsOutput, ExchangeDeviceSessionInput, ExchangeDeviceSessionOutput, SpeakingCoachDesign, TestClientId,
+  RecordHabitEventsInput, RecordHabitEventsOutput, ExchangeDeviceSessionInput, ExchangeDeviceSessionOutput, ConfirmDeviceKeyInput, ConfirmDeviceKeyOutput, SpeakingCoachDesign, TestClientId,
 } from '@learner/contract'
 import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
 import { writeDesktopTranscript } from '@learner/core/lib/learning/learner-desktop-transcripts.js'
@@ -190,27 +190,47 @@ export const getLearnerDesktopStatus = pikkuFunc({
  * did, revokes every other key of the device (an earlier pairing's, or one a killed attempt minted); a call that finds
  * the session already gone deletes its own key. So a kill at any point, or two calls at once, end with one live key.
  */
+/** The pairing session's client id must be the one asked for: a session approved for one device never acts for another. */
+const pairedFor = (session: Session, clientId: string) => {
+  if (session.pairing?.clientId !== clientId) throw new ForbiddenError(`this pairing session was approved for ${session.pairing?.clientId ?? 'no device'}, not ${clientId}`)
+  return session.pairing.sessionId
+}
+
 export const exchangeDeviceSession = pikkuFunc({
-  title: 'Exchange an approved pairing session for the device\'s API key, sign the session out and revoke the device\'s earlier keys',
-  description: 'Pairing session (Bearer) only, for its own client id. The key is returned once and never logged.',
+  title: 'Exchange an approved pairing session for the device\'s API key, revoking every other key of the device',
+  description: 'Pairing session (Bearer) only, for its own client id. Repeatable until confirmDeviceKey: each call leaves exactly one live key, the one it returns. The key is returned once and never logged.',
   expose: true, scopes: ['pairing'],
   input: ExchangeDeviceSessionInput, output: ExchangeDeviceSessionOutput,
   func: async ({ kysely, logger, auth }, raw, { session }) => {
     const { clientId } = parseInput(ExchangeDeviceSessionInput, raw)
-    if (session.pairing?.clientId !== clientId) throw new ForbiddenError(`this pairing session was approved for ${session.pairing?.clientId ?? 'no device'}, not ${clientId}`)
+    const sessionId = pairedFor(session, clientId)
     const test = TestClientId.safeParse(clientId).success
     if (test && !await kysely.selectFrom('learnerTestDevices').select('clientId').where('clientId', '=', clientId)
       .where('revokedAt', 'is', null).where('expiresAt', '>', new Date()).executeTakeFirst()) throw new NotFoundError(`${clientId} is not a live test device`)
     // A test device's user exists from its approval (createTestDevice); never recreate one a sweep purged.
     const { key, keyId, userId } = await mintMachineKey(kysely, await auth(), deviceEmail(clientId), `device:${clientId}`, !test)
+    // On the pairing session's row lock: a confirm that signed it out first wins, and this key is dropped.
     const revoked = await kysely.transaction().execute(async (trx) => {
-      const signedOut = (await trx.deleteFrom('session').where('id', '=', session.pairing!.sessionId).executeTakeFirst()).numDeletedRows > 0n
+      const live = await trx.selectFrom('session').select('id').where('id', '=', sessionId).forUpdate().executeTakeFirst()
       const doomed = trx.deleteFrom('apikey').where('referenceId', '=', userId)
-      return signedOut ? Number((await doomed.where('id', '!=', keyId).executeTakeFirst()).numDeletedRows) : (await doomed.where('id', '=', keyId).execute(), null)
+      return live ? Number((await doomed.where('id', '!=', keyId).executeTakeFirst()).numDeletedRows) : (await doomed.where('id', '=', keyId).execute(), null)
     })
-    if (revoked === null) throw new UnauthorizedError('This pairing session was already exchanged: pair again')
-    logger.info({ event: 'device-paired', clientId, keyId, earlierKeysRevoked: revoked })
+    if (revoked === null) throw new UnauthorizedError('This pairing was already confirmed: pair again')
+    logger.info({ event: 'device-paired', clientId, keyId, otherKeysRevoked: revoked })
     return { clientId, apiKey: key }
+  },
+})
+
+export const confirmDeviceKey = pikkuFunc({
+  title: 'The device stored its key: sign the pairing session out',
+  description: 'Pairing session (Bearer) only, for its own client id. After it, no exchange can replace the key.',
+  expose: true, scopes: ['pairing'],
+  input: ConfirmDeviceKeyInput, output: ConfirmDeviceKeyOutput,
+  func: async ({ kysely, logger }, raw, { session }) => {
+    const { clientId } = parseInput(ConfirmDeviceKeyInput, raw)
+    await kysely.deleteFrom('session').where('id', '=', pairedFor(session, clientId)).execute()
+    logger.info({ event: 'device-key-confirmed', clientId })
+    return { clientId }
   },
 })
 

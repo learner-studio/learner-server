@@ -28,7 +28,7 @@ export interface AuthConfig {
 }
 export interface GoogleProvider { clientId: string; clientSecret: string }
 
-/** A pairing session outlives its approval by this much at most: time for a desktop restart to finish the exchange. */
+/** A pairing session outlives its approval by this much at most: time for a desktop restart to finish the exchange and confirm. */
 const PAIRING_SESSION_MS = 10 * 60_000
 const DEVICE_APPROVAL_PATHS = new Set(['/device', '/device/approve', '/device/deny'])
 
@@ -76,7 +76,7 @@ function authOptions(kysely: Kysely<DB>, config: AuthConfig, secret: string) {
       session: {
         create: {
           // The token endpoint's session is a pairing session: bound to the client id it was approved for, confined to
-          // exchangeDeviceSession (sessionForPairing), and short-lived. Every other session is untouched.
+          // exchangeDeviceSession and confirmDeviceKey (pairingSession), and short-lived. Every other session is untouched.
           before: async (session: { expiresAt: Date }, ctx?: { path?: string; body?: { client_id?: string } } | null) => ctx?.path === '/device/token'
             ? { data: { ...session, pairingClientId: ctx.body?.client_id, expiresAt: new Date(Math.min(+session.expiresAt, Date.now() + PAIRING_SESSION_MS)) } }
             : undefined,
@@ -88,8 +88,8 @@ function authOptions(kysely: Kysely<DB>, config: AuthConfig, secret: string) {
         // An API key is a machine credential for the RPCs; over /api/auth/* it may only read its session,
         // never mint keys, rename its user or anything else Better Auth would let any session do.
         if (ctx.headers?.get('x-api-key') && ctx.path !== '/get-session') throw new APIError('FORBIDDEN', { message: 'An API key may only call get-session on /api/auth' })
-        // A bearer token over HTTP is a pairing session (people sign in with a cookie): it is for /rpc/exchangeDeviceSession
-        // only. The server's own calls (createTestDevice's approval, the session middleware) carry no request.
+        // A bearer token over HTTP is a pairing session (people sign in with a cookie): it is for /rpc/exchangeDeviceSession and
+        // /rpc/confirmDeviceKey only. The server's own calls (createTestDevice's approval, the session middleware) carry no request.
         if (ctx.request && ctx.headers?.get('authorization')) throw new APIError('FORBIDDEN', { message: 'A bearer token may not call /api/auth' })
         // A device code is never bound to a user before an approver claims it.
         if (ctx.path === '/device/code' && ctx.body?.user_id) throw new APIError('BAD_REQUEST', { message: 'user_id is not accepted' })

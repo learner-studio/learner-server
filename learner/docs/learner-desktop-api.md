@@ -84,7 +84,8 @@ ignores a duplicate, so retrying after a timeout is always safe.
 | `getPairingEndpoints` | **new** | `{ clientId }` → every URL the server advertises (`api`, `web`, `growthbook`, each null when not published), `topology`, `uploader.required`, `endpointsVersion`, and the server's view of this device (`pairingState`). See **Pairing** below. |
 | `getSpeakingCoachDesign` | **new** | `{}` → the deployed Speaking Coach experiment's design (variations, metrics, variables), read from GrowthBook with a read-only key, cached 5 min (a failure 60 s); 503 naming the cause when GrowthBook is down or unconfigured. |
 | `createTestDevice` / `revokeTestDevice` / `seedMasteryGain` | **new**, `ci-mint` key only | CI test devices: `createTestDevice({ userCode })` approves a `ci-*` device's pairing code and creates its confined, expiring row; revoke deletes it and every row it wrote; a seeded gain ("▲ 50% → 65%" through the real feed and its chance gate) for the toast → open → feedback path; `getBaselineStatus` is open to test devices too (`coach` null). See docs/specs/server-desktop-pairing.md. |
-| `exchangeDeviceSession` | **new** (ALL-228), pairing session only | `{ clientId }` → `{ clientId, apiKey }`: the device's long-lived key, once, for the bearer token device authorization returned. See **Pairing** below. |
+| `exchangeDeviceSession` | **new** (ALL-228), pairing session only | `{ clientId }` → `{ clientId, apiKey }`: the device's long-lived key for the bearer token device authorization returned; repeatable (each call revokes the last key) until `confirmDeviceKey`. See **Pairing** below. |
+| `confirmDeviceKey` | **new** (ALL-228), pairing session only | `{ clientId }` → `{ clientId }`: after the key is stored, signs the pairing session out. |
 | `beginLearningFeedbackTurn`, `submitLearningTurnFeedback`, `getLearningFeedbackCatalog`, `getLearningHookContext`, `recordLearningFeedbackTrace`, `recordLearningHookHealth`, `notifyLearningTranscriptChanged` | exists, open to a paired device since 2026-11-17 | The Claude Code hook's transport (`clients/hook`). With a device key they read and write the learner's live turns, as `getMasteryNotifications` reads the learner's mastery (`hookLearnerFor`); a test device and a scopeless sign-in are refused. `notifyLearningTranscriptChanged` does nothing for a device: its transcripts arrive through `uploadTranscript`. Install with `bun clients/hook/src/install.ts --server-url … --key-command-json …`. |
 | `uploadTranscript` | exists | Offset-addressed Claude/Codex `.jsonl` chunks, `≤ 4 MB` each. Use it only if the Mac's own agent transcripts should feed Learning. |
 
@@ -152,7 +153,7 @@ Error statuses the client must handle:
 ## Pairing: which URLs each side uses
 
 **Device authorization (RFC 8628, Better Auth's plugin).** The desktop asks for a code, an admin approves it
-in the web app, the desktop gets a short pairing session and exchanges it once for its key. No key or code is ever
+in the web app, the desktop gets a short pairing session and exchanges it for its key. No key or code is ever
 pasted, linked or written to a file:
 
 1. `POST <apiUrl>/api/auth/device/code { client_id }` → `{ device_code, user_code, verification_uri,
@@ -162,8 +163,11 @@ pasted, linked or written to a file:
    device_code, client_id }` every `interval` s: `authorization_pending` / `slow_down` (wait longer) /
    `access_denied` / `expired_token` (start again), then `{ access_token }`.
 4. `POST <apiUrl>/rpc/exchangeDeviceSession { clientId }` with `Authorization: Bearer <access_token>` →
-   `{ clientId, apiKey }`. Store the key (keyring) and forget the token; a second call is 401. Re-pairing revokes the
-   device's earlier key.
+   `{ clientId, apiKey }`, the device's other keys revoked. Keep the token until step 5: if the app dies before the
+   key is stored, it calls the exchange again and gets a new key (the earlier one revoked), with no second approval.
+5. Store the key (keyring), then `POST <apiUrl>/rpc/confirmDeviceKey { clientId }` with the same Bearer →
+   `{ clientId }`: the pairing session is signed out; forget the token. A 401 here means an earlier confirm got
+   through. Re-pairing revokes the device's earlier key.
 
 The paths, bodies and errors are `DEVICE_AUTH` and friends in `@learner/contract` (and `deviceAuth` in
 `contract.json`). The desktop must not log the token or the key.

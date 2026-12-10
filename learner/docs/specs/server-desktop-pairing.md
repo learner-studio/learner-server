@@ -168,14 +168,20 @@ The wire is in the contract (`packages/contract/src/learning/desktop.ts`,
    caps it at 10 minutes, and the middleware maps it to the single scope
    `pairing` (confined, below), never to the approver's own scopes.
 5. With `Authorization: Bearer <access_token>` the desktop calls
-   `exchangeDeviceSession({ clientId })` → `{ clientId, apiKey }` and keeps
-   the key. In one transaction the function deletes the pairing session (the
-   atomic claim: a second call, a replay or a second approval gets 401 and no
-   key) and revokes the device's earlier keys; the key is minted just before
-   by the shared `mintMachineKey` (`devices.ts`). A crash between the mint
-   and the commit leaves the session live and the fresh key deleted by the
-   retry's revoke, so a retry yields exactly one key (crash test in
-   `test-devices.integration.test.ts`).
+   `exchangeDeviceSession({ clientId })` → `{ clientId, apiKey }`. The key is
+   minted by the shared `mintMachineKey` (`devices.ts`); then, on the pairing
+   session's row lock, every other key of the device is revoked. The exchange
+   is repeatable on the same session: a desktop that died before storing the
+   key, or lost the reply, calls it again and gets a new key, the old one
+   revoked, with no second approval. A crash between the mint and the commit
+   leaves an extra key that the retry revokes (crash test in
+   `test-devices.integration.test.ts`). The device always ends with exactly
+   one live key.
+6. Once the key is stored, the desktop calls `confirmDeviceKey({ clientId })`
+   with the same Bearer: the pairing session is deleted, and no exchange can
+   replace the key after it (401; an exchange racing the confirm drops its own
+   key). A 401 on the confirm means an earlier confirm got through. A session
+   never confirmed ends at its 10-minute cap.
 
 Who may reach what under `/api/auth` (`hooks.before` in `auth.ts`):
 
@@ -184,7 +190,7 @@ Who may reach what under `/api/auth` (`hooks.before` in `auth.ts`):
 | `/device/code`, `/device/token` | anyone (they hand out nothing until an approval); `/device/code` refuses `user_id` |
 | `/device`, `/device/approve`, `/device/deny` | a signed-in admin, for a non-`ci-` client id; the `ci-mint` principal (as a server-side session, see createTestDevice), for a `ci-` id only |
 | anything, with `x-api-key` | `get-session` only (unchanged) |
-| anything, with an `Authorization` header over HTTP | nothing: a pairing token reaches only `/rpc/exchangeDeviceSession` |
+| anything, with an `Authorization` header over HTTP | nothing: a pairing token reaches only `/rpc/exchangeDeviceSession` and `/rpc/confirmDeviceKey` |
 
 Through the shipped nginx (`deploy/nginx/learner-api.conf`) only
 `POST /learner-api/api/auth/device/{code,token}` is public; approval happens in
@@ -205,7 +211,7 @@ function is closed to them until it names one; the test enumerates Pikku's funct
 | Principal | User | Scopes | May call |
 |---|---|---|---|
 | CI minter | `ci-mint@ci.learner.invalid` (`mint-api-key.ts --ci-mint`, prints the key once) | `ci-mint` | `createTestDevice`, `revokeTestDevice`, `seedMasteryGain` |
-| Pairing session | the approver's user, a 10-minute bearer session marked `pairingClientId` | `pairing` | `exchangeDeviceSession` for its own client id |
+| Pairing session | the approver's user, a 10-minute bearer session marked `pairingClientId` | `pairing` | `exchangeDeviceSession` and `confirmDeviceKey` for its own client id |
 | Test device | `ci-<runId>-<8 hex>@devices.learner.invalid` + a live `learner_test_devices` row | `app`, `test-device` | `recordAppHeartbeat`, `getPairingEndpoints`, `getMasteryNotifications`, `recordNotificationFeedback`, `getSpeakingCoachDesign` |
 
 A real device key (scope `device`, not confined) also reaches the Learning hook's transport
@@ -345,8 +351,8 @@ grader model, which it and the drift panel filter on).
 | Seeded rows reaching real statistics | no grader model (grader noise reads `d.model = LIVE_GRADER_MODEL` only); the declared calibration applies to test-device sessions only | grader noise unchanged by a seed; real-rule read of the seed is empty |
 | Keys in logs/URLs | no key travels in a URL or a paste; the server logs only client and key ids; the user code is short-lived and useless without an admin's approval | functions' log lines carry no key |
 | Code phishing (an attacker's code shown to the admin) | the approve page names the client id before approving; approval needs an admin session; codes expire (`LEARNER_PAIRING_CODE_TTL_SECONDS`) | non-admin and ci-mint approval of a real id 403 |
-| Stolen device code or access token | the access token reaches only `exchangeDeviceSession` for its own client id, lives 10 minutes and dies at the first exchange; Bearer is refused on `/api/auth` over HTTP | pairing session reaches no other function; replayed exchange 401 |
-| Approving twice / retrying the exchange | the session delete is the claim; the device ends with one live key | approve twice, exchange twice: one key; crash after mint: one key |
+| Stolen device code or access token | the access token reaches only the exchange and confirm for its own client id and lives until the confirm (10 minutes at most); a thief's exchange revokes the device's key, which the device sees as a 401 and pairs again; Bearer is refused on `/api/auth` over HTTP | pairing session reaches no other function; exchange after the confirm 401 |
+| Approving twice / retrying the exchange | a code is approved once; each exchange revokes every other key | approve twice refused; exchange twice: one key, the second; crash after mint: one key; app killed between key issued and key stored (e2e check 8): one key, no second approval |
 | Re-pairing | the exchange revokes the device's earlier keys | old key 401 after re-pair |
 | Enumerating client ids | revoke/seed answer identically for unknown and real ids; a device key gets the same 403 for any other id | — |
 | Better Auth `/api/auth/*` with any API key | a `hooks.before` refuses every request carrying `x-api-key` except `get-session`: no self-minted keys, no rename. `get-session` answers only with the caller's own identity and is NOT a liveness check: it still answers 200 for an expired test key or a ghost `ci-` key that `/rpc` refuses with 401 | `api-key/create` and `update-user` 403 with a test-device key, `get-session` 200 |

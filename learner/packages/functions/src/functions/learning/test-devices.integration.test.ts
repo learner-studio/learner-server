@@ -12,7 +12,7 @@ import type { Session } from '@learner/core/runtime/index.js'
 import { CI_MINT_EMAIL, createAuth, deviceEmail, pairingSession, sessionForUser } from '../../auth.js'
 import { mintMachineKey } from '../../devices.js'
 import { resolveEndpoints } from '../../pairing.js'
-import { exchangeDeviceSession, getLearnerDesktopStatus, getPairingEndpoints, recordAppHeartbeat } from './learner-desktop.function.js'
+import { confirmDeviceKey, exchangeDeviceSession, getLearnerDesktopStatus, getPairingEndpoints, recordAppHeartbeat } from './learner-desktop.function.js'
 import { getBaselineStatus, getMasteryNotifications, masteryLearnerFor, recordNotificationFeedback } from './mastery-notifications.function.js'
 import { createTestDevice, MAX_LIVE_TEST_DEVICES, MAX_TEST_DEVICES_PER_HOUR, revokeTestDevice, SEED_QUOTE, seedMasteryGain, sweepTestDevices, TEST_DEVICE_GAIN_RULE } from './test-devices.function.js'
 import { call } from '../../../test/fixtures/call.js'
@@ -55,6 +55,7 @@ describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
   /** The pairing session a token is, as the session middleware maps it. */
   const asPairing = async (accessToken: string) => pairingSession((await auth.api.getSession({ headers: new Headers({ authorization: `Bearer ${accessToken}` }) }))!)!
   const exchange = (session: Session, clientId: string) => out(call(exchangeDeviceSession, services, { clientId }, ctx(session)))
+  const confirm = (session: Session, clientId: string) => out(call(confirmDeviceKey, services, { clientId }, ctx(session)))
 
   // The approver's side: a signed-in person (a Better Auth session, as the web app's cookie carries it).
   const signedIn = async (email: string) => {
@@ -70,12 +71,14 @@ describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
   let admin: Headers
   let ciMint: Session
 
-  /** The whole flow for one device: a code, the approval, one poll, the exchange. */
+  /** The whole flow for one device: a code, the approval, one poll, the exchange, the confirm. */
   const pair = async (clientId: string, approve: (userCode: string) => Promise<unknown>) => {
     const code = await requestCode(clientId)
     await approve(code.user_code)
     const token = DeviceTokenResponse.parse((await poll(clientId, code.device_code)).body)
-    const { apiKey } = await exchange(await asPairing(token.access_token), clientId)
+    const pairing = await asPairing(token.access_token)
+    const { apiKey } = await exchange(pairing, clientId)
+    await confirm(pairing, clientId)
     return { clientId, key: apiKey, session: (await sessionOf(apiKey))! }
   }
   const pairReal = (clientId: string) => pair(clientId, (userCode) => decide(admin, userCode))
@@ -334,7 +337,7 @@ describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
     expect((await metaDbQuery(`SELECT learner_test_user($1) AS test, learner_test_user('someone') AS other`, [d.session.userId])).rows[0]).toEqual({ test: true, other: false })
   })
 
-  test('pairing: an admin approves, the session exchanges once for the one key, and pairing again revokes the old key', async () => {
+  test('pairing: an admin approves, the session exchanges until confirmed, always leaving one key, and pairing again revokes the old key', async () => {
     const first = await pairReal('td-mac')
     expect(first.session.scopes).toEqual(['device'])
     expect(first.session.userId).toBe((await userIdOf('td-mac'))!)
@@ -346,9 +349,14 @@ describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
     expect((await poll('td-mac', code.device_code)).body.error).toBe('invalid_grant')
     const session = await asPairing(token.access_token)
     expect(session.scopes).toEqual(['pairing'])
-    // The session works for its own id only, then once: the exchange signs it out.
+    // The session works for its own id only. A repeat (the app died before storing the key) replaces the key with no
+    // second approval; the confirm signs the session out, and then nothing replaces the key.
     await expect(exchange(session, 'td-other')).rejects.toBeInstanceOf(ForbiddenError)
+    const lost = await exchange(session, 'td-mac')
     const second = await exchange(session, 'td-mac')
+    expect(await sessionOf(lost.apiKey)).toBeUndefined()
+    await expect(confirm(session, 'td-other')).rejects.toBeInstanceOf(ForbiddenError)
+    await confirm(session, 'td-mac')
     await expect(exchange(session, 'td-mac')).rejects.toBeInstanceOf(UnauthorizedError)
     expect(await auth.api.getSession({ headers: new Headers({ authorization: `Bearer ${token.access_token}` }) })).toBeNull()
     expect(await keysOf('td-mac')).toBe(1)
