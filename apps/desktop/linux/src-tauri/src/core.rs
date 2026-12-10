@@ -325,13 +325,7 @@ impl Worker {
                 // stored again, not exchanged again; a restart exchanges again (repeatable).
                 let key = match self.exchanged.take() {
                     Some(k) => Ok(k),
-                    None => pairing::exchange(&p).inspect(|_| {
-                        if std::env::var("LEARNER_TEST_HOLD_AFTER_EXCHANGE").as_deref() == Ok("1") {
-                            // For the e2e runner: a window to kill the app between "key issued" and "key stored".
-                            eprintln!("held after exchange");
-                            std::thread::sleep(Duration::from_secs(30));
-                        }
-                    }),
+                    None => pairing::exchange(&p),
                 };
                 let stored = key.and_then(|key| {
                     pairing::store_key(&self.core.store, &p, &key).map_err(|e| {

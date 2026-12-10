@@ -70,7 +70,6 @@ the app inherits **tauri-driver's** environment, so set these on tauri-driver:
 | `LEARNER_TEST_MODE=1` | periods in seconds: health 2 s, heartbeat/feed/chats 3 s, uploader 2 s, backoff from 1 s; the hook once at launch |
 | `LEARNER_SERVER_REPO`, `LEARNER_BUN` | learner-server checkout and bun for the hook installer and the uploader |
 | `AI_VAULT_DATA` | the ai-vault export root for chats |
-| `LEARNER_TEST_HOLD_AFTER_EXCHANGE=1` | after the exchange returns a key and before it is stored, log `held after exchange` to stderr and wait 30 s (a window to kill the app in) |
 
 Element ids:
 
@@ -89,3 +88,13 @@ Element ids:
 | `#hook` | the hook installer's outcome |
 
 A second app on the same `LEARNER_CONFIG_DIR` exits with status 3.
+
+Holding the app between "key issued" and "key stored": `headless.sh` exports
+`LEARNER_KEYRING_PID` to the command it runs and prints `headless.sh: keyring daemon pid <pid>`
+to stderr. Freeze that daemon (`kill -STOP`) once
+`pairing-progress.json` reads `"step": "exchanging"` (the session token is stored then; the
+exchange follows). Each Secret Service call times out after 2 s, so the app does not hang:
+it keeps the issued key in memory and retries the store every 3 s (test mode), with
+`#pair-message` starting "could not store the key in the Secret Service". Kill the app
+there, `kill -CONT` the daemon, relaunch: it exchanges again (the server revokes the
+issued key), stores, confirms and pairs with no click.

@@ -51,11 +51,17 @@ ready() {
 }
 for _ in $(seq 300); do ready && break; sleep 0.1; done
 ready || { echo "headless.sh: the Secret Service has no unlocked login keyring after 30 s" >&2; exit 4; }
-# This session's daemon (it daemonizes out of the process group): stopped when the session ends.
-stop_keyring() {
+# This session's daemon (it daemonizes out of the process group), told by its runtime folder.
+keyring_pid() {
   for pid in $(pgrep -x gnome-keyring-d); do
-    tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" && kill "$pid"
+    tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" && echo "$pid"
   done
+}
+# A test runner may freeze it (kill -STOP) to hold the app at a Secret Service write.
+export LEARNER_KEYRING_PID="$(keyring_pid)"
+echo "headless.sh: keyring daemon pid $LEARNER_KEYRING_PID" >&2
+stop_keyring() {
+  for pid in $(keyring_pid); do kill -CONT "$pid"; kill "$pid"; done
   rm -rf "$XDG_RUNTIME_DIR"
 }
 trap stop_keyring EXIT
