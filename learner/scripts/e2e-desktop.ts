@@ -20,6 +20,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, readl
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { DEVICE_AUTH, DEVICE_GRANT_TYPE } from '@learner/contract'
+import { Client } from 'pg'
 import { createDatabase } from '../packages/core/src/db/handle.js'
 import { createAuth } from '../packages/functions/src/auth.js'
 import { migrate } from './migrate.js'
@@ -83,6 +84,8 @@ const asKey = (key: string) => ({ 'x-api-key': key })
  * production: no virtual users, no password).
  */
 async function signIn(email: string) {
+  // Seeding, so only ever into this run's own container's database.
+  must(ENV.DATABASE_URL === THROWAWAY_DB && /\/learner_e2e$/.test(THROWAWAY_DB), 'sign-in seeding refused: not the run\'s throwaway database')
   const db = createDatabase(ENV.DATABASE_URL!, { max: 1, applicationName: 'e2e-desktop-sign-in' })
   try {
     const auth = createAuth(db.kysely, { baseUrl: BASE, adminEmails: [], pairingCodeTtlSeconds: 600, endpoints: { web: null } }, ENV.BETTER_AUTH_SECRET!)
@@ -159,6 +162,8 @@ class App {
   }
   /** Start tauri-driver (the app inherits its environment: `extra` is for this launch only) and open the app. */
   async open(extra: Record<string, string> = {}) {
+    // One app at a time holds the driver's port: one a failed check left open is closed first.
+    for (const other of apps) if (other !== this && other.driver?.exitCode === null) await other.close()
     this.log = join(WORK, 'apps', this.name, `driver-${Date.now()}.log`)
     const out = Bun.file(this.log).writer()
     this.driver = spawn('bash', [HEADLESS, '/root/.cargo/bin/tauri-driver', '--port', String(DRIVER_PORT), '--native-port', String(NATIVE_PORT),
@@ -309,13 +314,16 @@ const OPERATOR = 'operator@e2e.learner.invalid'
  * call), and a CLI child runs in no systemd scope. The units' own Environment= comes first (NODE_ENV=production).
  */
 let ENV: Record<string, string | undefined> = {}
+let THROWAWAY_DB = ''
 function serverEnv(url: string) {
   const work = join(WORK, 'server')
   for (const dir of ['home', 'uploads', 'attempts', 'runtime']) mkdirSync(join(work, dir), { recursive: true })
   return {
     PATH: process.env.PATH, HOME: join(work, 'home'), DATABASE_URL: url, LEARNER_PORT: String(PORT), LEARNER_BASE_URL: BASE,
     BETTER_AUTH_SECRET: randomBytes(24).toString('hex'), LEARNER_ADMIN_EMAILS: OPERATOR,
-    LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNING_LOSSLESS_ARCHIVE_ENABLED: 'true', LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED: 'true',
+    // The Learning features are off in a production runtime unless the host names a non-production LEARNER_ENV
+    // (runtime-flags.ts); the units set NODE_ENV=production, so the host's env file must say which this is.
+    LEARNER_ENV: 'dev', LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNING_LOSSLESS_ARCHIVE_ENABLED: 'true', LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED: 'true',
     LEARNER_TRANSCRIPT_UPLOAD_ROOT: join(work, 'uploads'), LEARNER_LLM_ATTEMPT_DIR: join(work, 'attempts'), LEARNER_RUNTIME_DIRECTORY: join(work, 'runtime'),
     LEARNER_LLM_CHILD_SCOPE: '', LEARNING_PAUSE_FILE: join(work, 'no-pause'), LEARNER_LANGFUSE_ENV_FILE: join(work, 'no-langfuse.env'),
     LEARNER_POOL_MAX: '6', PIKKU_MAX_CPUS: process.env.PIKKU_MAX_CPUS ?? '2',
@@ -350,8 +358,6 @@ async function restart(extra: Record<string, string>, signal: NodeJS.Signals = '
   await startApi(extra)
   if (worker) await startWorker()
 }
-/** The app's test hold after the exchange answered, before the key is stored (ALL-229), and the line it logs. */
-const HOLD = { env: 'LEARNER_TEST_HOLD_AFTER_EXCHANGE', line: 'held after exchange' }
 const newApp = (name: string, extra: Record<string, string> = {}) => { const app = new App(name, extra); apps.push(app); return app }
 const hex8 = () => randomBytes(4).toString('hex')
 const sha = (buf: Buffer) => createHash('sha256').update(buf).digest('hex')
@@ -370,7 +376,7 @@ async function main() {
   const dbUrl = `postgres://learner:learner@127.0.0.1:${docker('port', PG, '5432').split('\n')[0]!.split(':').at(-1)}/learner_e2e`
   await until('postgres', 60_000, () => spawnSync('docker', ['exec', PG, 'psql', '-h', '127.0.0.1', '-U', 'learner', '-d', 'learner_e2e', '-c', 'select 1']).status === 0)
   await migrate(dbUrl)
-  ENV = serverEnv(dbUrl)
+  ENV = serverEnv(THROWAWAY_DB = dbUrl)
   await startApi(SAME)
   await startWorker()
   const mint = spawnSync('bun', ['packages/functions/scripts/mint-api-key.ts', '--ci-mint'], { cwd: ROOT, env: ENV })
@@ -510,7 +516,8 @@ async function main() {
   await check(1, 'deny leaves the app unpaired with a clear message', async () => {
     await deny.open()
     const code = await deny.pair(BASE, 'e2e-deny')
-    must((await decide(admin, code, 'deny')).status === 200, 'deny refused')
+    const denied = await decide(admin, code, 'deny')
+    must(denied.status === 200, `deny -> ${denied.status} ${JSON.stringify(denied.body).slice(0, 200)}`)
     const v = await deny.until('denied', 60_000, (v) => v.pair === 'denied')
     must(v.message.length > 10 && v.health === 'red', `message "${v.message}", health ${v.health}`)
     return `"${v.message}"`
@@ -573,6 +580,51 @@ async function main() {
     const app = newApp(clientId)
     const file = join(app.home, '.claude/projects/e2e-project/session-1.jsonl')
     mkdirSync(join(app.home, '.claude/projects/e2e-project'), { recursive: true })
+    await check(8, `${signal} to the app between "key issued" and "key stored": it pairs alone, with no second approval, one key`, async () => {
+      // Deterministic: key inserts wait on a table lock until the exchange is in flight; the app's Secret Service is
+      // frozen (SIGSTOP) before they go on, so the exchange answers and the store fails (the app retries it); then
+      // the app dies holding an issued, unstored key.
+      const heldId = `e2e-held-${signal.toLowerCase()}`
+      const held = newApp(heldId)
+      await held.open()
+      const keyring = Number(/headless\.sh: keyring daemon pid (\d+)/.exec(readFileSync(held.log, 'utf8'))?.[1])
+      must(keyring > 0, 'headless.sh named no keyring daemon')
+      const code = await held.pair(REMOTE, heldId)
+      let issued: string[] = []
+      const lock = new Client({ connectionString: THROWAWAY_DB })
+      await lock.connect()
+      try {
+        await lock.query('BEGIN')
+        await lock.query('LOCK TABLE apikey IN SHARE MODE')
+        must((await decide(admin, code)).status === 200, 'approval refused')
+        await until('the exchange to wait on the key insert', 60_000, async () =>
+          (await lock.query(`SELECT 1 FROM pg_locks WHERE relation = 'apikey'::regclass AND NOT granted`)).rowCount)
+        process.kill(keyring, 'SIGSTOP')
+        await lock.query('COMMIT')
+        await until('the issued key', 30_000, async () => (await lock.query(`SELECT 1 FROM apikey k JOIN "user" u ON u.id = k.reference_id WHERE u.email = $1`, [`${heldId}@devices.learner.invalid`])).rowCount)
+        issued = (await lock.query(`SELECT k.id FROM apikey k JOIN "user" u ON u.id = k.reference_id WHERE u.email = $1`, [`${heldId}@devices.learner.invalid`])).rows.map((r) => r.id)
+      } finally {
+        await lock.end()
+      }
+      try {
+        await held.until('the issued key refused by the frozen keyring', 30_000, (v) => v.message.startsWith('could not store the key'))
+        process.kill(held.pid()!, signal)
+      } finally {
+        process.kill(keyring, 'SIGCONT')
+      }
+      await held.close()
+      await held.open()
+      const v = await held.until('paired with no click', 90_000, (v) => v.pair === 'paired' && v.health === 'green')
+      const d = await until('the device on the dashboard', 30_000, () => device(heldId))
+      must(d.liveKeys === 1, `${d.liveKeys} live keys`)
+      await ok('getPairingEndpoints', { clientId: heldId }, asKey(held.key(heldId)))
+      const db = new Client({ connectionString: THROWAWAY_DB })
+      await db.connect()
+      const left = (await db.query('SELECT id FROM apikey WHERE id = ANY($1)', [issued]).finally(() => db.end())).rowCount
+      must(issued.length === 1 && left === 0, `${issued.length} key(s) issued in the hold, ${left} still live`)
+      await held.close()
+      return `killed holding an issued, unstored key; paired on relaunch with the one approval; the issued key revoked, 1 live key, the stored key 200 (${v.beats} heartbeat(s))`
+    })
     await check(8, `${signal} to the app, API and worker between approval and the key exchange: pairing finishes alone, one key`, async () => {
       await app.open()
       const code = await app.pair(REMOTE, clientId)
@@ -584,22 +636,6 @@ async function main() {
       const d = await until('the device on the dashboard', 30_000, () => device(clientId))
       must(d.liveKeys === 1, `${d.liveKeys} live keys`)
       return `paired, tray green, 1 live key (${v.beats} heartbeat(s))`
-    })
-    await check(8, `${signal} to the app between "key issued" and "key stored": it pairs alone, with no second approval, one key`, async () => {
-      const heldId = `e2e-held-${signal.toLowerCase()}`
-      const held = newApp(heldId)
-      await held.open({ [HOLD.env]: '1' })
-      const code = await held.pair(REMOTE, heldId)
-      must((await decide(admin, code)).status === 200, 'approval refused')
-      await until('the app to hold with its key issued', 60_000, () => readFileSync(held.log, 'utf8').includes(HOLD.line))
-      await held.close(signal)
-      await held.open()
-      const v = await held.until('paired with no click', 90_000, (v) => v.pair === 'paired' && v.health === 'green')
-      const d = await until('the device on the dashboard', 30_000, () => device(heldId))
-      must(d.liveKeys === 1, `${d.liveKeys} live keys`)
-      await ok('getPairingEndpoints', { clientId: heldId }, asKey(held.key(heldId)))
-      await held.close()
-      return `killed holding an issued key; paired on relaunch with one approval, 1 live key, the stored key 200 (${v.beats} heartbeat(s))`
     })
     await check(8, `${signal} to the app, API and worker during an upload: nothing lost, nothing doubled, tray green again`, async () => {
       // A growing transcript: the uploader sends what is there, the kill lands while lines are still being added.
