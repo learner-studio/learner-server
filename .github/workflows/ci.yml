@@ -1,7 +1,8 @@
 # CI: the pre-merge check. Same two checks as the pre-push hook, but on the
 # exact commit, from a clean checkout, so nothing on a dev box can make it pass.
-# `test` runs ONLY the required tests: learner/ci/required-tests.txt plus a PR's
-# `Required-Tests:` block (empty by default: "0 tests required", green).
+# `test` always runs the separation baseline with positive pass/expect() counts,
+# then the owner-required tests: learner/ci/required-tests.txt plus a PR's
+# `Required-Tests:` block (empty selection is allowed; executed files need passes).
 # The `main` ruleset requires both jobs to be green before a PR can merge.
 # Details: learner/docs/checks.md
 name: ci
@@ -61,6 +62,14 @@ jobs:
           bun-version: 1.4.0
       - run: bun install --frozen-lockfile
       - run: bun learner/scripts/migrate.ts --test
+      - name: Required separation baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          bun learner/scripts/run-tests.ts learner/tests/separation.test.ts | tee "$log"
+          awk '/^1 files: [1-9][0-9]* pass, [0-9]+ skip, 0 fail, [1-9][0-9]* expect\(\) calls, 0 failing file\(s\)$/ { found = 1 } END { exit !found }' "$log"
       # Not `bun run test`: that script reads /etc/learner/db.env, which only the dev box has.
       # The PR body reaches the script through env only, never interpolated into the shell.
       - run: bun learner/scripts/run-tests.ts

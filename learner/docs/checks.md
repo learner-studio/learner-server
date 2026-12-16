@@ -8,7 +8,7 @@ skip as code gets closer to `main`.
 |---|---|---|---|---|---|
 | pre-commit | your machine | `git commit` | tests co-located with the staged files | ~1–5s | `--no-verify` |
 | pre-push | your machine | `git push` | framework codegen (`bun scripts/generate.ts` in `learner/packages/functions`: `pikku all`, red on any CLI diagnostic), `pikku update` (red when a newer `@pikku/*` is published; warns only when the registry is unreachable or takes over 15 s; `LEARNER_SKIP_PIKKU_UPDATE=1` skips this check alone), then `typecheck` + the required tests, in parallel; those on a fresh database in CI's Postgres image (`scripts/test-clean-db.ts`) | ~15s with an empty list | `--no-verify` |
-| CI | GitHub Actions | every push to `main`, every PR | the same two (`typecheck` always; `test` = the required tests), on a clean checkout with a throwaway Postgres | ~2 min | no: a PR cannot merge red |
+| CI | GitHub Actions | every push to `main`, every PR | the same two (`typecheck` always; `test` = separation baseline + the required tests), on a clean checkout with a throwaway Postgres | ~2 min | no: a PR cannot merge red |
 
 Timings measured 2026-10-27 on the dev box: typecheck 15s, full suite 44s
 (130 files, 798 pass, 84 skip). Since ALL-182 (2026-12-09) neither pre-push nor
@@ -16,9 +16,10 @@ CI runs the full suite: see "Which tests run" below.
 
 ## Which tests run (ALL-182)
 
-**By default, no test file runs** in CI's `test` job or in the pre-push hook.
-They run only the files the **reviewer or the owner** says are necessary.
-`typecheck` is unchanged and always runs.
+**CI always runs `learner/tests/separation.test.ts`** as an independent baseline,
+requiring positive passing-test and Bun `expect()` counts. It then runs the files
+the **reviewer or the owner** selects. Local CLI and pre-push defaults are unchanged:
+no selected files means no tests there. `typecheck` is unchanged and always runs.
 
 - **The list:** `learner/ci/required-tests.txt`, checked in, **empty by
   default**. One path per line, relative to the repository root: a
@@ -37,11 +38,18 @@ They run only the files the **reviewer or the owner** says are necessary.
   It reaches `run-tests.ts` as `REQUIRED_TESTS_PR_BODY` (env only, never
   interpolated into a shell). The pre-push hook reads only the file.
 - **Empty list:** `run-tests.ts` prints `0 tests required
-  (learner/ci/required-tests.txt is empty)` and exits 0, so the required
-  `test` check on `main` stays green.
+  (learner/ci/required-tests.txt is empty)` and exits 0. In CI this is only
+  the selected-test step; the independent baseline must still pass.
 - **A listed path that does not exist** (or is outside the repository, or is
   not a test file, or a directory holding none) **fails the run**. It is never
   skipped.
+- **Counts and failures:** the runner reports pass/skip/fail and native Bun
+  `expect()` call counts. In GitHub Actions every executed file needs at least
+  one passing test, independently of other files. Only-skipped, empty, crashed
+  and failing selected files fail the job even when the baseline passes. Valid
+  Node assertions remain supported: they do not contribute to Bun `expect()`
+  counts. Passing-test counts do not prove a test asserted anything; review
+  must still reject no-op tests. Local zero-pass behavior is unchanged.
 
 **Run one test locally** (the pre-commit hook does the same with the files
 next to what you staged):
@@ -85,19 +93,20 @@ by habit, and a skipped hook catches nothing.
 **pre-push: typecheck + the required tests.** Typecheck catches what the commit
 tier skipped; the tests are the ones in `learner/ci/required-tests.txt` (none by
 default, "Which tests run" above). The two run side by side. It is
-exactly what CI runs, on the same kind of database: `scripts/test-clean-db.ts`
+the selected portion of CI, on the same kind of database: `scripts/test-clean-db.ts`
 (when the list is not empty) creates a fresh database in a long-lived `postgres:17` container
 (`learner-ci-pg`, 127.0.0.1:55440, data on tmpfs, ~600 MB), migrates it, runs
 the suite and drops it. Measured 2026-11-11: ~55s for the suite including the
 migration. Without Docker the hook falls back to `learner_test` and says so in
 its output.
 
-**CI: the same checks, but on the commit itself.** Both hooks read your
+**CI: baseline plus selected checks on the commit itself.** Both hooks read your
 *working tree*: uncommitted edits, yours or another agent's in a shared
 checkout, a stale generated file, a local env var. Any of those can make a hook
 pass on code that does not work from a fresh clone. CI checks out the exact
 commit on a machine that has never seen this box, installs with
-`--frozen-lockfile`, migrates an empty Postgres, and runs the required tests. Only CI
+`--frozen-lockfile`, migrates an empty Postgres, and runs the mandatory separation
+baseline followed by the required tests. Only CI
 can block a merge.
 
 ## Deliberately left out
