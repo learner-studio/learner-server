@@ -12,3 +12,5 @@
 #   - learner/packages/functions/test/example.test.ts
 #
 # Details: learner/docs/checks.md, "Which tests run".
+
+learner/scripts/pilot-adverse.test.ts
