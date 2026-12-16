@@ -80,7 +80,9 @@ function select(args: string[]): string[] {
 // timeout reads as a database error. A test that genuinely hangs still fails, at 30 s.
 const TEST_TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS ?? 30_000)
 
-interface Result { file: string; code: number; pass: number; skip: number; fail: number; ms: number; output: string }
+interface Result { file: string; code: number; pass: number; skip: number; fail: number; expects: number; ms: number; output: string }
+
+const isFailure = (result: Result) => result.code !== 0 || result.fail > 0 || (process.env.GITHUB_ACTIONS === 'true' && result.pass === 0)
 
 async function runFile(file: string): Promise<Result> {
   const started = performance.now()
@@ -89,7 +91,7 @@ async function runFile(file: string): Promise<Result> {
   const code = await proc.exited
   const output = out + err
   const count = (word: string) => Number(new RegExp(`^\\s*(\\d+) ${word}$`, 'm').exec(output)?.[1] ?? 0)
-  return { file, code, pass: count('pass'), skip: count('skip'), fail: count('fail'), ms: Math.round(performance.now() - started), output }
+  return { file, code, pass: count('pass'), skip: count('skip'), fail: count('fail'), expects: count('expect\\(\\) calls'), ms: Math.round(performance.now() - started), output }
 }
 
 const files = select(process.argv.slice(2))
@@ -103,12 +105,15 @@ await Promise.all(Array.from({ length: Math.min(concurrency, files.length) }, as
     // A file that exits non-zero with no failing test (a crash, a load error) is still a failure.
     // Awaited: a large block written with process.stdout.write to a pipe is flushed after the summary and cut off
     // at exit, which dropped bun's failure lines (the error itself) from the end of the log.
-    if (result.code !== 0 || result.fail) await Bun.write(Bun.stdout, `\n--- FAIL ${result.file} (exit ${result.code})\n${result.output}\n`)
+    if (isFailure(result)) {
+      const reason = process.env.GITHUB_ACTIONS === 'true' && result.pass === 0 ? '; no passing tests in GitHub Actions' : ''
+      await Bun.write(Bun.stdout, `\n--- FAIL ${result.file} (exit ${result.code}${reason})\n${result.output}\n`)
+    }
   }
 }))
 
-const sum = (k: 'pass' | 'skip' | 'fail') => results.reduce((n, r) => n + r[k], 0)
-const failed = results.filter((r) => r.code !== 0 || r.fail)
-console.log(`\n${files.length} files: ${sum('pass')} pass, ${sum('skip')} skip, ${sum('fail')} fail, ${failed.length} failing file(s)`)
+const sum = (k: 'pass' | 'skip' | 'fail' | 'expects') => results.reduce((n, r) => n + r[k], 0)
+const failed = results.filter(isFailure)
+console.log(`\n${files.length} files: ${sum('pass')} pass, ${sum('skip')} skip, ${sum('fail')} fail, ${sum('expects')} expect() calls, ${failed.length} failing file(s)`)
 for (const r of failed) console.log(`  FAIL ${r.file}`)
 process.exit(failed.length ? 1 : 0)
