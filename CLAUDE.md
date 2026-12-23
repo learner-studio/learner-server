@@ -118,7 +118,8 @@ for the whole drain (hooks retry about 45 s), so deploy at a quiet moment. A
 listed run that never moves (an orphan) blocks every deploy: settle it, or
 deploy with `=0`. Then it stops both units, pulls fast-forward, clears the
 git-ignored `packages/functions/.pikku`, runs `bun install
---frozen-lockfile` (codegen) and `bun run migrate`, starts the API, waits for
+--frozen-lockfile`, codegen (explicitly: an install with nothing to change
+skips `prepare`) and `bun run migrate`, starts the API, waits for
 its health, starts the worker and waits for a fresh worker heartbeat;
 non-zero means look at `/var/log/learner/{deploy,api,worker}.log`. From an
 interactive session run the command in the header of

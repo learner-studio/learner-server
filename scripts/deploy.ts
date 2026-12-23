@@ -21,7 +21,7 @@
 // 2. Stop both units (the worker's SIGTERM hands in-flight steps over, restart-safe), so their watchers never run the
 //    new source on the old node_modules. Then: fast-forward pull, clear the git-ignored generated trees (packages/functions/.pikku:
 //    a CLI change can leave it stale; .pikku: an older checkout wrote a full tree there, which codegen now
-//    refuses), `bun install --frozen-lockfile` (its prepare writes the tree again) and `bun run migrate` (scripts/migrate.ts: `pikku db migrate`, adopting an
+//    refuses), `bun install --frozen-lockfile` and codegen (explicit: an install with nothing to change skips `prepare`) and `bun run migrate` (scripts/migrate.ts: `pikku db migrate`, adopting an
 //    old-runner ledger first). Then
 //    start the API (`pikku dev`, which runs codegen itself) and, once it is healthy, the worker (`pikku dev
 //    --serveOnly`, which only reads .pikku, so it never loads a file the API is still writing); the worker's start
@@ -45,6 +45,12 @@ const say = (line: string) => { appendFileSync(LOG, `${new Date().toISOString()}
 const logFd = openSync(LOG, 'a')
 const run = (cmd: string[]) => { say(`deploy: ${cmd.join(' ')} (output in ${LOG})`); return Bun.spawnSync(cmd, { cwd: ROOT, stdio: ['ignore', logFd, logFd] }).exitCode }
 const sh = (cmd: string[]) => { const code = run(cmd); if (code !== 0) throw new Error(`${cmd.join(' ')} exited ${code}`) }
+/** Install, then codegen explicitly: `bun install` skips the functions package's `prepare` when the lockfile brings no change, and the tree was just cleared. */
+const install = () => {
+  for (const tree of ['.pikku', 'packages/functions/.pikku']) rmSync(join(ROOT, tree), { recursive: true, force: true })
+  sh(['bun', 'install', '--frozen-lockfile'])
+  sh(['bun', 'run', '--cwd', 'packages/functions', 'generate'])
+}
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 const UNITS = ['learner-api', 'learner-worker']
 let started = 0
@@ -107,13 +113,12 @@ sh(['systemctl', 'stop', ...UNITS.toReversed()])
 try {
   sh(['git', 'pull', '--ff-only'])
   try {
-    for (const tree of ['.pikku', 'packages/functions/.pikku']) rmSync(join(ROOT, tree), { recursive: true, force: true })
-    sh(['bun', 'install', '--frozen-lockfile'])
+    install()
     sh(['bun', 'run', 'migrate'])
   } catch (error) {
     failures.push(message(error))
     sh(['git', 'reset', '--keep', before])
-    sh(['bun', 'install', '--frozen-lockfile'])
+    install()
     failures.push(`rolled back to ${before.slice(0, 7)}`)
   }
 } catch (error) {
