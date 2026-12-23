@@ -26,7 +26,6 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { connect, createServer, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { Client } from 'pg'
 import { fakeCli } from '../packages/llm/src/lib/cli/testing/crash-harness.js'
 import type { Seeded } from '../packages/functions/test/scenarios/seed.fixture.js'
 import { migrate } from './migrate.js'
@@ -133,9 +132,9 @@ const flag = (name: string) => { const i = args.indexOf(name); return i >= 0 ? a
 const PORT = Number(process.env.LEARNER_PORT ?? 3019)
 const BASE = `http://127.0.0.1:${PORT}`
 const url = process.env.DATABASE_URL
-// Named in a postgres:// URL itself (the servers do not get PGDATABASE, which pg falls back to), and read as pg decodes it: the
-// raw path would let `learner%5Ftest` past the check below.
-const database = url && /^postgres(ql)?:\/\/[^/?#]*\/[^?#]/i.test(url) ? (new Client({ connectionString: url }).database ?? '') : ''
+// One plain spelling only, the name taken literally: pg, pg-boss and Pikku each parse a URL their own way (escapes, dot
+// segments, PGDATABASE when no name is given), so any other form could open a database this did not check.
+const database = url?.match(/^postgres(?:ql)?:\/\/[^/?#\\\s]+\/(\w+)$/)?.[1] ?? ''
 if (!url || !database.endsWith('_test') || database === 'learner_test') {
   console.error(`scenarios: DATABASE_URL must name a throwaway database (got ${database || 'none'})`)
   process.exit(2)
