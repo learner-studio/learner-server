@@ -2,6 +2,8 @@ import { PgBoss } from 'pg-boss'
 import { pikkuPlatformServices, pikkuServerLifecycle } from '@pikku/core/lifecycle'
 import { PgBossQueueService, PgBossServiceFactory } from '@pikku/queue-pg-boss'
 import type { Logger } from '@pikku/core/services'
+import { sessionForUser } from './auth.js'
+import { adminEmailsOf } from './config.js'
 import { PgBossCancellation } from './runtime/queue-cancellation.js'
 import type { SingletonServices } from './application-types.js'
 
@@ -12,7 +14,7 @@ export interface PgBossJobs {
 }
 
 /**
- * Learner's host queue: pg-boss on DATABASE_URL, so a queued job or a workflow step survives a restart (the runtime's
+ * Learner's host queue and session store. The queue is pg-boss on DATABASE_URL, so a queued job or a workflow step survives a restart (the runtime's
  * own queue and scheduler are in memory). Every way learner runs names this module: `--platform-services` for
  * `pikku dev` / `pikku serve` (package.json, scripts/stack.ts) and `--platformServices` for the release build.
  *
@@ -20,7 +22,7 @@ export interface PgBossJobs {
  * LEARNER_SCHEDULES_ENABLED=true. The standalone entry starts `schedulerService` on every role before any lifecycle
  * hook, so its `start` waits for `jobs.start`.
  */
-export const createPlatformServices = pikkuPlatformServices<SingletonServices>(async (env, { logger }) => {
+export const createPlatformServices = pikkuPlatformServices<SingletonServices>(async (env, { logger, kysely }) => {
   const role = env.LEARNER_RUNTIME_ROLE ?? 'api'
   const boss = new PgBoss({
     connectionString: env.DATABASE_URL,
@@ -57,7 +59,17 @@ export const createPlatformServices = pikkuPlatformServices<SingletonServices>(a
       await boss.stop().catch(() => undefined)
     },
   }
-  return { queueService: new PgBossQueueService(boss), schedulerService, queueCancellationService: new PgBossCancellation(boss), jobs }
+  // Steps, queue jobs and schedules run as the user that owns the run or job.
+  const sessionStore: SingletonServices['sessionStore'] = {
+    get: async (userId: string) => {
+      if (!kysely) throw new Error('kysely service was not injected by the runtime (pikku dev / serve)')
+      const session = await sessionForUser(kysely, { adminEmails: adminEmailsOf(env) }, userId)
+      return session ? { ...session, scopes: [...session.scopes] } : undefined
+    },
+    set: async () => {},
+    clear: async () => {},
+  }
+  return { queueService: new PgBossQueueService(boss), schedulerService, queueCancellationService: new PgBossCancellation(boss), jobs, sessionStore }
 })
 
 /**

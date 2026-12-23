@@ -16,9 +16,10 @@ const PIKKU_OUT_DIR = 'packages/functions/.pikku'
  * which `pikku all` writes under .pikku whatever -o says. */
 export const pikkuArgv = (args: readonly string[]) => [PIKKU_CLI, ...args, ...(args[0] === 'deploy' ? [] : ['-o', PIKKU_OUT_DIR])]
 
-/** Throws if .pikku holds a tree: a call ran without `-o`. `pikku all` writes backends/ and sdk/ there anyway. */
+/** Throws if .pikku holds a tree: a call ran without `-o`. `pikku all` writes backends/ and sdk/ there anyway, and every
+ * command that loads db/tables.ts its `#pikku/db` forwarder, db/index.ts. */
 export function assertNoStrayRootPikku() {
-  const stray = (() => { try { return readdirSync(join(ROOT, '.pikku')) } catch { return [] } })().filter((e) => !['backends', 'sdk'].includes(e))
+  const stray = (() => { try { return readdirSync(join(ROOT, '.pikku')) } catch { return [] } })().filter((e) => !['backends', 'sdk', 'db'].includes(e))
   if (stray.length) throw new Error(`.pikku holds ${stray.join(', ')}: a pikku call ran without -o. Run pikku as \`bun scripts/pikku.ts <args>\` from the repository root, then delete .pikku.`)
 }
 

@@ -29,7 +29,7 @@ Durable follow-ups for Learner. Check an item off in the same commit that finish
   - typescript 5.9.3: TS 6 rejects `pikkuFunc` handlers that destructure optional fields under core 0.12.162 (seen in biztools: 69 sites); TS 7 also drops the compiler API.
   - playwright 1.64.1 (was 1.62.1; latest 1.65.2), to match biztools, where 1.65 breaks the Camoufox tier.
   - sigma 3.0.3 (latest 4.0.6): v4 replaces the renderer options with a `styles`/`primitives` DSL (`defaultNodeColor`, `labelColor`, `zIndex` gone, settings nested, `animatedZoom` -> `zoomIn`). `SigmaGraphPane.tsx` needs a rewrite checked in a browser; no advisory against 3.0.3.
-  - Bun stays 1.4.4 (`packageManager` corrected from the stale `bun@1.4.0`).
+  - Bun is 1.4.5 since ALL-398.
 - [ ] `copy-learning-data.ts --reset` spends most of its time on `learning_vector_turn_experiments` (55 GB on disk, 7,180 rows of ~9.7 MB pass snapshots;
       ~130 GB streamed as text, ~4 GB/min on 2026-10-22). Live Learning never reads them: copy the snapshots separately (or
       on demand for exports) so a re-copy is ~15 min instead of ~55.

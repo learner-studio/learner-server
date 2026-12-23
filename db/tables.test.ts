@@ -11,7 +11,7 @@ const ROOT = fileURLToPath(new URL('.', import.meta.url)).replace(/\/db\/$/, '')
 test('db/tables.ts matches the schema the migrations build: generate would write nothing', async () => {
   const { computeDeclaredTablesDrift } = await import(cli)
   const drift = await computeDeclaredTablesDrift({
-    dialect: 'postgres', mode: 'pglite', rootDir: ROOT, pgliteExtensions: [],
+    dialect: 'postgres', mode: 'pglite', rootDir: ROOT, outDir: join(ROOT, 'packages/functions/.pikku'), pgliteExtensions: [],
     migrationsDir: join(ROOT, 'db/postgres'), tablesFile: join(ROOT, 'db/tables.ts'),
   })
   expect(drift).toEqual({ pending: false, refusals: [], destructive: [], notes: [] })

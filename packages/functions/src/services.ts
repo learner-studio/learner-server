@@ -1,9 +1,7 @@
 import { addError } from '@pikku/core/errors'
 import { APIError } from 'better-auth/api'
-import { JsonConsoleLogger, LocalSecretService, LocalVariablesService } from '@pikku/core/services'
 import type { PgBossQueueService } from '@pikku/queue-pg-boss'
 import { PgKyselyWorkflowRunService, PgKyselyWorkflowService } from '@pikku/kysely-postgres'
-import { CFWorkerSchemaService } from '@pikku/schema-cfworker'
 import { pikkuServices, pikkuWireServices } from '#pikku/setup'
 import type { Kysely } from 'kysely'
 import type { DB } from '@learner/core/db/db.types.js'
@@ -38,7 +36,6 @@ import { LangfuseTelemetryDestination, registerTelemetryOutbox } from '@learner/
 import { AdvisoryLockService } from './runtime/locks.js'
 import { FirecrawlMarkdownReader, type MarkdownReader } from './runtime/markdown-reader.js'
 import type { PgBossJobs } from './platform-services.js'
-import { sessionForUser } from './auth.js'
 import type { SingletonServices } from './application-types.js'
 
 /**
@@ -97,17 +94,14 @@ addError(APIError, { status: 401, message: 'Invalid API key' })
 
 /**
  * Every service a Learner function receives, built once per process on what the runtime and the platform module
- * inject: the database connection (`pikku dev` / `pikku serve` open it from `postgresUrl`), Pikku's Postgres workflow
+ * inject: the logger, variables, secrets and schema services, the database connection (`pikku dev` / `pikku serve` open it from `postgresUrl`), Pikku's Postgres workflow
  * services, and the pg-boss queue. A missing or in-memory one refuses to start: work must survive a restart.
  */
 export const createSingletonServices = pikkuServices(async (config, existing) => {
   setRuntimeRole(config.role)
   const env = process.env
-  const variables = existing?.variables ?? new LocalVariablesService()
-  const secrets = existing?.secrets ?? new LocalSecretService(variables)
-  const logger = existing?.logger ?? new JsonConsoleLogger()
-  const schema = existing?.schema ?? new CFWorkerSchemaService(logger)
-  if (!existing?.kysely) throw new Error('kysely service was not injected by the runtime (pikku dev / serve)')
+  const { variables, secrets } = existing
+  if (!existing.kysely) throw new Error('kysely service was not injected by the runtime (pikku dev / serve)')
   const db = bindDatabase(databaseOf(config.postgresUrl, existing.kysely))
   const kysely = db.kysely
 
@@ -212,7 +206,7 @@ export const createSingletonServices = pikkuServices(async (config, existing) =>
 
   return {
     ...existing,
-    config, variables, secrets, schema, logger, db, kysely, locks,
+    config, db, kysely, locks,
     queueService: queueService as PgBossQueueService, queueCancellationService, workflowService, workflowRunService,
     markdownReader: new FirecrawlMarkdownReader(config.firecrawlUrl),
     llmService, typesafeDecision, telemetryOutbox,
@@ -220,15 +214,6 @@ export const createSingletonServices = pikkuServices(async (config, existing) =>
     learningTranscriptArchiveService, learningHindsightConsolidationTriggerService, learningLosslessArchiveService,
     learningExposureService, learningExposureIngestService, learningLosslessArchiveSyncService, learningCliVectorE2E,
     learningConceptAssessment, learningVectorTurns, learnerDesktopHabits, growthbookRead,
-    // Steps, queue jobs and schedules run as the user that owns the run or job.
-    sessionStore: {
-      get: async (userId: string) => {
-        const session = await sessionForUser(kysely, config, userId)
-        return session ? { ...session, scopes: [...session.scopes] } : undefined
-      },
-      set: async () => {},
-      clear: async () => {},
-    },
     jobs,
   } satisfies Omit<SingletonServices, 'auth'>
 })

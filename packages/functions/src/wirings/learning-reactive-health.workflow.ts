@@ -13,7 +13,7 @@ export const learningReactiveStallCheckWorkflow = pikkuWorkflowFunc({ auth: fals
     const measured = await workflow.do('Measure reactive grading progress', 'measureLearningReactiveHealthStep', data, { retries: 2, retryDelay: '5s' })
     const result = await workflow.do('Fail when grading has stalled', 'assertLearningReactiveMovingStep', measured, { retries: 0 })
     // Each step call stays a plain `const x = await` statement: one nested in an expression is invisible to the step graph.
-    return StallCheckResult.parse(result)
+    return result
   },
 })
 
@@ -39,6 +39,6 @@ export const learningReactiveRecoveryWorkflow = pikkuWorkflowFunc({ auth: false,
       await workflow.do('Route pending indexed messages', 'routeLearningReactiveArrivalsStep', {}, { retries: 2, retryDelay: '5s' })
       await workflow.do('Admit at the configured concurrency', 'dispatchLearningReactiveConceptsStep', {}, { retries: 2, retryDelay: '1s' })
     }
-    return RecoveryResult.parse({ apply, vectorless: index.vectorless, emptied: index.marked, withContent: index.withContent, plan, released: release.released, releasedHolds: holds.released })
+    return { apply, vectorless: index.vectorless, emptied: index.marked, withContent: index.withContent, plan, released: release.released, releasedHolds: holds.released }
   },
 })

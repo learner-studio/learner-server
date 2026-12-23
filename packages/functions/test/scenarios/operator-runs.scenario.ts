@@ -50,9 +50,9 @@ export const sharedRunsScenario = pikkuScenario({
     await scenario.expectEventually('another operator sees the backfill finish', 'getLearningLosslessArchiveSweep', { runId: archive.runId },
       (r) => r.status === 'completed', { virtualUser: virtualUsers.otherOperator, within: '2m' })
 
-    const requestId = crypto.randomUUID()
-    const first = await scenario.do('asks for a reactive grading recovery', 'recoverLearningReactiveGrading', { requestId }, { virtualUser: virtualUsers.operator })
-    const again = await scenario.do('asks again with the same request id', 'recoverLearningReactiveGrading', { requestId }, { virtualUser: virtualUsers.operator })
+    const request = await scenario.given('picks a request id', 'freshId', { of: 'request' })
+    const first = await scenario.do('asks for a reactive grading recovery', 'recoverLearningReactiveGrading', { requestId: request.id }, { virtualUser: virtualUsers.operator })
+    const again = await scenario.do('asks again with the same request id', 'recoverLearningReactiveGrading', { requestId: request.id }, { virtualUser: virtualUsers.operator })
     await scenario.then('the repeat answers the first run instead of starting a second', 'answersTheSameRun', { first, again })
     return { probe: probe.runId, archive: archive.runId, recovery: first.workflowRunId }
   },

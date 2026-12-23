@@ -17,6 +17,6 @@ export const learningDriftPanelWorkflow = pikkuWorkflowFunc({
       await workflow.do('Regrade one panel item prior-blind', 'regradeLearningDriftPanelItemStep', { ...item, week: plan.week, windowId: plan.windowId! }, { retries: 3, retryDelay: '5s' })
     }
     const summary = await workflow.do('Count this week of regrades', 'summarizeLearningDriftPanelWeekStep', { week: plan.week, enabled: plan.enabled, planned: plan.items.length, overCap: plan.overCap }, { retries: 2, retryDelay: '5s' })
-    return DriftPanelWeekSummary.parse(summary)
+    return summary
   },
 })

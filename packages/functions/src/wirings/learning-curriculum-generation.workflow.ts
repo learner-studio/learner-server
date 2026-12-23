@@ -41,8 +41,7 @@ export const curriculumProposalWorkflow = pikkuWorkflowFunc({
       'Read the material and outline it', 'outlineCurriculumStep',
       { runId, objective, plan, candidates: found.candidates }, { retries: 1, retryDelay: '15s' },
     )
-    // A step's result is typed from its JSON schema, where a default makes a field optional; parse fills them.
-    return OutlineCurriculumOutput.parse(outline)
+    return outline
   },
 })
 

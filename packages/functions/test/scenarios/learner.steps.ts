@@ -6,6 +6,26 @@ import { pikkuScenarioStep } from '#pikku/scenarios'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
+/** A new id. A scenario body is compiled to a graph, which makes none itself. */
+export const freshId = pikkuScenarioStep<{ of: string }, { id: string }>({
+  name: 'freshId',
+  description: 'makes a new unique id for the named thing',
+  template: 'a new {of} id',
+  default: async () => ({ id: crypto.randomUUID() }),
+})
+
+/** The id of a run or owner the runner (scripts/scenarios.ts) seeded for this case, from LEARNER_SCENARIO_RUNS. */
+export const seededRun = pikkuScenarioStep<{ name: string }, { id: string }>({
+  name: 'seededRun',
+  description: 'reads the id of what the runner seeded under a name',
+  template: 'the runner seeded {name}',
+  default: async (_services, { name }) => {
+    const id = (JSON.parse(process.env.LEARNER_SCENARIO_RUNS ?? '{}') as Record<string, string>)[name]
+    if (!id) throw new Error(`no seeded ${name}: the scenario needs the runner's seeded run: run it with \`bun scripts/scenarios.ts\``)
+    return { id }
+  },
+})
+
 export const completedOnOneWorker = pikkuScenarioStep<{ run: { status: string; output?: unknown } }, { pid: number }>({
   name: 'completedOnOneWorker',
   description: 'a worker probe completed, both identity steps on the same learning worker',

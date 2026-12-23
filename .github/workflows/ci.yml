@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.0
+          bun-version: 1.4.5
       # The install runs the functions package's prepare: Pikku's codegen, red on any CLI diagnostic.
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
@@ -58,7 +58,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.0
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun scripts/migrate.ts --test
       # Not `bun run test`: that script reads /etc/learner/db.env, which only the dev box has.

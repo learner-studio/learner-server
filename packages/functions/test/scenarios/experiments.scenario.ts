@@ -2,7 +2,6 @@
  * The deterministic experiments an operator runs on a test server, end to end through the API: started, run on the
  * worker's queue, read back. Replaces spaced-repetition-experiment.test.ts.
  */
-import { isTerminalStatus } from '@learner/core/lib/workflow/workflow-runs.js'
 import { pikkuFeature, pikkuScenario } from '#pikku/scenarios'
 
 
@@ -12,9 +11,10 @@ export const spacedRepetitionScenario = pikkuScenario({
   tags: ['experiments'],
   func: async (_services, _data, { scenario, virtualUsers }) => {
     if (!virtualUsers?.operator) throw new Error('spacedRepetitionScenario needs the operator virtual user: run it with `bun scripts/scenarios.ts`')
-    const started = await scenario.do('starts the spaced-repetition experiment', 'startSpacedRepetitionExperiment', { runId: crypto.randomUUID() }, { virtualUser: virtualUsers.operator })
+    const fresh = await scenario.given('picks a run id', 'freshId', { of: 'run' })
+    const started = await scenario.do('starts the spaced-repetition experiment', 'startSpacedRepetitionExperiment', { runId: fresh.id }, { virtualUser: virtualUsers.operator })
     const run = await scenario.expectEventually('the experiment finishes', 'getSpacedRepetitionExperiment', started,
-      (r) => isTerminalStatus(r.status), { virtualUser: virtualUsers.operator, within: '5m', interval: '2s' })
+      (r) => !['running', 'suspended', 'compensating'].includes(r.status), { virtualUser: virtualUsers.operator, within: '5m', interval: '2s' })
     await scenario.then('it passed every case and removed its fixture rows', 'showsNoProblems', { run })
     return started
   },

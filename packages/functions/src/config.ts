@@ -38,6 +38,10 @@ export interface LearnerConfig {
   endpoints: PairingEndpoints
 }
 
+/** LEARNER_ADMIN_EMAILS, lowercased. */
+export const adminEmailsOf = (env: Record<string, string | undefined>) =>
+  (env.LEARNER_ADMIN_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
+
 export function loadConfig(role: LearnerConfig['role'], env: Record<string, string | undefined> = process.env): LearnerConfig {
   const postgresUrl = env.DATABASE_URL
   if (!postgresUrl) throw new Error('DATABASE_URL is required')
@@ -49,7 +53,7 @@ export function loadConfig(role: LearnerConfig['role'], env: Record<string, stri
     port,
     ...(role === 'api' ? { workflow: { recovery: false } } : {}),
     staticMounts: env.LEARNER_WEB_DIST ? [{ urlPrefix: '/', directory: env.LEARNER_WEB_DIST, spaFallback: true }] : [],
-    adminEmails: (env.LEARNER_ADMIN_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
+    adminEmails: adminEmailsOf(env),
     baseUrl: env.LEARNER_BASE_URL ?? `http://127.0.0.1:${port}`,
     firecrawlUrl: env.FIRECRAWL_API_URL ?? 'http://127.0.0.1:3002',
     schedulesEnabled: env.LEARNER_SCHEDULES_ENABLED === 'true',

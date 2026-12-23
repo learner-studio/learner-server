@@ -62,8 +62,8 @@ cd packages/functions && bun run generate
 Every Pikku command runs through `scripts/pikku.ts` (`bun run pikku`, the package scripts, the units, the
 runners): from the repository root, with `-o packages/functions/.pikku`, the one generated tree
 the scaffold imports, and `PIKKU_INSPECTOR=go` (the default inspector cannot load learner's Zod schemas under Bun).
-Codegen fails if anything else lands in `.pikku`. `HOST` picks the interface `pikku dev`/`serve` bind (a
-patch, `docs/upstream/pikku-dev-serve-host.md`) and the standalone binds; unset, 127.0.0.1 (dev/serve).
+Codegen fails if anything else lands in `.pikku`. `--host` picks the interface `pikku dev`/`serve` bind
+(127.0.0.1 without it); the standalone build reads `HOST`.
 Set `NODE_ENV=production` wherever a server faces anyone but you: outside it, a 500 carries the error's message.
 
 ## Checks: hooks, CI, merge rule

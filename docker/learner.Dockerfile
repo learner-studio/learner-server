@@ -4,7 +4,7 @@
 #            the migration step (`learner db migrate`) run from it.
 #   tools    the build stage: the workspace with its install, for one-shot operator scripts the test stack runs (the
 #            seed's key minting). Never a server.
-FROM oven/bun:1.4.4 AS tools
+FROM oven/bun:1.4.5 AS tools
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml tsconfig.json tsconfig.base.json pikku.config.json config.ts ./
 COPY patches patches
@@ -16,7 +16,7 @@ COPY db db
 # Installing runs the functions package's `prepare`: Pikku's codegen, red on any CLI diagnostic.
 RUN bun install --frozen-lockfile && bun run build:web && bun run build:release
 
-FROM oven/bun:1.4.4-slim AS release
+FROM oven/bun:1.4.5-slim AS release
 WORKDIR /app
 COPY --from=tools /app/.deploy/standalone/project-dist/project /app/learner
 COPY --from=tools /app/.deploy/standalone/project-dist/db /app/db

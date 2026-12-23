@@ -1,0 +1,35 @@
+diff --git a/dist/wirings/workflow/pikku-workflow-service.js b/dist/wirings/workflow/pikku-workflow-service.js
+index 3e46e5183ef0fc420cc2f6d4f803a3f25757e45f..a0c87289b2faae0498fef52e4618d71b3aa91534 100644
+--- a/dist/wirings/workflow/pikku-workflow-service.js
++++ b/dist/wirings/workflow/pikku-workflow-service.js
+@@ -577,7 +577,14 @@ export class PikkuWorkflowService {
+             return;
+         if (run.status === 'compensating') {
+             const host = createUnwindHost(this.compensationApi(rpcService));
+-            await this.withReplayUnderRunLease(runId, () => driveUnwind(host, runId));
++            // LEARNER PATCH (docs/upstream/pikku-recovery-compensating-runs.md): an unwind waits while a forward step
++            // is `running`, so one whose sub-workflow settled without telling it is given that outcome first, as a
++            // replay of a running run does (`rpcStep`).
++            await this.withReplayUnderRunLease(runId, async () => {
++                for (const step of await this.getRunSteps(runId))
++                    await settleStepFromChild(this, runId, step.stepName, step);
++                return driveUnwind(host, runId);
++            });
+             return;
+         }
+         const resolved = resolveWorkflowMeta(run.workflow);
+@@ -760,9 +767,11 @@ export class PikkuWorkflowService {
+             if (leaseAttemptsExhausted(stepState))
+                 throw failedStepError(stepState, stepName);
+             if ((await this.stepTarget(runId, rpcName, stepName, internal?.graphNode)) === 'queue') {
+-                if (stepState.childRunId)
+-                    throw failedStepError(stepState, stepName);
+-                throw new WorkflowAsyncException(runId, stepName);
++                // LEARNER PATCH (docs/upstream/pikku-workflow-failed-step-parked.md): the stock code parks a replay on a
++                // failed queued step with attempts left, trusting the queue to redeliver its retry. With that delivery
++                // gone nothing dispatches the step again and the run stays `running` for good. As in 0.12.166, the
++                // replay takes the failure.
++                throw failedStepError(stepState, stepName);
+             }
+         }
+         if (stepState.status === 'scheduled') {
