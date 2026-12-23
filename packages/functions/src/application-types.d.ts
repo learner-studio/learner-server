@@ -2,6 +2,7 @@ import type { CoreConfig, CoreServices, CoreSingletonServices, CoreUserSession }
 import type { LearnerConfig } from './config.js'
 import type { LearnerServices } from './services.js'
 import type { auth } from './auth.js'
+import type { Session } from '@learner/core/runtime/index.js'
 
 /** The Learner process configuration is the framework config. */
 export interface Config extends CoreConfig, LearnerConfig {}
@@ -11,6 +12,7 @@ export interface UserSession extends CoreUserSession {
   userId: string
   email?: string | null
   scopes: string[]
+  pairing?: Session['pairing']
 }
 
 export interface SingletonServices

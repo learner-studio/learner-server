@@ -5,7 +5,7 @@ import { externalAccess, learnerCallScope, learnerSession } from '../middleware/
 /**
  * The scopes a function may require (auth.ts sessionForUser grants them). A grant satisfies its own scope and every
  * scope below it, so a device (`device`) reaches what a test device (`device:test`) reaches, and both reach the
- * mastery feed (`device:test:mastery`), which admins also hold. `ci-mint` and `device:test` are confined
+ * mastery feed (`device:test:mastery`), which admins also hold. `ci-mint`, `device:test` and `pairing` are confined
  * (learner.middleware.ts CONFINED_SCOPES).
  */
 defineScope({
@@ -20,6 +20,7 @@ defineScope({
     },
   },
   'ci-mint': { description: 'The CI minter: creates, seeds and revokes test devices only' },
+  pairing: { description: 'A pairing session (device authorization): exchanges itself for its device key, nothing else' },
 })
 
 addGlobalMiddleware([learnerSession, learnerCallScope])

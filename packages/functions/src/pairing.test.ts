@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { PairingPayload, PairingUrl } from '@learner/contract'
+import { PairingUrl } from '@learner/contract'
 import { loadConfig } from './config.js'
 import { apiUrls, endpointsVersion, isLoopback, pairingState, resolveEndpoints } from './pairing.js'
 
@@ -88,10 +88,8 @@ describe('endpointsVersion and pairingState', () => {
 })
 
 describe('pairing wire shapes', () => {
-  test('a pairing payload carries a URL, a device id and a key, and rejects anything looser', () => {
-    expect(PairingPayload.safeParse({ apiUrl: 'http://127.0.0.1:3010', clientId: 'ben-mbp', apiKey: 'k'.repeat(32) }).success).toBe(true)
-    expect(PairingPayload.safeParse({ apiUrl: 'http://127.0.0.1:3010', clientId: 'Ben MBP', apiKey: 'k'.repeat(32) }).success).toBe(false)
-    expect(PairingPayload.safeParse({ apiUrl: 'http://127.0.0.1:3010', clientId: 'ben-mbp', apiKey: 'short' }).success).toBe(false)
+  test('a pairing URL carries no query, so no key can ride in it', () => {
+    expect(PairingUrl.safeParse('https://h.example.org/x').success).toBe(true)
     expect(PairingUrl.safeParse('https://h.example.org/x?apiKey=leak').success).toBe(false)
   })
 })

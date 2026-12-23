@@ -34,6 +34,11 @@ describe('confined credentials', () => {
     expect(callable(session(['ci-mint']))).toEqual(['createTestDevice', 'revokeTestDevice', 'seedMasteryGain'])
   })
 
+  test('a pairing session reaches only the key exchange and its confirm, and no other credential reaches them', () => {
+    expect(callable(session(['pairing']))).toEqual(['confirmDeviceKey', 'exchangeDeviceSession'])
+    for (const scopes of [['device'], ['device:test'], ['ci-mint'], ['admin', 'device:test:mastery']]) expect(callable(session(scopes))).not.toContain('exchangeDeviceSession')
+  })
+
   test('a test device reaches only its heartbeat, its endpoints, its own feed and feedback, and the coach design', () => {
     expect(callable(session(['device:test']))).toEqual(
       ['getBaselineStatus', 'getMasteryNotifications', 'getPairingEndpoints', 'getSpeakingCoachDesign', 'recordAppHeartbeat', 'recordNotificationFeedback'])

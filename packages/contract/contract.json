@@ -3071,7 +3071,7 @@
               "type": "string",
               "maxLength": 320,
               "format": "email",
-              "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
             }
           },
           "updatedAt": {
@@ -3111,7 +3111,7 @@
               "type": "string",
               "maxLength": 320,
               "format": "email",
-              "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
             }
           }
         },
@@ -3140,7 +3140,7 @@
               "type": "string",
               "maxLength": 320,
               "format": "email",
-              "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
             }
           },
           "updatedAt": {
@@ -6424,8 +6424,8 @@
         "additionalProperties": false
       }
     },
-    "pairDesktop": {
-      "client": "web",
+    "exchangeDeviceSession": {
+      "client": "desktop",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -6447,15 +6447,44 @@
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
           },
-          "pairingCode": {
+          "apiKey": {
             "type": "string",
-            "maxLength": 4000,
-            "pattern": "^learner-pair-v1:[A-Za-z0-9_-]+$"
+            "minLength": 16
           }
         },
         "required": [
           "clientId",
-          "pairingCode"
+          "apiKey"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "confirmDeviceKey": {
+      "client": "desktop",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+          }
+        },
+        "required": [
+          "clientId"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+          }
+        },
+        "required": [
+          "clientId"
         ],
         "additionalProperties": false
       }
@@ -6466,9 +6495,10 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
-          "runId": {
+          "userCode": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+            "minLength": 1,
+            "maxLength": 64
           },
           "ttlMinutes": {
             "default": 60,
@@ -6478,7 +6508,7 @@
           }
         },
         "required": [
-          "runId"
+          "userCode"
         ]
       },
       "output": {
@@ -6492,17 +6522,11 @@
           },
           "expiresAt": {
             "type": "string"
-          },
-          "pairingCode": {
-            "type": "string",
-            "maxLength": 4000,
-            "pattern": "^learner-pair-v1:[A-Za-z0-9_-]+$"
           }
         },
         "required": [
           "clientId",
-          "expiresAt",
-          "pairingCode"
+          "expiresAt"
         ],
         "additionalProperties": false
       }
@@ -9511,6 +9535,143 @@
         ],
         "additionalProperties": false
       }
+    }
+  },
+  "deviceAuth": {
+    "paths": {
+      "code": "/api/auth/device/code",
+      "token": "/api/auth/device/token"
+    },
+    "grantType": "urn:ietf:params:oauth:grant-type:device_code",
+    "codeRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "client_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        }
+      },
+      "required": [
+        "client_id"
+      ],
+      "additionalProperties": false
+    },
+    "codeResponse": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "device_code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "user_code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verification_uri": {
+          "type": "string"
+        },
+        "verification_uri_complete": {
+          "type": "string"
+        },
+        "expires_in": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "interval": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "device_code",
+        "user_code",
+        "verification_uri",
+        "verification_uri_complete",
+        "expires_in",
+        "interval"
+      ],
+      "additionalProperties": false
+    },
+    "tokenRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "grant_type": {
+          "type": "string",
+          "const": "urn:ietf:params:oauth:grant-type:device_code"
+        },
+        "device_code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "client_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        }
+      },
+      "required": [
+        "grant_type",
+        "device_code",
+        "client_id"
+      ],
+      "additionalProperties": false
+    },
+    "tokenResponse": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "access_token": {
+          "type": "string",
+          "minLength": 1
+        },
+        "token_type": {
+          "type": "string",
+          "const": "Bearer"
+        },
+        "expires_in": {
+          "type": "number"
+        },
+        "scope": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "access_token",
+        "token_type",
+        "expires_in",
+        "scope"
+      ],
+      "additionalProperties": false
+    },
+    "tokenError": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string",
+          "enum": [
+            "authorization_pending",
+            "slow_down",
+            "expired_token",
+            "access_denied",
+            "invalid_request",
+            "invalid_client",
+            "invalid_grant",
+            "server_error"
+          ]
+        },
+        "error_description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false
     }
   }
 }

@@ -9,7 +9,13 @@ export interface Logger {
   debug(message: unknown, ...rest: unknown[]): void
 }
 
-export interface Session { userId: string; email?: string | null; scopes: readonly string[] }
+export interface Session {
+  userId: string
+  email?: string | null
+  scopes: readonly string[]
+  /** A pairing session (device authorization): the client id it was approved for and its Better Auth session id. */
+  pairing?: { clientId: string; sessionId: string }
+}
 
 export interface QueueCancellationService {
   findByKey(queueName: string, key: string): Promise<Array<{ id: string; state: string }>>

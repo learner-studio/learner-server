@@ -7,7 +7,7 @@ import { createLearnerClient, RpcError, type RpcInput, type RpcName, type RpcOut
  * behind a shared host's reverse proxy (`LEARNER_WEB_BASE=/learner/`) calls
  * `/learner/rpc`, which the proxy strips before it reaches the API.
  */
-const apiBase = import.meta.env.BASE_URL.replace(/\/$/, '')
+export const apiBase = import.meta.env.BASE_URL.replace(/\/$/, '')
 
 /** Same-origin client: the browser's session cookie authenticates every call. */
 export const call = createLearnerClient({ baseUrl: apiBase })

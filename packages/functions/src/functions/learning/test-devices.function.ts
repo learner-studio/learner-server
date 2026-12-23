@@ -1,14 +1,15 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { CompiledQuery } from 'kysely'
 import {
-  CreateTestDeviceInput, CreateTestDeviceOutput, RevokeTestDeviceInput, RevokeTestDeviceOutput, SeedMasteryGainInput, SeedMasteryGainOutput,
+  CreateTestDeviceInput, CreateTestDeviceOutput, DeviceVerification, RevokeTestDeviceInput, TestClientId, RevokeTestDeviceOutput, SeedMasteryGainInput, SeedMasteryGainOutput,
 } from '@learner/contract'
 import { FALLBACK_BLIND_SD } from '@learner/core/lib/learning/grader-noise.js'
 import { combineReplicates } from '@learner/core/lib/learning/mastery-change-statistics.js'
 import type { GainRule } from '@learner/core/lib/learning/mastery-notifications.js'
-import { NotFoundError, TooManyRequestsError, UnprocessableContentError } from '@learner/core/runtime/errors.js'
+import { ForbiddenError, NotFoundError, TooManyRequestsError, UnprocessableContentError } from '@learner/core/runtime/errors.js'
+import { APIError } from 'better-auth/api'
 import { deviceEmail } from '../../auth.js'
-import { mintMachineKey, pairingCode, revokeTestDevices } from '../../devices.js'
+import { revokeTestDevices } from '../../devices.js'
 import { pikkuFunc, pikkuVoidFunc } from '#pikku/function'
 
 /**
@@ -19,32 +20,58 @@ import { pikkuFunc, pikkuVoidFunc } from '#pikku/function'
 export const MAX_LIVE_TEST_DEVICES = 10
 export const MAX_TEST_DEVICES_PER_HOUR = 30
 
+/**
+ * The CI minter approves a test device's pending pairing code through Better Auth's own approve endpoint, as an admin
+ * approves a real one (docs/specs/server-desktop-pairing.md, "CI test devices"). Better Auth approves only for a
+ * session it reads from a cookie or bearer, never an API key, so this signs the minter in for one minute, server-side,
+ * and signs it out after. Idempotent on the code: a retry after a kill finds the row and the approval in place.
+ */
 export const createTestDevice = pikkuFunc({
-  title: 'Create a CI test device (ci-<runId>-<rand>) that expires, and return its pairing code',
+  title: 'Approve a CI test device\'s pairing code (client id ci-<runId>-<8 hex>) and make it a test device that expires',
   description: 'Capped at 10 live and 30 per hour. The device reads only its own mastery and is deleted with everything it wrote.',
   expose: true, scopes: ['ci-mint'],
   input: CreateTestDeviceInput, output: CreateTestDeviceOutput,
-  func: async ({ db, kysely, config, logger, auth }, { runId, ttlMinutes }) => {
-    const clientId = `ci-${runId}-${randomBytes(4).toString('hex')}`
-    const userId = randomUUID()
-    const expiresAt = new Date(Date.now() + ttlMinutes * 60_000)
-    // The cap, the user and the test flag in one transaction; the lock makes the cap exact under concurrent creates.
-    await db.snake.transaction().execute(async (trx) => {
-      const q = <R>(text: string, params: unknown[] = []) => trx.executeQuery<R>(CompiledQuery.raw(text, params))
-      await q(`SELECT pg_advisory_xact_lock(hashtext('learner_test_devices'))`)
-      const { live, recent } = (await q<{ live: number; recent: number }>(`SELECT
-        count(*) FILTER (WHERE revoked_at IS NULL AND expires_at > now())::int AS live,
-        count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS recent FROM learner_test_devices`)).rows[0]!
-      if (live >= MAX_LIVE_TEST_DEVICES) throw new TooManyRequestsError(`${live} test devices are live (cap ${MAX_LIVE_TEST_DEVICES}): revoke some first`)
-      if (recent >= MAX_TEST_DEVICES_PER_HOUR) throw new TooManyRequestsError(`${recent} test devices made in the last hour (cap ${MAX_TEST_DEVICES_PER_HOUR})`)
-      await q(`INSERT INTO "user"(id, name, email, email_verified) VALUES ($1, $2, $3, true)`, [userId, `test device ${clientId}`, deviceEmail(clientId)])
-      await q(`INSERT INTO learner_test_devices(client_id, user_id, run_id, expires_at) VALUES ($1, $2, $3, $4)`, [clientId, userId, runId, expiresAt])
-    })
-    // A crash here leaves a keyless test device the sweep removes at its TTL. If the sweep or a revoke purged it
-    // first, the mint refuses rather than recreate the user (which would hold a plain, unconfined `app` key).
-    const { key, keyId } = await mintMachineKey(kysely, await auth(), deviceEmail(clientId), `device:${clientId}`, false)
-    logger.info({ event: 'test-device-created', clientId, runId, keyId, expiresAt: expiresAt.toISOString() })
-    return { clientId, expiresAt: expiresAt.toISOString(), pairingCode: pairingCode({ apiUrl: config.endpoints.apiBase, clientId, apiKey: key }) }
+  func: async ({ db, logger, auth }, { userCode, ttlMinutes }, { session }) => {
+    const authApi = await auth()
+    const internal = (await authApi.$context).internalAdapter
+    const minter = await internal.createSession(session.userId, false, { expiresAt: new Date(Date.now() + 60_000) }, true)
+    const headers = new Headers({ authorization: `Bearer ${minter.token}` })
+    try {
+      // Claims the code for the minter (the approver guard in auth.ts refuses any code that is not a test device's: a
+      // 403, not the 401 every other Better Auth error maps to in services.ts).
+      const code = DeviceVerification.parse(await authApi.api.deviceVerify({ query: { user_code: userCode }, headers }).catch((error: unknown) => {
+        throw error instanceof APIError && error.status === 'FORBIDDEN' ? new ForbiddenError(error.body?.message ?? 'forbidden') : error
+      }))
+      const clientId = TestClientId.safeParse(code.client_id)
+      if (!clientId.success) throw new NotFoundError('No pending test-device pairing code by that user code')
+      const runId = clientId.data.slice(3, -9)
+      const expiresAt = new Date(Date.now() + ttlMinutes * 60_000)
+      // The cap, the user and the test flag in one transaction; the lock makes the cap exact under concurrent creates.
+      const row = await db.snake.transaction().execute(async (trx) => {
+        const q = <R>(text: string, params: unknown[] = []) => trx.executeQuery<R>(CompiledQuery.raw(text, params))
+        await q(`SELECT pg_advisory_xact_lock(hashtext('learner_test_devices'))`)
+        const existing = (await q<{ expires_at: Date; revoked_at: Date | null }>(`SELECT expires_at, revoked_at FROM learner_test_devices WHERE client_id = $1`, [clientId.data])).rows[0]
+        if (existing) return existing.revoked_at ? undefined : existing.expires_at
+        const { live, recent } = (await q<{ live: number; recent: number }>(`SELECT
+          count(*) FILTER (WHERE revoked_at IS NULL AND expires_at > now())::int AS live,
+          count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS recent FROM learner_test_devices`)).rows[0]!
+        if (live >= MAX_LIVE_TEST_DEVICES) throw new TooManyRequestsError(`${live} test devices are live (cap ${MAX_LIVE_TEST_DEVICES}): revoke some first`)
+        if (recent >= MAX_TEST_DEVICES_PER_HOUR) throw new TooManyRequestsError(`${recent} test devices made in the last hour (cap ${MAX_TEST_DEVICES_PER_HOUR})`)
+        const userId = randomUUID()
+        await q(`INSERT INTO "user"(id, name, email, email_verified) VALUES ($1, $2, $3, true)`, [userId, `test device ${clientId.data}`, deviceEmail(clientId.data)])
+        await q(`INSERT INTO learner_test_devices(client_id, user_id, run_id, expires_at) VALUES ($1, $2, $3, $4)`, [clientId.data, userId, runId, expiresAt])
+        return expiresAt
+      })
+      if (!row) throw new NotFoundError(`${clientId.data} was a test device and is revoked: request a new code with a new id`)
+      // The key is minted at the exchange, for this user only. A crash before the approval leaves the code claimed and
+      // pending (a retry approves it) or, past its TTL, a keyless test device the sweep removes.
+      if (code.status === 'pending') await authApi.api.deviceApprove({ body: { userCode }, headers })
+      else if (code.status !== 'approved') throw new UnprocessableContentError(`the code was ${code.status}`)
+      logger.info({ event: 'test-device-approved', clientId: clientId.data, runId, expiresAt: row.toISOString() })
+      return { clientId: clientId.data, expiresAt: new Date(row).toISOString() }
+    } finally {
+      await internal.deleteSession(minter.token)
+    }
   },
 })
 

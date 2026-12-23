@@ -111,10 +111,10 @@ whether to run the uploader) through `getPairingEndpoints`. Set them up with:
 bun scripts/install.ts --out ./install-out [--growthbook] [--apply]
 # remote: the public URL of the API; nginx gets deploy/nginx/learner-api.conf
 bun scripts/install.ts --out ./install-out --api-url https://learner.example.org/learner-api [--apply]
-# then one device key as a pairing file (mode 600) the desktop imports on first launch
-bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env packages/functions/scripts/mint-api-key.ts \
-  --device my-mac --pairing ~/Library/Application\ Support/Learner/desktop-pairing.json --owner "$USER"
 ```
+
+Then pair the desktop: it shows a short code, and an admin approves it in the
+web app at `<web>/device` (device authorization; no key is ever copied by hand).
 
 A remote install publishes no web UI or GrowthBook until you put them behind
 your own login (`LEARNER_WEB_URL`, `LEARNER_GROWTHBOOK_URL`); the spec,

@@ -27,6 +27,8 @@ export interface LearnerConfig {
   adminEmails: readonly string[]
   /** Public origin Better Auth issues cookies/redirects for. */
   baseUrl: string
+  /** LEARNER_PAIRING_CODE_TTL_SECONDS (default 600): how long a desktop's pairing code stays approvable. */
+  pairingCodeTtlSeconds: number
   firecrawlUrl: string
   /** Scheduled jobs are OFF unless explicitly enabled (cutover keeps one owner). */
   schedulesEnabled: boolean
@@ -55,6 +57,7 @@ export function loadConfig(role: LearnerConfig['role'], env: Record<string, stri
     staticMounts: env.LEARNER_WEB_DIST ? [{ urlPrefix: '/', directory: env.LEARNER_WEB_DIST, spaFallback: true }] : [],
     adminEmails: adminEmailsOf(env),
     baseUrl: env.LEARNER_BASE_URL ?? `http://127.0.0.1:${port}`,
+    pairingCodeTtlSeconds: Number(env.LEARNER_PAIRING_CODE_TTL_SECONDS ?? 600),
     firecrawlUrl: env.FIRECRAWL_API_URL ?? 'http://127.0.0.1:3002',
     schedulesEnabled: env.LEARNER_SCHEDULES_ENABLED === 'true',
     transcriptUploadRoot: env.LEARNER_TRANSCRIPT_UPLOAD_ROOT ?? '/var/lib/learner/transcript-uploads',

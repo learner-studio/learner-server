@@ -112,9 +112,11 @@ export const RPC = {
   recordAppHeartbeat: rpc(Desktop.RecordAppHeartbeatInput, Desktop.RecordAppHeartbeatOutput, 'desktop'),
   /** Every URL this server advertises to the device, and how the server sees the device's pairing. */
   getPairingEndpoints: rpc(Desktop.GetPairingEndpointsInput, Desktop.GetPairingEndpointsOutput, 'desktop'),
-  /** A pairing code for a real device, shown in the web app behind the human sign-in (admin). */
-  pairDesktop: rpc(Desktop.PairDesktopInput, Desktop.PairDesktopOutput, 'web'),
-  // CI test devices (docs/specs/server-desktop-pairing.md, round 2): the `ci-mint` credential only.
+  /** Pairing: the approved pairing session (Bearer) exchanged for the device's API key (desktop.ts, "Pairing"). */
+  exchangeDeviceSession: rpc(Desktop.ExchangeDeviceSessionInput, Desktop.ExchangeDeviceSessionOutput, 'desktop'),
+  /** Pairing, after the key is stored: signs the pairing session out (desktop.ts, "Pairing"). */
+  confirmDeviceKey: rpc(Desktop.ConfirmDeviceKeyInput, Desktop.ConfirmDeviceKeyOutput, 'desktop'),
+  // CI test devices (docs/specs/server-desktop-pairing.md): the `ci-mint` credential only.
   createTestDevice: rpc(Desktop.CreateTestDeviceInput, Desktop.CreateTestDeviceOutput, 'desktop'),
   revokeTestDevice: rpc(Desktop.RevokeTestDeviceInput, Desktop.RevokeTestDeviceOutput, 'desktop'),
   seedMasteryGain: rpc(Desktop.SeedMasteryGainInput, Desktop.SeedMasteryGainOutput, 'desktop'),

@@ -32,6 +32,7 @@ const router = createBrowserRouter([
       { path: 'osmosis/status', element: <LearnerOsmosisPage /> },
       { path: 'progress', element: <LearnerProgressPage /> },
       { path: 'feedback', element: <LearnerLiveFeedbackPage /> },
+      { path: 'device', lazy: page(() => import('./pages/ApproveDevice')) },
     ],
   },
   { path: '/learning/*', element: <LegacyLearningRedirect /> },

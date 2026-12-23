@@ -1,15 +1,15 @@
 // A Learner server process as the units run it, in its own process group so a stop reaches what the launcher starts.
-// Shared by the runtime gate (gate.ts) and the scenario runner (scenarios.ts).
+// Shared by the runtime gate (gate.ts), the scenario runner (scenarios.ts) and the desktop runner (e2e-desktop.ts).
 import { spawn, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
 import { pikkuArgv } from './pikku.js'
 
 export const ROOT = join(import.meta.dir, '..')
 export const PLATFORM_SERVICES = './packages/functions/src/platform-services.ts'
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Every process launched and not yet exited; an interrupted caller kills these. */
-const launched = new Set<ChildProcess>()
+export const launched = new Set<ChildProcess>()
 
 /** `pikku <args>` from the repository root with `env` (PIKKU_INSPECTOR=go added), its output appended to `log`. */
 export function launch(args: string[], env: Record<string, string | undefined>, log: string): ChildProcess & { output: () => string } {

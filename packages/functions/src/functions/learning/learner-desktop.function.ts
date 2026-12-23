@@ -4,16 +4,16 @@ import { Empty } from './learning-worker-runtime.function.js'
 import {
   ArchiveConversationDocumentsInput, GetPairingEndpointsInput, GetPairingEndpointsOutput, PAIRING_CONTRACT, PairingReport, ArchiveConversationDocumentsOutput, RecordAppHeartbeatInput, RecordAppHeartbeatOutput, RecordCallTranscriptsInput, RecordCallTranscriptsOutput,
   RecordCallsInput, RecordCallsOutput,
-  RecordHabitEventsInput, RecordHabitEventsOutput, PairDesktopInput, PairDesktopOutput, SpeakingCoachDesign,
+  RecordHabitEventsInput, RecordHabitEventsOutput, ExchangeDeviceSessionInput, ExchangeDeviceSessionOutput, ConfirmDeviceKeyInput, ConfirmDeviceKeyOutput, SpeakingCoachDesign, TestClientId,
 } from '@learner/contract'
 import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
 import { writeDesktopTranscript } from '@learner/core/lib/learning/learner-desktop-transcripts.js'
 import { callRecord, desktopSpeech, ingestSpeech, type CallRecord } from '@learner/core/lib/learning/call-ingest.js'
 import { ingestCalls, type CallPipelineDeps } from '@learner/core/lib/learning/call-pipeline.js'
-import { ForbiddenError, ServiceUnavailableError } from '@learner/core/runtime/errors.js'
+import { ForbiddenError, NotFoundError, ServiceUnavailableError, UnauthorizedError } from '@learner/core/runtime/errors.js'
 import type { Session } from '@learner/core/runtime/index.js'
 import { deviceClientId, deviceEmail } from '../../auth.js'
-import { mintMachineKey, pairingCode } from '../../devices.js'
+import { mintMachineKey } from '../../devices.js'
 import { apiUrls, endpointsVersion, pairingState } from '../../pairing.js'
 import { SERVER_VERSION } from '../../version.js'
 import { parseInput } from '../../lib/parse-input.js'
@@ -151,6 +151,8 @@ export const LearnerDesktopStatus = z.object({
     clientId: z.string(), appVersion: z.string(), captureState: z.string(), outboxDepth: z.number(),
     lastHeartbeatAt: z.string().nullable(), lastUploadAt: z.string().nullable(), lastVaultExportAt: z.string().nullable(),
     habitEventsReceived: z.number(), callsReceived: z.number(), documentsReceived: z.number(),
+    /** The device's live API keys: 1 once paired; 2 or more means a key to revoke (pair again). */
+    liveKeys: z.number(),
     /** `silent`: no heartbeat for 24 h. `no-exports`: alive, but no vault export for 7 days. */
     health: z.enum(['ok', 'silent', 'no-exports', 'never-seen']),
   })),
@@ -162,15 +164,16 @@ export const getLearnerDesktopStatus = pikkuFunc({
   func: async () => {
     const rows = await metaDbQuery<Record<string, any>>(
       `SELECT client_id, app_version, capture_state, outbox_depth, habit_events_received, calls_received, documents_received,
-              nullif(last_heartbeat_at, '-infinity') AS last_heartbeat_at, last_upload_at, last_vault_export_at
-         FROM learner_desktop_devices WHERE NOT learner_test_user(user_id) ORDER BY client_id`, [])
+              nullif(last_heartbeat_at, '-infinity') AS last_heartbeat_at, last_upload_at, last_vault_export_at,
+              (SELECT count(*)::int FROM apikey k WHERE k.reference_id = d.user_id) AS live_keys
+         FROM learner_desktop_devices d WHERE NOT learner_test_user(user_id) ORDER BY client_id`, [])
     const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null)
     const day = 86_400_000
     return {
       devices: rows.rows.map((r) => ({
         clientId: r.client_id, appVersion: r.app_version, captureState: r.capture_state, outboxDepth: r.outbox_depth,
         lastHeartbeatAt: iso(r.last_heartbeat_at), lastUploadAt: iso(r.last_upload_at), lastVaultExportAt: iso(r.last_vault_export_at),
-        habitEventsReceived: r.habit_events_received, callsReceived: r.calls_received, documentsReceived: r.documents_received,
+        habitEventsReceived: r.habit_events_received, callsReceived: r.calls_received, documentsReceived: r.documents_received, liveKeys: r.live_keys,
         health: !r.last_heartbeat_at ? 'never-seen' as const
           : Date.now() - +new Date(r.last_heartbeat_at) > day ? 'silent' as const
           : !r.last_vault_export_at || Date.now() - +new Date(r.last_vault_export_at) > 7 * day ? 'no-exports' as const : 'ok' as const,
@@ -179,18 +182,55 @@ export const getLearnerDesktopStatus = pikkuFunc({
   },
 })
 
-export const pairDesktop = pikkuFunc({
-  title: 'Pair a desktop: mint a device key and hand it over as one pairing code and a learner-desktop:// link',
-  description: 'Admin session only (the web app behind its human sign-in). The code carries the key: shown once, never logged. Re-pairing a device revokes its earlier keys.',
-  expose: true, scopes: ['admin'],
-  input: PairDesktopInput, output: PairDesktopOutput,
-  func: async ({ kysely, config, logger, auth }, raw) => {
-    const { clientId } = parseInput(PairDesktopInput, raw)
-    const { key, keyId, userId } = await mintMachineKey(kysely, await auth(), deviceEmail(clientId), `device:${clientId}`)
-    // One live code per device: a code shown earlier (and perhaps left on a screen or in a chat) stops working.
-    const revoked = (await kysely.deleteFrom('apikey').where('referenceId', '=', userId).where('id', '!=', keyId).executeTakeFirst()).numDeletedRows
-    logger.info({ event: 'desktop-pairing-code-issued', clientId, keyId, earlierKeysRevoked: Number(revoked) })
-    return { clientId, pairingCode: pairingCode({ apiUrl: config.endpoints.apiBase, clientId, apiKey: key }) }
+/**
+ * Pairing, last step (docs/specs/server-desktop-pairing.md): the pairing session Better Auth's device token endpoint
+ * issued after an admin (or, for a test device, the CI minter) approved the code, exchanged for the device's own
+ * long-lived API key. Restart-proof without a workflow, because every effect is in this database and re-runnable:
+ * the key is minted first, then ONE transaction signs the pairing session out and, only if this call is the one that
+ * did, revokes every other key of the device (an earlier pairing's, or one a killed attempt minted); a call that finds
+ * the session already gone deletes its own key. So a kill at any point, or two calls at once, end with one live key.
+ */
+/** The pairing session's client id must be the one asked for: a session approved for one device never acts for another. */
+const pairedFor = (session: Session, clientId: string) => {
+  if (session.pairing?.clientId !== clientId) throw new ForbiddenError(`this pairing session was approved for ${session.pairing?.clientId ?? 'no device'}, not ${clientId}`)
+  return session.pairing.sessionId
+}
+
+export const exchangeDeviceSession = pikkuFunc({
+  title: 'Exchange an approved pairing session for the device\'s API key, revoking every other key of the device',
+  description: 'Pairing session (Bearer) only, for its own client id. Repeatable until confirmDeviceKey: each call leaves exactly one live key, the one it returns. The key is returned once and never logged.',
+  expose: true, scopes: ['pairing'],
+  input: ExchangeDeviceSessionInput, output: ExchangeDeviceSessionOutput,
+  func: async ({ kysely, logger, auth }, raw, { session }) => {
+    const { clientId } = parseInput(ExchangeDeviceSessionInput, raw)
+    const sessionId = pairedFor(session, clientId)
+    const test = TestClientId.safeParse(clientId).success
+    if (test && !await kysely.selectFrom('learnerTestDevices').select('clientId').where('clientId', '=', clientId)
+      .where('revokedAt', 'is', null).where('expiresAt', '>', new Date()).executeTakeFirst()) throw new NotFoundError(`${clientId} is not a live test device`)
+    // A test device's user exists from its approval (createTestDevice); never recreate one a sweep purged.
+    const { key, keyId, userId } = await mintMachineKey(kysely, await auth(), deviceEmail(clientId), `device:${clientId}`, !test)
+    // On the pairing session's row lock: a confirm that signed it out first wins, and this key is dropped.
+    const revoked = await kysely.transaction().execute(async (trx) => {
+      const live = await trx.selectFrom('session').select('id').where('id', '=', sessionId).forUpdate().executeTakeFirst()
+      const doomed = trx.deleteFrom('apikey').where('referenceId', '=', userId)
+      return live ? Number((await doomed.where('id', '!=', keyId).executeTakeFirst()).numDeletedRows) : (await doomed.where('id', '=', keyId).execute(), null)
+    })
+    if (revoked === null) throw new UnauthorizedError('This pairing was already confirmed: pair again')
+    logger.info({ event: 'device-paired', clientId, keyId, otherKeysRevoked: revoked })
+    return { clientId, apiKey: key }
+  },
+})
+
+export const confirmDeviceKey = pikkuFunc({
+  title: 'The device stored its key: sign the pairing session out',
+  description: 'Pairing session (Bearer) only, for its own client id. After it, no exchange can replace the key.',
+  expose: true, scopes: ['pairing'],
+  input: ConfirmDeviceKeyInput, output: ConfirmDeviceKeyOutput,
+  func: async ({ kysely, logger }, raw, { session }) => {
+    const { clientId } = parseInput(ConfirmDeviceKeyInput, raw)
+    await kysely.deleteFrom('session').where('id', '=', pairedFor(session, clientId)).execute()
+    logger.info({ event: 'device-key-confirmed', clientId })
+    return { clientId }
   },
 })
 

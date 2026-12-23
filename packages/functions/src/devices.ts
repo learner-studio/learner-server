@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { CompiledQuery, type Kysely } from 'kysely'
-import type { z } from 'zod'
-import { PairingPayload } from '@learner/contract'
 import type { DB } from '@learner/core/db/db.types.js'
 import type { DatabaseHandle } from '@learner/core/db/handle.js'
 import { NotFoundError } from '@learner/core/runtime/errors.js'
@@ -9,13 +7,9 @@ import type { Auth } from './auth.js'
 
 /**
  * Machine credentials and test devices (docs/specs/server-desktop-pairing.md, round 2).
- * The one place a device or CI key is minted (mint-api-key.ts, pairDesktop, createTestDevice)
+ * The one place a device or CI key is minted (mint-api-key.ts, exchangeDeviceSession)
  * and the one place a test device and everything it wrote is deleted.
  */
-
-/** `learner-pair-v1:<base64url(JSON payload)>`. It carries the key: return it, never log it. */
-export const pairingCode = (payload: z.infer<typeof PairingPayload>): string =>
-  `learner-pair-v1:${Buffer.from(JSON.stringify(PairingPayload.parse(payload))).toString('base64url')}`
 
 /**
  * One more API key for a machine user (`<clientId>@devices…` or the CI minter), creating the user when absent
