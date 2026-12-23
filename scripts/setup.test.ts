@@ -35,6 +35,10 @@ describe('server install: settings and units', () => {
     expect(first).toMatchObject({ LEARNER_PORT: '3010', LEARNER_PUBLIC_API_URL: 'https://learner.example.org/learner-api', LEARNER_SCHEDULES_ENABLED: 'true', LEARNING_ANTHROPIC_LOG_ROOT: '/home/ada/.claude/projects' })
     expect(first.BETTER_AUTH_SECRET).toMatch(/^[0-9a-f]{64}$/)
     expect({ ...first, ...settings({}, first, '/home/ada') }).toEqual(first)
+    // A new port moves a loopback URL with it, and leaves a public one alone.
+    expect(settings({ port: 3022 }, first, '/home/ada')).toMatchObject({ LEARNER_PORT: '3022', LEARNER_PUBLIC_API_URL: 'https://learner.example.org/learner-api' })
+    const local = settings({ adminEmail: 'ada@example.org' }, {}, '/home/ada')
+    expect(settings({ port: 3022 }, local, '/home/ada').LEARNER_PUBLIC_API_URL).toBe('http://127.0.0.1:3022')
     expect(() => settings({}, {}, '/root')).toThrow('--admin-email')
   })
 

@@ -40,11 +40,13 @@ if (process.argv.includes('--status')) {
 const fail = (message: string): never => { console.error(`learner-upload: ${message}`); process.exit(2) }
 const serverUrl = process.env.LEARNER_URL ?? settings.serverUrl ?? fail(`no serverUrl (set it in ${configPath} or LEARNER_URL)`)
 const clientId = process.env.LEARNER_CLIENT_ID ?? settings.clientId ?? fail(`no clientId (set it in ${configPath} or LEARNER_CLIENT_ID)`)
-const apiKey = process.env.LEARNER_API_KEY ?? await (async () => {
+// Read for every call: pairing again replaces the key under a running service.
+const apiKey = async () => process.env.LEARNER_API_KEY ?? await (async () => {
   const keyFile = expand(settings.keyFile ?? '~/.learner/device-key.env')
   const text = await readFile(keyFile, 'utf8').catch(() => fail(`cannot read key file ${keyFile}`))
   return text.match(/^LEARNER_API_KEY=(.+)$/m)?.[1]?.trim().replace(/^['"]|['"]$/g, '') ?? fail(`no LEARNER_API_KEY= line in ${keyFile}`)
 })()
+await apiKey()
 
 const intervalSeconds = Number(arg('--interval') ?? 30)
 if (!Number.isFinite(intervalSeconds) || intervalSeconds < 1) fail(`--interval must be a number of seconds >= 1, got ${arg('--interval')}`)
@@ -57,7 +59,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => co
 
 try {
   const status = await runUploader({
-    rpc: createLearnerClient({ baseUrl: serverUrl.replace(/\/$/, ''), apiKey }),
+    rpc: async (...call) => createLearnerClient({ baseUrl: serverUrl.replace(/\/$/, ''), apiKey: await apiKey() })(...call),
     clientId, stateDir,
     roots: { claude: expand(process.env.LEARNER_CLAUDE_ROOT ?? settings.claudeRoot ?? '~/.claude/projects'), codex: expand(process.env.LEARNER_CODEX_ROOT ?? settings.codexRoot ?? '~/.codex/sessions') },
     ...(process.env.LEARNER_UPLOAD_CHUNK_BYTES ? { maxChunkBytes: Number(process.env.LEARNER_UPLOAD_CHUNK_BYTES) } : {}),

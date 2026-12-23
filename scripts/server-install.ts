@@ -39,8 +39,10 @@ const unitPath = (unit: string) => `/etc/systemd/system/${unit}.service`
 export function settings(flags: ServerFlags, current: Record<string, string>, home: string): Record<string, string> {
   const adminEmail = (flags.adminEmail ?? current.LEARNER_ADMIN_EMAILS)?.trim()
   if (!adminEmail || !/^[^\s@,]+@[^\s@,]+(,[^\s@,]+@[^\s@,]+)*$/.test(adminEmail)) throw new Error('--admin-email is required: the email of the person who owns this server')
+  // A loopback URL follows the port; a public one stays.
+  const url = current.LEARNER_PUBLIC_API_URL === `http://127.0.0.1:${current.LEARNER_PORT}` ? undefined : current.LEARNER_PUBLIC_API_URL
   const { env } = render({
-    port: flags.port ?? Number(current.LEARNER_PORT ?? 3010), apiUrl: flags.apiUrl ?? (flags.port ? undefined : current.LEARNER_PUBLIC_API_URL),
+    port: flags.port ?? Number(current.LEARNER_PORT ?? 3010), apiUrl: flags.apiUrl ?? url,
     webUrl: flags.webUrl ?? current.LEARNER_WEB_URL, growthbook: false,
   })
   const schedules = flags.schedules === undefined ? {} : Object.fromEntries(
