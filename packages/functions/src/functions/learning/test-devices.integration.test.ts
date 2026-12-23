@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { Client } from 'pg'
 import { DEVICE_GRANT_TYPE, DeviceCodeResponse, DeviceTokenResponse } from '@learner/contract'
@@ -595,6 +595,60 @@ describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
     expect(await sessionOf(old.key)).toBeUndefined()
     await removeDevice('td-crash')
   }, 30_000)
+
+  // Restart safety (docs/operations/restart-safety.md): asApprover signs the approver in for one minute. Killed mid-call
+  // (held on the code's row lock, after the plugin read that session), nothing signs it out, so the minute must hold: Better
+  // Auth would otherwise slide it to 7 days on that read. decidePairing is held at the approval, createTestDevice at the claim.
+  for (const caller of ['decidePairing', 'createTestDevice'] as const) for (const signal of ['SIGKILL', 'SIGTERM'] as const) test(`${caller} killed mid-call (${signal}) leaves no approver session past its minute`, async () => {
+    const isTest = caller === 'createTestDevice'
+    const approver = isTest ? ciMint : (await sessionOf((await mintMachineKey(db.kysely, auth, ADMIN, 'td-key')).key))!
+    const clientId = isTest ? testId('kill') : 'td-kill'
+    const code = await requestCode(clientId)
+    if (!isTest) await out(call(decidePairing, services, { userCode: code.user_code, action: 'look-up' }, ctx(approver)))
+    const known = (await metaDbQuery<{ id: string }>(`SELECT id FROM session WHERE user_id = $1`, [approver.userId])).rows.map((r) => r.id)
+    const blocker = new Client({ connectionString: process.env.TEST_DATABASE_URL })
+    await blocker.connect()
+    await blocker.query('BEGIN')
+    await blocker.query('SELECT 1 FROM device_code WHERE device_code = $1 FOR UPDATE', [code.device_code])
+    const app = `td-${caller}-${signal}`
+    const input = { userCode: code.user_code, ...(isTest ? { ttlMinutes: 5 } : { action: 'approve' }) }
+    const child = Bun.spawn(['bun', '-e', `
+      const { createDatabase } = await import(${JSON.stringify(join(import.meta.dir, '../../../../core/src/db/handle.ts'))})
+      const { createAuth } = await import(${JSON.stringify(join(import.meta.dir, '../../auth.ts'))})
+      const { ${caller} } = await import(${JSON.stringify(join(import.meta.dir, isTest ? './test-devices.function.ts' : './learner-desktop.function.ts'))})
+      const db = createDatabase(process.env.TEST_DATABASE_URL, { max: 1, applicationName: ${JSON.stringify(app)} })
+      const auth = createAuth(db.kysely, ${JSON.stringify(authConfig)}, ${JSON.stringify(secret)})
+      const logger = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} }
+      await ${caller}.func({ db, kysely: db.kysely, logger, auth: async () => auth }, ${JSON.stringify(input)}, { session: ${JSON.stringify(approver)} })`],
+    { env: process.env, stdout: 'ignore', stderr: 'ignore' })
+    const waiting = async () => (await metaDbQuery(`SELECT 1 FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'`, [app])).rowCount > 0
+    for (let i = 0; !(await waiting()); i++) { if (i > 300) throw new Error(`${caller} never reached the code's row`); await Bun.sleep(50) }
+    child.kill(signal)
+    await child.exited
+    await blocker.query('ROLLBACK')
+    await blocker.end()
+    for (let i = 0; (await metaDbQuery(`SELECT 1 FROM pg_stat_activity WHERE application_name = $1`, [app])).rowCount > 0; i++) { if (i > 200) throw new Error('backend lingered'); await Bun.sleep(50) }
+    // The kill left the sign-in behind, live. A minute later (its clock moved, not waited for) it is refused.
+    const left = (await metaDbQuery<{ id: string; token: string }>(`SELECT id, token FROM session WHERE user_id = $1 AND NOT id = ANY($2)`, [approver.userId, known])).rows
+    expect(left.length).toBe(1)
+    await metaDbQuery(`UPDATE session SET expires_at = expires_at - interval '61 seconds', created_at = created_at - interval '61 seconds', updated_at = updated_at - interval '61 seconds' WHERE id = $1`, [left[0]!.id])
+    const headers = new Headers({ authorization: `Bearer ${left[0]!.token}` })
+    const next = await requestCode(isTest ? testId('after') : 'td-after')
+    await expect(decide(headers, next.user_code)).rejects.toMatchObject({ status: 'FORBIDDEN' })
+    expect(await auth.api.getSession({ headers })).toBeNull()
+  }, 30_000)
+
+  test('a person\'s sign-in still slides on use, on the approval endpoints too', async () => {
+    const token = (await signedIn(ADMIN)).get('authorization')!.slice(7)
+    const cookie = `better-auth.session_token=${encodeURIComponent(`${token}.${createHmac('sha256', secret).update(token).digest('base64')}`)}`
+    const code = await requestCode('td-slide')
+    for (const path of ['/get-session', `/device?user_code=${code.user_code}`]) {
+      await metaDbQuery(`UPDATE session SET expires_at = now() + interval '1 hour' WHERE token = $1`, [token])
+      expect([path, (await http(path, undefined, { cookie })).status]).toEqual([path, 200])
+      expect((await metaDbQuery<{ slid: boolean }>(`SELECT expires_at > now() + interval '6 days' AS slid FROM session WHERE token = $1`, [token])).rows[0]?.slid).toBe(true)
+    }
+    await metaDbQuery(`DELETE FROM session WHERE token = $1`, [token])
+  })
 
   // Restart safety (docs/operations/restart-safety.md): revoke and sweep are one transaction with no outside
   // effect. Killed mid-purge (held on the user row's lock, after the readings were deleted inside it), the

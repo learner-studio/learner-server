@@ -81,9 +81,9 @@ No test runs by default: pre-push and CI run only the files the reviewer or
 the owner lists in `ci/required-tests.txt` (empty by default). Full
 suite by hand: `bun run test -- --all` ("Which tests run" in `docs/checks.md`).
 
-`main` takes changes only through a PR with a green CI and the owner's
-approval; repo admins bypass that, so direct pushes from the dev box still
-work. `bun run gate` (it needs `/etc/learner/*.env` and a running stack) and
+`main` takes changes only through a PR with a green CI, after an independent
+agent's review; no human approval is needed. Repo admins can bypass the PR rule,
+so direct pushes from the dev box still work. `bun run gate` (it needs `/etc/learner/*.env` and a running stack) and
 `bun run scenarios` (it boots its own on a throwaway Postgres) are in none of
 them: run them by hand before a release.
 
