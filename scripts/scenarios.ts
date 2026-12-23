@@ -132,7 +132,9 @@ const flag = (name: string) => { const i = args.indexOf(name); return i >= 0 ? a
 const PORT = Number(process.env.LEARNER_PORT ?? 3019)
 const BASE = `http://127.0.0.1:${PORT}`
 const url = process.env.DATABASE_URL
-const database = url ? new URL(url).pathname.slice(1) : ''
+// One plain spelling only, the name taken literally: pg, pg-boss and Pikku each parse a URL their own way (escapes, dot
+// segments, PGDATABASE when no name is given), so any other form could open a database this did not check.
+const database = url?.match(/^postgres(?:ql)?:\/\/[^/?#\\\s]+\/(\w+)$/)?.[1] ?? ''
 if (!url || !database.endsWith('_test') || database === 'learner_test') {
   console.error(`scenarios: DATABASE_URL must name a throwaway database (got ${database || 'none'})`)
   process.exit(2)
