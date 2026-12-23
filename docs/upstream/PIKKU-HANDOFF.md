@@ -313,8 +313,8 @@ the root tree's DB types from whatever database it migrated.
 **Learner's workaround (until Pikku's next release).**
 
 - Every call goes through `scripts/pikku.ts`, which adds `-o packages/functions/.pikku`; the scaffold then imports
-  that tree, and codegen fails if `.pikku` holds more than the `backends/`, `sdk/` and `db/` that the
-  CLI writes there regardless.
+  that tree, and codegen fails if `.pikku` holds more than the `sdk/` and `db/` that the CLI writes
+  there regardless.
 - `scripts/migrate.ts` passes `-o` to a temporary directory.
 - The deploy clears both locations.
 

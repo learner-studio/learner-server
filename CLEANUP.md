@@ -239,7 +239,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Gate: in Pikku: one generated tree per project, and the scaffold imports the main package's.
     · Status: stopgap (ALL-227). Every call runs through `learner/scripts/pikku.ts`, which adds
       `-o packages/functions/.pikku`; the scaffold imports that tree, and codegen fails on anything in `learner/.pikku`
-      beyond the `backends/`, `sdk/` and (since 0.12.225) `db/` that the CLI writes regardless. Delete it with Pikku's next release.
+      beyond what the CLI writes there regardless (`sdk/` and `db/` since 0.12.225). Delete it with Pikku's next release.
 33. **An index of learner's on Pikku's `workflow_runs`** (`0050_workflow_runs_parent_step_index.sql`), for the kysely
     patch's child adoption lookup (`adoptChildRun`, docs/upstream/pikku-workflow-fanout-double-child.md) by `wire::jsonb->>'parentStepId'`.
     · Hurt: Pikku's schema is Pikku's; a later Pikku migration that rewrites `wire` or the table must keep it.

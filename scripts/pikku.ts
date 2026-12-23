@@ -12,14 +12,13 @@ const ROOT = join(import.meta.dir, '..')
 export const PIKKU_CLI = join(ROOT, 'node_modules/@pikku/cli/dist/bin/pikku.js')
 const PIKKU_OUT_DIR = 'packages/functions/.pikku'
 
-/** `bun` argv for one `pikku` call from the repository root, its output pinned to PIKKU_OUT_DIR. Not `deploy`: it reads backends/,
- * which `pikku all` writes under .pikku whatever -o says. */
-export const pikkuArgv = (args: readonly string[]) => [PIKKU_CLI, ...args, ...(args[0] === 'deploy' ? [] : ['-o', PIKKU_OUT_DIR])]
+/** `bun` argv for one `pikku` call from the repository root, its output pinned to PIKKU_OUT_DIR. */
+export const pikkuArgv = (args: readonly string[]) => [PIKKU_CLI, ...args, '-o', PIKKU_OUT_DIR]
 
-/** Throws if .pikku holds a tree: a call ran without `-o`. `pikku all` writes backends/ and sdk/ there anyway, and every
+/** Throws if .pikku holds a tree: a call ran without `-o`. `pikku all` writes sdk/ there anyway, and every
  * command that loads db/tables.ts its `#pikku/db` forwarder, db/index.ts. */
 export function assertNoStrayRootPikku() {
-  const stray = (() => { try { return readdirSync(join(ROOT, '.pikku')) } catch { return [] } })().filter((e) => !['backends', 'sdk', 'db'].includes(e))
+  const stray = (() => { try { return readdirSync(join(ROOT, '.pikku')) } catch { return [] } })().filter((e) => !['sdk', 'db'].includes(e))
   if (stray.length) throw new Error(`.pikku holds ${stray.join(', ')}: a pikku call ran without -o. Run pikku as \`bun scripts/pikku.ts <args>\` from the repository root, then delete .pikku.`)
 }
 

@@ -9,7 +9,7 @@ apps/web/playwright-report/
 .claude/
 /install-out/
 
-# `pikku all` writes backends/ and sdk/ here whatever -o says; anything else fails codegen (scripts/pikku.ts).
+# The CLI writes sdk/ and db/ here whatever -o says; anything else fails codegen (scripts/pikku.ts).
 /.pikku/
 /db/annotations.gen.json
 # `bun run build:release` (Pikku's standalone build)
