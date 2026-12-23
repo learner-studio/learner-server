@@ -6,16 +6,19 @@
 #            seed's key minting). Never a server.
 FROM oven/bun:1.4.4 AS tools
 WORKDIR /app
-COPY package.json bun.lock bunfig.toml tsconfig.json tsconfig.base.json ./
+COPY package.json bun.lock bunfig.toml tsconfig.json tsconfig.base.json pikku.config.json config.ts ./
 COPY patches patches
-COPY studio/apps/web/package.json studio/apps/web/
-COPY learner learner
+COPY apps/web/package.json apps/web/
+COPY packages packages
+COPY clients clients
+COPY scripts scripts
+COPY db db
 # Installing runs the functions package's `prepare`: Pikku's codegen, red on any CLI diagnostic.
 RUN bun install --frozen-lockfile && bun run build:release
 
 FROM oven/bun:1.4.4-slim AS release
 WORKDIR /app
-COPY --from=tools /app/learner/.deploy/standalone/project-dist/project /app/learner
-COPY --from=tools /app/learner/.deploy/standalone/project-dist/db /app/db
+COPY --from=tools /app/.deploy/standalone/project-dist/project /app/learner
+COPY --from=tools /app/.deploy/standalone/project-dist/db /app/db
 ENV HOST=0.0.0.0 NODE_ENV=production
 CMD ["/app/learner"]

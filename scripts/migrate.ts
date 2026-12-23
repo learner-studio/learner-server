@@ -1,7 +1,7 @@
-// `pikku db migrate` on one database: applies learner/db/postgres and records each file in `sql_migrations`.
-//   bun learner/scripts/migrate.ts            DATABASE_URL
-//   bun learner/scripts/migrate.ts --test     TEST_DATABASE_URL
-//   bun learner/scripts/migrate.ts --sim      learner_sim on DATABASE_URL's server (docs/specs/simulated-learner-experiment.md)
+// `pikku db migrate` on one database: applies db/postgres and records each file in `sql_migrations`.
+//   bun scripts/migrate.ts            DATABASE_URL
+//   bun scripts/migrate.ts --test     TEST_DATABASE_URL
+//   bun scripts/migrate.ts --sim      learner_sim on DATABASE_URL's server (docs/specs/simulated-learner-experiment.md)
 // A database the old runner migrated (ledger `learner_migrations`, before ALL-41) adopts that ledger first, once, in
 // one transaction: every name it recorded goes into `sql_migrations` with its file's hash, and the old ledger is
 // dropped. So any old-runner database, at any commit, migrates with this one command; `pikku db migrate` then
@@ -48,7 +48,7 @@ export async function migrate(url: string): Promise<void> {
   // the same pending file and failing on the ledger's primary key. A session lock, released when this client ends.
   const lock = new Client({ connectionString: url })
   await lock.connect()
-  // `db migrate` writes generated db types too; they go to a temporary directory (CLEANUP #32), never learner/.pikku.
+  // `db migrate` writes generated db types too; they go to a temporary directory (CLEANUP #32), never .pikku.
   const out = mkdtempSync(join(tmpdir(), 'learner-migrate-'))
   try {
     await lock.query(`SELECT pg_advisory_lock(hashtext('learner-migrate'))`)

@@ -89,7 +89,7 @@ const env: NodeJS.ProcessEnv = {
   PIKKU_INSPECTOR: 'go', LEARNER_RUNTIME_ROLE: 'api', LEARNER_PORT: String(apiPort), DATABASE_URL: testDb,
   LEARNER_PIKKU_PGBOSS_SCHEMA: 'learner_boss_pairing', LEARNER_SCHEDULES_ENABLED: 'false',
   LEARNER_PUBLIC_API_URL: apiUrl, LEARNER_TRANSCRIPT_UPLOAD_ROOT: join(work, 'uploads'),
-  ...(topology === 'same-machine' ? { LEARNER_WEB_DIST: join(ROOT, '../studio/apps/web/dist') } : {}),
+  ...(topology === 'same-machine' ? { LEARNER_WEB_DIST: join(ROOT, 'apps/web/dist') } : {}),
 }
 // The learner a real device key acts for (LEARNER_ADMIN_EMAILS' first account): a throwaway user on the test
 // database, so the Claude Code hook's round trip (--check step 9, and learner-desktop's own e2e) has someone to

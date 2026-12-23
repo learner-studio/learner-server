@@ -2,7 +2,7 @@
 # Learner cutover, second operator-run part: after deploy/install.sh (units, nginx, schedules flag,
 # old worker stopped, hooks repointed). Re-copies the Learning data, verifies it, starts Learner
 # PAUSED and smokes it through the public URL. Prints no secret; stops at the first failure.
-#   bash /root/learner/learner/deploy/cutover.sh
+#   bash /root/learner/deploy/cutover.sh
 set -euo pipefail
 cd /root/learner
 ts=$(date +%Y%m%d%H%M%S)

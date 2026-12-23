@@ -128,9 +128,9 @@ export function simRunRefusal(database: string, configs: Config[]): string | nul
   return null
 }
 
-/** The frozen tree (review 3 B1, review 7 S7): every package, the root manifests and the spec. Pathspecs from the learner
- * project's folder; the manifests are the workspace root's (`:(top)`). */
-export const SIM_FROZEN_PATHS = ['packages', ':(top)package.json', ':(top)bun.lock', 'docs/specs/simulated-learner-experiment.md']
+/** The frozen tree (review 3 B1, review 7 S7): every package, the root manifests and the spec. Pathspecs from the
+ * repository root. */
+export const SIM_FROZEN_PATHS = ['packages', 'package.json', 'bun.lock', 'docs/specs/simulated-learner-experiment.md']
 const REPO = join(import.meta.dirname, '../../../../..')
 /** The environment without GIT_* variables: a git hook exports GIT_DIR and GIT_INDEX_FILE, which would point `git -C`
  * at the hook's repository instead of `cwd` (a pre-commit test once committed its fixture to the real branch). */
@@ -148,12 +148,9 @@ export function frozenSimState(commit: string, cwd = REPO): FrozenState {
   if (!known || known.exitCode !== 0) return { ok: false, error: `commit ${commit} is not in this checkout` }
   const diff = git(['diff', '--name-only', commit, '--', ...SIM_FROZEN_PATHS])
   const untracked = git(['ls-files', '--full-name', '--others', '--exclude-standard', '--', ...SIM_FROZEN_PATHS])
-  const prefix = git(['rev-parse', '--show-prefix'])
-  if (!diff || diff.exitCode !== 0 || !untracked || untracked.exitCode !== 0 || !prefix || prefix.exitCode !== 0)
+  if (!diff || diff.exitCode !== 0 || !untracked || untracked.exitCode !== 0)
     return { ok: false, error: `git cannot read the frozen paths against ${commit} (${(diff?.exitCode ? diff : untracked)?.stderr.toString().trim().split('\n')[0] ?? 'git did not run'})` }
-  // git names files from the repository's top; the scope lists name them from the project's folder (`packages/…`).
-  const project = prefix.stdout.toString().trim()
-  return { ok: true, files: [...diff.stdout.toString().split('\n'), ...untracked.stdout.toString().split('\n')].filter(Boolean).map((f) => (f.startsWith(project) ? f.slice(project.length) : f)) }
+  return { ok: true, files: [...diff.stdout.toString().split('\n'), ...untracked.stdout.toString().split('\n')].filter(Boolean) }
 }
 /** The frozen-path differences as text for a refusal or the integrity line; the state's error when git cannot say. */
 const frozenProblem = (x: FrozenState) => (x.ok ? (x.files.length ? x.files.join(', ') : null) : `the frozen tree cannot be checked: ${x.error}`)

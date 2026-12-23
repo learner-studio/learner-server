@@ -6,6 +6,7 @@
     "packages/functions": "@learner/functions"
   },
   "ignoreFiles": [
+    "apps/**",
     "**/*.test.ts",
     "**/*.spec.ts",
     "**/*.fixture.ts",

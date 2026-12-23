@@ -27,5 +27,5 @@ Before the idle-run query, the sweep finds every unsettled step of a running run
 
 ## Regression tests in learner
 
-`learner/packages/functions/test/pikku-patches.test.ts`, "recovery tells a parent whose child settled without telling it (fix b, #31)". They fail on
+`packages/functions/test/pikku-patches.test.ts`, "recovery tells a parent whose child settled without telling it (fix b, #31)". They fail on
 the unpatched package and pass with the patch.

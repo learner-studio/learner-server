@@ -26,7 +26,7 @@ too: the pass tells the step, resumes the run, and the unwind finishes.
 
 ## Regression tests in learner
 
-`learner/packages/functions/test/pikku-patches.test.ts`:
+`packages/functions/test/pikku-patches.test.ts`:
 
 - "a worker killed mid-unwind (a compensate step running, no lease): the compensating run is listed (#31)". Without
   the `findIdleRunIds` change the run is not listed, so nothing drives it again.

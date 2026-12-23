@@ -8,7 +8,7 @@ After=network.target learner-api.service
 
 [Service]
 Type=simple
-WorkingDirectory=/root/learner/studio/apps/web
+WorkingDirectory=/root/learner/apps/web
 Environment=HOME=/root
 Environment=PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=LEARNER_WEB_BASE=/learner/

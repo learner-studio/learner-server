@@ -11,7 +11,7 @@
 import { isTerminalStatus } from '@learner/core/lib/workflow/workflow-runs.js'
 import { pikkuFeature, pikkuScenario } from '#pikku/scenarios'
 
-const NEEDS = 'needs the runner\'s seeded run: run it with `bun learner/scripts/scenarios.ts`'
+const NEEDS = 'needs the runner\'s seeded run: run it with `bun scripts/scenarios.ts`'
 const seeded = (name: string) => {
   const id = (JSON.parse(process.env.LEARNER_SCENARIO_RUNS ?? '{}') as Record<string, string>)[name]
   if (!id) throw new Error(`no seeded ${name} run: the scenario ${NEEDS}`)

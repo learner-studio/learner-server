@@ -6,7 +6,7 @@ has a bug, lacks an option, or behaves differently from its docs. Each item give
 around it, and what the fix in Pikku would be, so the workaround can be deleted.
 
 The reader is the Pikku agent. This file is self-contained: the three patches are reproduced verbatim in section 3.
-The upstream drafts (`learner/docs/upstream/pikku-*.md` in the Learner repo) are folded into the items below.
+The upstream drafts (`docs/upstream/pikku-*.md` in the Learner repo) are folded into the items below.
 
 ## 1. Versions
 
@@ -397,7 +397,7 @@ started from a step names its parent. Learner used to work around this with a `P
 - A wire that names its own `parentRunId` keeps it.
 - With no `options.wire`, nothing changes.
 
-**Regression test.** `learner/packages/functions/test/pikku-patches.test.ts`, "rpc.startWorkflow from inside a step names that step's run as the
+**Regression test.** `packages/functions/test/pikku-patches.test.ts`, "rpc.startWorkflow from inside a step names that step's run as the
 parent, even with an explicit wire". It fails unpatched and passes patched.
 
 ### 4.2 Concurrent orchestration passes of one run renumber its looped steps (core patch)
@@ -414,7 +414,7 @@ arrival order, through a per-run promise chain (`this.runPasses`). A failed pass
 Other processes have their own contexts and are fenced by the run lease. A cleaner upstream fix would take the lease
 before `beginReplay`, or give each pass its own replay context.
 
-**Regression test.** `learner/packages/functions/test/workflow-orchestration-serial.test.ts`:
+**Regression test.** `packages/functions/test/workflow-orchestration-serial.test.ts`:
 
 - Three passes of one run never overlap and run in order.
 - Passes of different runs still overlap.
@@ -446,7 +446,7 @@ The result is merged with the original idle-run query (`findIdleRunIds`).
 **Upstream suggestion.** Make the child's settle and the parent step's update one transaction. Failing that, treat
 "step has a settled child" as not in flight in the recovery query.
 
-**Regression tests.** In `learner/packages/functions/test/pikku-patches.test.ts`, "recovery tells a parent whose child settled without telling it".
+**Regression tests.** In `packages/functions/test/pikku-patches.test.ts`, "recovery tells a parent whose child settled without telling it".
 
 ### 4.4 A fan-out of child workflows starts children twice (kysely patch)
 
@@ -530,8 +530,8 @@ These have no patch. Each workaround is Learner code that should be deleted once
 **What happens.** A step's retry is `setStepError`, then `createRetryAttempt` (in core's `workflow-step-retry.js`).
 A process that dies between the two leaves the step `failed` with attempts left, and replay then fails the whole run.
 
-**Learner's workaround.** The worker lifecycle's `beforeStart` (`learner/packages/functions/src/lifecycle.ts`) calls
-`retryInterruptedSteps` (`learner/packages/core/src/lib/workflow/workflow-runs.ts`) under Learner's role fence, before
+**Learner's workaround.** The worker lifecycle's `beforeStart` (`packages/functions/src/lifecycle.ts`) calls
+`retryInterruptedSteps` (`packages/core/src/lib/workflow/workflow-runs.ts`) under Learner's role fence, before
 Pikku's recovery:
 
 ```ts
@@ -547,7 +547,7 @@ for (let offset = 0, page; (page = await workflowRunService.listRuns({ status: '
 - Make the two writes one.
 - Have replay take back a `failed` step with attempts left.
 
-**Guard test.** `learner/packages/core/src/lib/workflow/workflow-runs.test.ts`, "a step left failed between its error
+**Guard test.** `packages/core/src/lib/workflow/workflow-runs.test.ts`, "a step left failed between its error
 and its retry write gets its retry".
 
 ### 5.2 The standalone build starts `schedulerService` everywhere and stops it in the wrong order (#29)
@@ -559,7 +559,7 @@ the pg-boss scheduler's `stop()` ran after pg-boss had closed ("Database not ope
 Unfixed, the release API (and a worker with schedules disabled) would have run every schedule, ahead of the
 worker's fence.
 
-**Learner's workaround** (in `learner/packages/functions/src/platform-services.ts`, the pg-boss platform module):
+**Learner's workaround** (in `packages/functions/src/platform-services.ts`, the pg-boss platform module):
 
 ```ts
 const schedulerService = factory.getSchedulerService()
@@ -655,7 +655,7 @@ the root tree's DB types from whatever database it migrated.
 **Learner's workaround (until Pikku's next release).**
 
 - Every call goes through `scripts/pikku.ts`, which adds `-o packages/functions/.pikku`; the scaffold then imports
-  that tree, and codegen fails if `learner/.pikku` holds more than the `backends/` and `sdk/` that `pikku all`
+  that tree, and codegen fails if `.pikku` holds more than the `backends/` and `sdk/` that `pikku all`
   writes there regardless.
 - `scripts/migrate.ts` passes `-o` to a temporary directory.
 - The deploy clears both locations.

@@ -11,7 +11,7 @@ export const spacedRepetitionScenario = pikkuScenario({
   description: 'Every fixture case gets the review the policy predicts, at every hop distance, and the run cleans up after itself.',
   tags: ['experiments'],
   func: async (_services, _data, { scenario, virtualUsers }) => {
-    if (!virtualUsers?.operator) throw new Error('spacedRepetitionScenario needs the operator virtual user: run it with `bun learner/scripts/scenarios.ts`')
+    if (!virtualUsers?.operator) throw new Error('spacedRepetitionScenario needs the operator virtual user: run it with `bun scripts/scenarios.ts`')
     const started = await scenario.do('starts the spaced-repetition experiment', 'startSpacedRepetitionExperiment', { runId: crypto.randomUUID() }, { virtualUser: virtualUsers.operator })
     const run = await scenario.expectEventually('the experiment finishes', 'getSpacedRepetitionExperiment', started,
       (r) => isTerminalStatus(r.status), { virtualUser: virtualUsers.operator, within: '5m', interval: '2s' })

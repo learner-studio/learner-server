@@ -12,7 +12,7 @@ export const workerCrashScenario = pikkuScenario({
   description: 'The worker probe: identity step, a 5 s durable sleep, identity step. Run by scripts/scenarios.ts, which kills the worker mid-step.',
   tags: ['crash-probe'],
   func: async (_services, _data, { scenario, virtualUsers }) => {
-    if (!virtualUsers?.operator) throw new Error('workerCrashScenario needs the operator virtual user: run it with `bun learner/scripts/scenarios.ts`')
+    if (!virtualUsers?.operator) throw new Error('workerCrashScenario needs the operator virtual user: run it with `bun scripts/scenarios.ts`')
     const probe = await scenario.do('starts a worker probe', 'startLearningWorkerProbe', { delay: '5s' }, { virtualUser: virtualUsers.operator })
     // A killed worker's step is re-run once its lease lapses (60 s) and a recovery pass sees it.
     const done = await scenario.expectEventually('the probe completes on its own', 'getLearningWorkerProbe', { runId: probe.runId },

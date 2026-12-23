@@ -1,7 +1,7 @@
 // The one way to move the dev box's checkout (/root/learner) to origin/main (restart-safety.md, "Deploys"). Every
 // command runs at the repository root (/root/learner), where the lockfile and the `migrate` script are:
 //
-//   bun run deploy        (bun --env-file=db.env --env-file=learner.env learner/scripts/deploy.ts: the drain reads the
+//   bun run deploy        (bun --env-file=db.env --env-file=learner.env scripts/deploy.ts: the drain reads the
 //                         database; the health probe reads LEARNER_PORT where the API unit does)
 //   systemd-run --wait --collect --unit learner-deploy --working-directory=/root/learner --setenv=HOME=/root \
 //     -p 'ExecStopPost=/bin/sh -c "[ $$EXIT_STATUS = 0 ] || { systemctl restart learner-worker; systemctl start learner-api; }"' \
@@ -19,9 +19,9 @@
 //    schedules everything again) and start the API: the system is back as it was, and the deploy exits 1.
 //    LEARNER_DEPLOY_DRAIN_SECONDS=0 skips the drain (an urgent fix that must not wait for a long run).
 // 2. Stop both units (the worker's SIGTERM hands in-flight steps over, restart-safe), so their watchers never run the
-//    new source on the old node_modules. Then: fast-forward pull, clear the git-ignored generated trees (learner/packages/functions/.pikku:
-//    a CLI change can leave it stale; learner/.pikku: an older checkout wrote a full tree there, which codegen now
-//    refuses), `bun install --frozen-lockfile` (its prepare writes the tree again) and `bun run migrate` (learner/scripts/migrate.ts: `pikku db migrate`, adopting an
+//    new source on the old node_modules. Then: fast-forward pull, clear the git-ignored generated trees (packages/functions/.pikku:
+//    a CLI change can leave it stale; .pikku: an older checkout wrote a full tree there, which codegen now
+//    refuses), `bun install --frozen-lockfile` (its prepare writes the tree again) and `bun run migrate` (scripts/migrate.ts: `pikku db migrate`, adopting an
 //    old-runner ledger first). Then
 //    start the API (`pikku dev`, which runs codegen itself) and, once it is healthy, the worker (`pikku dev
 //    --serveOnly`, which only reads .pikku, so it never loads a file the API is still writing); the worker's start
@@ -39,7 +39,7 @@ import { appendFileSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { drain } from '../packages/functions/src/runtime/drain.ts'
 
-const ROOT = join(import.meta.dir, '../..')
+const ROOT = join(import.meta.dir, '..')
 const LOG = process.env.LEARNER_DEPLOY_LOG ?? '/var/log/learner/deploy.log'
 const say = (line: string) => { appendFileSync(LOG, `${new Date().toISOString()} ${line}\n`); try { console.error(line) } catch { /* dead tty */ } }
 const logFd = openSync(LOG, 'a')
@@ -107,7 +107,7 @@ sh(['systemctl', 'stop', ...UNITS.toReversed()])
 try {
   sh(['git', 'pull', '--ff-only'])
   try {
-    for (const tree of ['learner/.pikku', 'learner/packages/functions/.pikku']) rmSync(join(ROOT, tree), { recursive: true, force: true })
+    for (const tree of ['.pikku', 'packages/functions/.pikku']) rmSync(join(ROOT, tree), { recursive: true, force: true })
     sh(['bun', 'install', '--frozen-lockfile'])
     sh(['bun', 'run', 'migrate'])
   } catch (error) {

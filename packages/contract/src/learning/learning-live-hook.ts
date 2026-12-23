@@ -26,7 +26,7 @@ export function liveFeedbackContext(packet:z.input<typeof LearningFeedbackBeginP
   return {hookSpecificOutput:{hookEventName:'UserPromptSubmit',additionalContext:[
     'LEARNING LIVE FEEDBACK — submit provisional feedback, then teach through the work in your normal response.',
     // Keep the actionable command and identity first even on a broken consumer.
-    options.submissionCommand ?? '/usr/bin/bun /root/learner/learner/clients/hook/src/index.ts --submit',
+    options.submissionCommand ?? '/usr/bin/bun /root/learner/clients/hook/src/index.ts --submit',
     `Submission identity: ${JSON.stringify({sessionId,turnId:packet.turnId,catalogVersion:packet.catalogVersion})}`,
     TASK_TEACHING_DEFAULT,
     'ASSESS CONSERVATIVELY: Questions, requests and approvals alone are mention/task_context with not_assessed, unless their actual wording also demonstrates reasoning, a distinction, prediction or application. An unstated detail is unobserved, not a proven remainingGap. Automated notifications and teammate reports are not human learner evidence. Keep the existing structured JSON schema unchanged.',

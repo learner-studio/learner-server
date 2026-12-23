@@ -18,5 +18,5 @@ pass releases the run for the next one. Other processes have their own contexts 
 
 ## Regression test in learner
 
-`learner/packages/functions/test/workflow-orchestration-serial.test.ts`, on the stock `PgKyselyWorkflowService`:
+`packages/functions/test/workflow-orchestration-serial.test.ts`, on the stock `PgKyselyWorkflowService`:
 three passes of one run never overlap and run in order; passes of different runs still overlap.

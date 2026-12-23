@@ -21,7 +21,7 @@ parent, and a wire that names its own `parentRunId` keeps it. With no `options.w
 
 ## Regression test in learner
 
-`learner/packages/functions/test/pikku-patches.test.ts`, "rpc.startWorkflow from inside a step names that step's run as the parent, even with an
+`packages/functions/test/pikku-patches.test.ts`, "rpc.startWorkflow from inside a step names that step's run as the parent, even with an
 explicit wire": a step's `rpc` starts a run with `{ wire: { type, pikkuUserId } }` and the wire must carry both
 `parentRunId` and `pikkuUserId`. It fails on the unpatched package (the wire has no
 `parentRunId`) and passes with the patch.

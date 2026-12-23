@@ -11,18 +11,18 @@ history, and the web app). Root holds only the workspace files, the git hooks an
 
 | Path | What |
 |---|---|
-| `learner/packages/contract` | Wire contract for the clients: RPC schemas, typed fetch client, shared pure hook modules. Imports only `zod`. |
-| `learner/packages/core` | Learning domain code: services, lib, seeds, generated DB types. |
-| `learner/packages/llm` | LLM providers, CLI harness, Langfuse transport. |
-| `learner/packages/functions` | The backend on Pikku (the only runtime), in the Pikku starter layout: `pikkuFunc` / `pikkuSessionlessFunc` / `pikkuWorkflowFunc` in `src/functions`, wired by hand in `src/wirings/*.wiring.ts` (HTTP routes, queues, schedules, scopes and middleware); `/rpc/:name` is Pikku's own scaffold. `src/config.ts`, `src/services.ts` and `src/lifecycle.ts` are all a process has of its own: Pikku (`pikku dev`, `pikku serve`, the standalone build) is the entry point. |
-| `studio/apps/web` | Vite + React + Tailwind Learner UI. |
+| `packages/contract` | Wire contract for the clients: RPC schemas, typed fetch client, shared pure hook modules. Imports only `zod`. |
+| `packages/core` | Learning domain code: services, lib, seeds, generated DB types. |
+| `packages/llm` | LLM providers, CLI harness, Langfuse transport. |
+| `packages/functions` | The backend on Pikku (the only runtime), in the Pikku starter layout: `pikkuFunc` / `pikkuSessionlessFunc` / `pikkuWorkflowFunc` in `src/functions`, wired by hand in `src/wirings/*.wiring.ts` (HTTP routes, queues, schedules, scopes and middleware); `/rpc/:name` is Pikku's own scaffold. `src/config.ts`, `src/services.ts` and `src/lifecycle.ts` are all a process has of its own: Pikku (`pikku dev`, `pikku serve`, the standalone build) is the entry point. |
+| `apps/web` | Vite + React + Tailwind Learner UI. |
 | `studio/` (rest) | learner-desktop's Swift menu-bar app, as it was in its own repo. |
-| `learner/clients/hook` | Claude/Codex native hook (`src/index.ts`). |
-| `learner/clients/uploader` | `learner-upload`: tails a remote machine's Claude/Codex transcripts into `uploadTranscript` (device key). Durable + self-healing; see its README. |
+| `clients/hook` | Claude/Codex native hook (`src/index.ts`). |
+| `clients/uploader` | `learner-upload`: tails a remote machine's Claude/Codex transcripts into `uploadTranscript` (device key). Durable + self-healing; see its README. |
 
 The hook, the uploader and the web app import **only** `@learner/contract` (enforced by
-`learner/tests/separation.test.ts`). A new RPC a client needs goes into
-`learner/packages/contract/src/rpc.ts`; `contract-coverage.test.ts` checks it exists on
+`tests/separation.test.ts`). A new RPC a client needs goes into
+`packages/contract/src/rpc.ts`; `contract-coverage.test.ts` checks it exists on
 the server.
 
 ## Commands
@@ -30,40 +30,40 @@ the server.
 ```bash
 bun run typecheck                      # tsc --noEmit over the whole workspace
 bun run test                           # bun test with /etc/learner/db.env (integration tests hit learner_test)
-bun --env-file=/etc/learner/db.env learner/scripts/migrate.ts [--test|--sim]   # `pikku db migrate` on learner/db/postgres (ledger sql_migrations)
+bun --env-file=/etc/learner/db.env scripts/migrate.ts [--test|--sim]   # `pikku db migrate` on db/postgres (ledger sql_migrations)
 bun run build:web
-bun run contract:json                  # regenerate learner/packages/contract/contract.json
+bun run contract:json                  # regenerate packages/contract/contract.json
 
 # run: Pikku is the entry point; LEARNER_RUNTIME_ROLE (api | learning-worker) picks the process's work (src/lifecycle.ts)
 bun run dev                            # API on ${LEARNER_PORT:-3010}: `pikku dev` (codegen, watch, hot reload)
 bun run dev:worker                     # worker: `pikku dev --serveOnly --no-watch` (reads the API's .pikku, hot-reloads changed files)
 bun run start                          # API: `pikku serve --port ${LEARNER_PORT:-3010}` (codegen inspection at boot, no watch)
 bun run worker                         # worker: `pikku serve --port 0`
-bun run build:release                  # the standalone build: learner/.deploy/standalone (bundle, compiled binary, migrations); docker/learner.Dockerfile
-bun run pikku <command> ...            # any Pikku CLI command, through learner/scripts/pikku.ts (output dir and go inspector pinned); never bunx
+bun run build:release                  # the standalone build: .deploy/standalone (bundle, compiled binary, migrations); docker/learner.Dockerfile
+bun run pikku <command> ...            # any Pikku CLI command, through scripts/pikku.ts (output dir and go inspector pinned); never bunx
 LEARNER_PORT=3019 bun run gate         # api + upload + uploader + queue + hook + kill -9/resume + pairing (both configurations); the dev API holds :3010, and the gate pauses learner-worker while it runs
 DATABASE_URL=postgres://…/<throwaway>_test bun run scenarios   # Pikku scenarios against a server it boots (pikku dev, :3019), then the SIGKILL/SIGTERM crash proof; docs/checks.md "Scenarios"
 
-# pairing with learner-desktop (learner/docs/specs/server-desktop-pairing.md)
-bun learner/scripts/install.ts --out DIR [--api-url URL] [--growthbook ...] [--apply]   # render (and install) a new server's endpoint config
-bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/packages/functions/scripts/mint-api-key.ts --device ID --pairing-code   # PRINTS the one-paste code learner-pair-v1:… for the operator
-bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/packages/functions/scripts/mint-api-key.ts --ci-mint [--revoke]   # PRINTS a key that can only create/seed/revoke CI test devices (spec, round 2)
-bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env learner/scripts/pairing-server.ts --topology same-machine|remote [--port 3019] [--pairing-dir DIR] [--check]   # a real server on the TEST DB + throwaway pairing file
+# pairing with learner-desktop (docs/specs/server-desktop-pairing.md)
+bun scripts/install.ts --out DIR [--api-url URL] [--growthbook ...] [--apply]   # render (and install) a new server's endpoint config
+bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env packages/functions/scripts/mint-api-key.ts --device ID --pairing-code   # PRINTS the one-paste code learner-pair-v1:… for the operator
+bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env packages/functions/scripts/mint-api-key.ts --ci-mint [--revoke]   # PRINTS a key that can only create/seed/revoke CI test devices (spec, round 2)
+bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env scripts/pairing-server.ts --topology same-machine|remote [--port 3019] [--pairing-dir DIR] [--check]   # a real server on the TEST DB + throwaway pairing file
 
 # framework codegen for typecheck and tests (the functions package's `prepare`, so `bun install` runs it; red on any CLI diagnostic)
-cd learner/packages/functions && bun run generate
+cd packages/functions && bun run generate
 ```
 
-Every Pikku command runs through `learner/scripts/pikku.ts` (`bun run pikku`, the package scripts, the units, the
+Every Pikku command runs through `scripts/pikku.ts` (`bun run pikku`, the package scripts, the units, the
 runners): from `learner/` (where `pikku.config.json` is), with `-o packages/functions/.pikku`, the one generated tree
 the scaffold imports, and `PIKKU_INSPECTOR=go` (the default inspector cannot load learner's Zod schemas under Bun).
-Codegen fails if anything else lands in `learner/.pikku`. `HOST` picks the interface `pikku dev`/`serve` bind (a
-patch, `learner/docs/upstream/pikku-dev-serve-host.md`) and the standalone binds; unset, 127.0.0.1 (dev/serve).
+Codegen fails if anything else lands in `.pikku`. `HOST` picks the interface `pikku dev`/`serve` bind (a
+patch, `docs/upstream/pikku-dev-serve-host.md`) and the standalone binds; unset, 127.0.0.1 (dev/serve).
 Set `NODE_ENV=production` wherever a server faces anyone but you: outside it, a 500 carries the error's message.
 
 ## Checks: hooks, CI, merge rule
 
-Three tiers, each kept as small as it can be; `learner/docs/checks.md` has the why.
+Three tiers, each kept as small as it can be; `docs/checks.md` has the why.
 Turn the hooks on once per clone: `bun run hooks:install`.
 
 | Tier | Runs | Budget |
@@ -73,8 +73,8 @@ Turn the hooks on once per clone: `bun run hooks:install`.
 | CI (`.github/workflows/ci.yml`) | the same two, clean checkout, throwaway Postgres | required to merge |
 
 No test runs by default: pre-push and CI run only the files the reviewer or
-the owner lists in `learner/ci/required-tests.txt` (empty by default). Full
-suite by hand: `bun run test -- --all` ("Which tests run" in `learner/docs/checks.md`).
+the owner lists in `ci/required-tests.txt` (empty by default). Full
+suite by hand: `bun run test -- --all` ("Which tests run" in `docs/checks.md`).
 
 `main` takes changes only through a PR with a green CI and the owner's
 approval; repo admins bypass that, so direct pushes from the dev box still
@@ -84,7 +84,7 @@ them: run them by hand before a release.
 
 Agents push straight to `main` as the owner without asking: the pre-push hook
 is the gate. Never `--no-verify`; a red hook means fix and push again. See
-"Agents pushing as the owner" in `learner/docs/checks.md`.
+"Agents pushing as the owner" in `docs/checks.md`.
 
 ## Dev box: everything hot-reloads
 
@@ -102,7 +102,7 @@ reaches it at its next restart (`systemctl restart learner-worker`, or the next
 deploy). Neither applies migrations: `bun run deploy` does. A server that dies
 exits the unit non-zero so systemd restarts it. The watcher reloads code, not
 the environment: a new key in `/etc/learner/*.env` needs a restart. The units'
-source copies are `learner/deploy/systemd/*.service`.
+source copies are `deploy/systemd/*.service`.
 
 **Moving `/root/learner` to a new `main`: `bun run deploy`, never a bare
 `git pull`.** It first drains: stops the API, pauses the schedules and
@@ -112,12 +112,12 @@ runs, brings both units back on the old code and exits 1. The API is down
 for the whole drain (hooks retry about 45 s), so deploy at a quiet moment. A
 listed run that never moves (an orphan) blocks every deploy: settle it, or
 deploy with `=0`. Then it stops both units, pulls fast-forward, clears the
-git-ignored `learner/packages/functions/.pikku`, runs `bun install
+git-ignored `packages/functions/.pikku`, runs `bun install
 --frozen-lockfile` (codegen) and `bun run migrate`, starts the API, waits for
 its health, starts the worker and waits for a fresh worker heartbeat;
 non-zero means look at `/var/log/learner/{deploy,api,worker}.log`. From an
 interactive session run the command in the header of
-`learner/scripts/deploy.ts` (a `systemd-run` transient unit with `HOME=/root`
+`scripts/deploy.ts` (a `systemd-run` transient unit with `HOME=/root`
 and an `ExecStopPost` that brings the units back if the deploy is killed), so
 an ssh hang-up cannot kill a pull mid-checkout. `build:web:proxied` /
 `dist-proxied` are not used on dev.
@@ -131,12 +131,12 @@ no Pikku CLI or codegen. The same binary runs every role: `LEARNER_RUNTIME_ROLE=
 
 ## Migrations
 
-`learner/db/postgres` holds every migration; `bun run migrate` (`learner/scripts/migrate.ts [--test|--sim]`,
+`db/postgres` holds every migration; `bun run migrate` (`scripts/migrate.ts [--test|--sim]`,
 `pikku db migrate`) applies them and records them in `sql_migrations`. A database the old runner migrated
 (ledger `learner_migrations`, before ALL-41) adopts that ledger on its first `migrate`, in one transaction, and
 drops it; nothing to do by hand, at any commit (the release binary's `db migrate` does not adopt: no release
 database ever had the old runner). The live box's one-time move from the pre-ALL-35 checkout (units,
-env renames, hooks, the first deploy) is the ordered runbook in `learner/deploy/README.md`, "Cutover from the
+env renames, hooks, the first deploy) is the ordered runbook in `deploy/README.md`, "Cutover from the
 pre-ALL-35 checkout": `bun run deploy` alone cannot do it, because the old `deploy.ts` is the one that runs.
 
 ## Rules
@@ -153,7 +153,7 @@ pre-ALL-35 checkout": `bun run deploy` alone cannot do it, because the old `depl
   import it. Build with Pikku constructs (functions, workflows and steps,
   queues, schedules); it is the only runtime (the standalone engine was
   removed 2026-11-13). The hook, the uploader and the web app still import
-  only `@learner/contract` (`learner/tests/separation.test.ts`).
+  only `@learner/contract` (`tests/separation.test.ts`).
 - The release ships the application plus the Pikku runtime basics, vendored
   in. It does NOT ship the test suite or development tools (the Pikku
   CLI/codegen, the Console, scenario and test tooling); Pikku's tests and
@@ -170,7 +170,7 @@ A restart of `learner-api` or `learner-worker` at ANY instant (SIGTERM,
 SIGKILL, a hot reload, a deploy, a reboot) must never lose work,
 duplicate an effect, or leave anything waiting for a person. "Do not restart
 the service" is never the fix; durability is. Full rule, the reviewer
-checklist and the test pattern: `learner/docs/operations/restart-safety.md`.
+checklist and the test pattern: `docs/operations/restart-safety.md`.
 
 - **Where work lives.** Anything that outlives one request, or has an effect
   outside its own database transaction (an LLM call, a paid call, a
@@ -196,7 +196,7 @@ checklist and the test pattern: `learner/docs/operations/restart-safety.md`.
   SIGTERM), restarts it, and asserts completion, one effect and no blocked
   row. A change without it is not done.
 - **Review.** Every reviewer, human or agent, fills in the restart-safety
-  checklist in `learner/docs/operations/restart-safety.md` and reports CLEAN only if
+  checklist in `docs/operations/restart-safety.md` and reports CLEAN only if
   every row passes; "not applicable" needs the reason written down. Anyone
   briefing a reviewer includes that checklist in the brief.
 
@@ -205,7 +205,7 @@ checklist and the test pattern: `learner/docs/operations/restart-safety.md`.
 The smallest total amount of code and tests that meets the requirement, with
 the fewest functions, and workflows that build on and reuse each other the
 Pikku way. Detail and the reviewer's reduction pass:
-`learner/docs/operations/restart-safety.md` ("Reduction pass").
+`docs/operations/restart-safety.md` ("Reduction pass").
 
 - Before writing a function, step, workflow, queue or schedule, find the one
   that already does it and call it (a workflow starts a sub-workflow or
@@ -229,7 +229,7 @@ Pikku way. Detail and the reviewer's reduction pass:
 
 The Pikku CLI reads the project's wiring graph: workflows and their steps, which
 function calls which, and what wires each function (HTTP, queue, schedule,
-workflow step). Run it through `bun run pikku` (`learner/scripts/pikku.ts`, which
+workflow step). Run it through `bun run pikku` (`scripts/pikku.ts`, which
 pins the output tree and the go inspector); each command takes a few seconds.
 Never `bunx pikku`.
 
@@ -263,5 +263,5 @@ callers and callees, and any new or removed wire, step or child workflow. A revi
 ## GrowthBook
 
 Agents may read and write GrowthBook. The API address, the admin key file and the
-backup rule are in `learner/docs/operations/growthbook.md`. Never treat a GrowthBook change
+backup rule are in `docs/operations/growthbook.md`. Never treat a GrowthBook change
 as blocked on an admin.

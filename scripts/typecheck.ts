@@ -3,8 +3,8 @@
 import { join } from 'node:path'
 
 const ROOT = join(import.meta.dir, '..')
-const TSC = join(ROOT, '../node_modules/typescript/bin/tsc')
-const projects = ['../tsconfig.json', 'packages/functions/tsconfig.json']
+const TSC = join(ROOT, 'node_modules/typescript/bin/tsc')
+const projects = ['tsconfig.json', 'packages/functions/tsconfig.json']
 let failed = 0
 for (const project of projects) {
   const code = await Bun.spawn(['bun', TSC, '--noEmit', '-p', project], { cwd: ROOT, stdio: ['inherit', 'inherit', 'inherit'] }).exited

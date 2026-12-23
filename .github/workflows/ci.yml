@@ -1,9 +1,9 @@
 # CI: the pre-merge check. Same two checks as the pre-push hook, but on the
 # exact commit, from a clean checkout, so nothing on a dev box can make it pass.
-# `test` runs ONLY the required tests: learner/ci/required-tests.txt plus a PR's
+# `test` runs ONLY the required tests: ci/required-tests.txt plus a PR's
 # `Required-Tests:` block (empty by default: "0 tests required", green).
 # The `main` ruleset requires both jobs to be green before a PR can merge.
-# Details: learner/docs/checks.md
+# Details: docs/checks.md
 name: ci
 
 on:
@@ -20,7 +20,7 @@ permissions:
 # A PR: a newer push cancels the older run. `main`: every pushed commit runs to the end in its
 # own group. Agents push to main many times an hour; cancelling there sent a "Run cancelled"
 # email per superseded push and left those commits with no verdict. (A shared group without
-# cancel-in-progress would still cancel the pending run.) learner/docs/checks.md, "CI on every push".
+# cancel-in-progress would still cancel the pending run.) docs/checks.md, "CI on every push".
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -60,9 +60,9 @@ jobs:
         with:
           bun-version: 1.4.0
       - run: bun install --frozen-lockfile
-      - run: bun learner/scripts/migrate.ts --test
+      - run: bun scripts/migrate.ts --test
       # Not `bun run test`: that script reads /etc/learner/db.env, which only the dev box has.
       # The PR body reaches the script through env only, never interpolated into the shell.
-      - run: bun learner/scripts/run-tests.ts
+      - run: bun scripts/run-tests.ts
         env:
           REQUIRED_TESTS_PR_BODY: ${{ github.event.pull_request.body }}

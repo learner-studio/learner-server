@@ -55,7 +55,7 @@ const literal = (value: string) => `'${value.replace(/'/g, "''")}'`
 /** The API or a worker as the units run it (`pikku serve`), in its own process group (stack.ts). */
 const launch = (command: 'api' | 'worker', log: string, uploads: string): ChildProcess =>
   launchPikku(['serve', '--port', command === 'api' ? String(PORT) : '0', '--platform-services', PLATFORM_SERVICES], {
-    ...process.env, LEARNER_RUNTIME_ROLE: command === 'api' ? 'api' : 'learning-worker', LEARNER_WEB_DIST: join(ROOT, '../studio/apps/web/dist'), LEARNER_TRANSCRIPT_UPLOAD_ROOT: uploads,
+    ...process.env, LEARNER_RUNTIME_ROLE: command === 'api' ? 'api' : 'learning-worker', LEARNER_WEB_DIST: join(ROOT, 'apps/web/dist'), LEARNER_TRANSCRIPT_UPLOAD_ROOT: uploads,
     // The DB is shared with the dev stack: a gate worker running its schedules starts
     // runs (the singleton archive sweep) that only its runtime may resume, and they
     // block the dev worker's schedule until they go stale.

@@ -4,7 +4,7 @@ import { chmod, copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-/** The learner project's folder: the subprocess imports its sources by project-relative path. */
+/** The repository root: the subprocess imports its sources by path from it. */
 const LEARNER = join(import.meta.dir, '../../../..')
 
 import { CamelCasePlugin, Kysely, PostgresDialect } from 'kysely'

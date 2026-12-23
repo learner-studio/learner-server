@@ -20,7 +20,7 @@ admitted).
 ```bash
 cd /root/learner
 bun run build:web:proxied                       # apps/web/dist-proxied, assets under /learner/
-install -m 644 learner/deploy/systemd/learner-api.service learner/deploy/systemd/learner-worker.service /etc/systemd/system/
+install -m 644 deploy/systemd/learner-api.service deploy/systemd/learner-worker.service /etc/systemd/system/
 systemctl daemon-reload
 
 # nginx: back up, add the snippet, include it before the server block's `location /`
@@ -80,16 +80,16 @@ sed -i 's/^LEARNER_AUTH_SECRET=/BETTER_AUTH_SECRET=/' /etc/learner/learner.env
 #    Google sign-in only (not configured on this box today): LEARNER_GOOGLE_CLIENT_ID/SECRET become one line
 #    GOOGLE_OAUTH={"clientId":"...","clientSecret":"..."}.
 
-# 4. The new units: WorkingDirectory /root/learner/learner, `pikku dev`; the web app moved to studio/apps/web.
+# 4. The new units: WorkingDirectory /root/learner/learner, `pikku dev`; the web app moved to apps/web.
 #    They set NODE_ENV=production (the virtual-user gate stays shut) and LEARNER_ENV=dev: without it the runtime
 #    reads NODE_ENV as prod and turns the Learning MVP off, and the hook RPCs answer 500.
-install -m 644 learner/deploy/systemd/learner-api.service learner/deploy/systemd/learner-worker.service \
-  learner/deploy/systemd/learner-web.service /etc/systemd/system/ && systemctl daemon-reload
+install -m 644 deploy/systemd/learner-api.service deploy/systemd/learner-worker.service \
+  deploy/systemd/learner-web.service /etc/systemd/system/ && systemctl daemon-reload
 
-# 5. The hooks moved with the server (ALL-35): /root/learner/clients -> /root/learner/learner/clients. Claude Code,
+# 5. The hooks moved with the server (ALL-35): /root/learner/clients -> /root/learner/clients. Claude Code,
 #    Codex and AGY (Antigravity) each have one hooks file.
 for f in /root/.claude/settings.json /root/.codex/hooks.json /root/.gemini/config/hooks.json; do
-  [ -f $f ] && cp -p $f $f.bak-all41 && sed -i 's|/root/learner/clients/|/root/learner/learner/clients/|g' $f
+  [ -f $f ] && cp -p $f $f.bak-all41 && sed -i 's|/root/learner/clients/|/root/learner/clients/|g' $f
 done
 rg -c '/root/learner/clients/' /root/.claude/settings.json /root/.codex/hooks.json /root/.gemini/config/hooks.json   # prints nothing
 
@@ -102,7 +102,7 @@ systemd-run --wait --collect --unit learner-deploy --working-directory=/root/lea
 systemctl start learner-web
 
 # 7. learner_sim (the sim experiment's database) adopts and migrates the same way.
-bun --env-file=/etc/learner/db.env learner/scripts/migrate.ts --sim
+bun --env-file=/etc/learner/db.env scripts/migrate.ts --sim
 ```
 
 If step 6 fails before its migrate, the units are on the new tree with the old database: fix and run step 6
@@ -155,7 +155,7 @@ copy are lost.
 ```bash
 systemctl stop pikku-learning-worker && systemctl disable pikku-learning-worker
 systemctl stop learner-worker learner-api
-bun build /root/learner/learner/scripts/copy-learning-data.ts --target=bun --outfile=/var/tmp/learner-copy/copy.js
+bun build /root/learner/scripts/copy-learning-data.ts --target=bun --outfile=/var/tmp/learner-copy/copy.js
 chown postgres /var/tmp/learner-copy/copy.js
 cd /var/tmp/learner-copy && runuser -u postgres -- env COPY_SOURCE_DB=biztools_pikku bun copy.js --reset > copy.log 2>&1
 cd /root/learner && bun --env-file=/etc/learner/db.env scripts/verify-copy.ts   # exits 1 on any mismatch
@@ -175,10 +175,10 @@ and `/etc/learner/agent-key.env`, so `~/.claude/learning-hook.json` needs no
 # per-session "learner off" markers move to the new trace directory
 install -d -m 700 /root/.claude/learner-hook-traces
 cp -p /root/.claude/learning-hook-traces/*.off /root/.claude/learner-hook-traces/
-# every hook command: /root/biztools-dev/scripts/learning-claude-hook.ts -> /root/learner/learner/clients/hook/src/index.ts
+# every hook command: /root/biztools-dev/scripts/learning-claude-hook.ts -> /root/learner/clients/hook/src/index.ts
 for f in /root/.claude/settings.local.json /root/.codex/hooks.json; do
   cp -p $f $f.bak-learner-$(date +%Y%m%d%H%M%S)
-  sed -i 's|/root/biztools-dev/scripts/learning-claude-hook\.ts|/root/learner/learner/clients/hook/src/index.ts|g' $f
+  sed -i 's|/root/biztools-dev/scripts/learning-claude-hook\.ts|/root/learner/clients/hook/src/index.ts|g' $f
 done
 ```
 
@@ -189,8 +189,8 @@ deploying the merged Learner revision:
 
 ```bash
 cd /root/learner
-/usr/bin/bun learner/clients/hook/src/install.ts --provider agy
-/usr/bin/bun learner/clients/hook/src/install.ts --provider agy --check
+/usr/bin/bun clients/hook/src/install.ts --provider agy
+/usr/bin/bun clients/hook/src/install.ts --provider agy --check
 ```
 
 The installer manages one entry in `~/.gemini/config/hooks.json`. Open a fresh

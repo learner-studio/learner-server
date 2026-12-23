@@ -12,7 +12,7 @@ export const blindProbeReplayScenario = pikkuScenario({
   description: 'Probing on, a turn gets a blind probe; probing and injection then go off; every retry of that turn still answers the stored probe.',
   tags: ['hook'],
   func: async (_services, _data, { scenario, virtualUsers }) => {
-    if (!virtualUsers?.operator) throw new Error('blindProbeReplayScenario needs the operator virtual user: run it with `bun learner/scripts/scenarios.ts`')
+    if (!virtualUsers?.operator) throw new Error('blindProbeReplayScenario needs the operator virtual user: run it with `bun scripts/scenarios.ts`')
     const policy = await scenario.do('reads the learning policy', 'getLearningPolicy', {}, { virtualUser: virtualUsers.operator })
     await scenario.do('turns every blind probe on', 'saveLearningPolicyFunction', PROBING, { virtualUser: virtualUsers.operator })
     const probed = await scenario.given('a turn was answered with a blind probe', 'getsABlindProbe', { tries: 20 }, { virtualUser: virtualUsers.operator })
@@ -26,7 +26,7 @@ export const blindProbeReplayScenario = pikkuScenario({
   },
 })
 
-const NEEDS = 'needs the operator and otherOperator virtual users: run it with `bun learner/scripts/scenarios.ts`'
+const NEEDS = 'needs the operator and otherOperator virtual users: run it with `bun scripts/scenarios.ts`'
 
 /**
  * The API dies in the middle of a submit (scripts/scenarios.ts, crash-submit-before: the decision write never reaches

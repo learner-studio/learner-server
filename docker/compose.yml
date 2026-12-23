@@ -47,7 +47,7 @@ services:
     volumes: [learner-pgdata:/var/lib/postgresql/data]
     networks: [learner]
 
-  # One-shot: the standalone binary applies learner/db/postgres (`pikku db migrate`'s ledger) and exits.
+  # One-shot: the standalone binary applies db/postgres (`pikku db migrate`'s ledger) and exits.
   learner-migrate:
     <<: *learner
     command: [/app/learner, db, migrate]

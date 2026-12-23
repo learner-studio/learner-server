@@ -6,7 +6,7 @@
  */
 import { pikkuFeature, pikkuScenario } from '#pikku/scenarios'
 
-const NEEDS = 'needs the operator and otherOperator virtual users: run it with `bun learner/scripts/scenarios.ts`'
+const NEEDS = 'needs the operator and otherOperator virtual users: run it with `bun scripts/scenarios.ts`'
 
 export const ownedRunsScenario = pikkuScenario({
   title: 'A run an operator starts is read back by that operator and hidden from another',

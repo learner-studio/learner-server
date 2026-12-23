@@ -13,7 +13,7 @@ export const failureHandlerScenario = pikkuScenario({
   description: 'The CLI vector run: prepare, a model call that fails, then the handler records the error and removes the fixture.',
   tags: ['crash-handler'],
   func: async (_services, _data, { scenario, virtualUsers }) => {
-    if (!virtualUsers?.operator) throw new Error('failureHandlerScenario needs the operator virtual user: run it with `bun learner/scripts/scenarios.ts`')
+    if (!virtualUsers?.operator) throw new Error('failureHandlerScenario needs the operator virtual user: run it with `bun scripts/scenarios.ts`')
     const runId = crypto.randomUUID()
     const started = await scenario.do('starts a CLI vector run', 'startLearningCliVectorE2E',
       { runId, sessionId: crypto.randomUUID(), marker: `cli-vector-e2e-${crypto.randomUUID()}` }, { virtualUser: virtualUsers.operator })

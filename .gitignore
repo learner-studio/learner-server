@@ -4,16 +4,15 @@ dist-proxied/
 *.log
 .env
 .env.*
-studio/apps/web/test-results/
-studio/apps/web/playwright-report/
+apps/web/test-results/
+apps/web/playwright-report/
 .claude/
 /install-out/
-/learner/install-out/
 
-# `pikku all` writes backends/ and sdk/ here whatever -o says; anything else fails codegen (learner/scripts/pikku.ts).
-/learner/.pikku/
-learner/db/annotations.gen.json
+# `pikku all` writes backends/ and sdk/ here whatever -o says; anything else fails codegen (scripts/pikku.ts).
+/.pikku/
+/db/annotations.gen.json
 # `bun run build:release` (Pikku's standalone build)
-/learner/.deploy/
+/.deploy/
 # `pikku dev` keeps its local signing keys here (mode 600).
-/learner/.pikku-runtime/
+/.pikku-runtime/

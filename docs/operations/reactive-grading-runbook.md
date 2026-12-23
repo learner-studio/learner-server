@@ -398,7 +398,7 @@ named, durable RPC steps; a failed step carries its reason in
 `packages/functions/src/wirings/*.workflow.ts` as `pikkuWorkflowFunc`, and `pikku all` turns them
 into the step graph.
 
-Run the Pikku CLI through `bun run pikku` (learner/scripts/pikku.ts), never via bunx:
+Run the Pikku CLI through `bun run pikku` (scripts/pikku.ts), never via bunx:
 
 ```bash
 P="bun run pikku"
@@ -427,7 +427,7 @@ the step function is never registered, and the run fails at that step with
 both symptoms. Declarations inside an `if` are rejected outright (PKU641).
 
 After adding a workflow or step:
-`bun run generate` in `learner/packages/functions` (fails on any CLI diagnostic).
+`bun run generate` in `packages/functions` (fails on any CLI diagnostic).
 On the dev box `learner-api`'s `pikku dev` regenerates on the change by itself;
 restart `learner-worker` so it serves the new workflow or step.
 

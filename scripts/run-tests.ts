@@ -6,24 +6,24 @@
 // then depends on discovery order, so a new test file can break an unrelated
 // one. The previous host ran its suite the same way for the same reason.
 //
-// Which files (learner/docs/checks.md, "Which tests run"):
-//   bun learner/scripts/run-tests.ts                 ONLY the required tests: learner/ci/required-tests.txt plus a PR's
+// Which files (docs/checks.md, "Which tests run"):
+//   bun scripts/run-tests.ts                 ONLY the required tests: ci/required-tests.txt plus a PR's
 //                                                    `Required-Tests:` block (REQUIRED_TESTS_PR_BODY). Empty: 0 files, exit 0.
 //                                                    This is what CI's `test` job and the pre-push hook run.
-//   bun learner/scripts/run-tests.ts <file|dir>...   only those (a single test locally; the pre-commit hook)
-//   bun learner/scripts/run-tests.ts --all           every *.test.ts in the workspace except integrations/ and LONG
+//   bun scripts/run-tests.ts <file|dir>...   only those (a single test locally; the pre-commit hook)
+//   bun scripts/run-tests.ts --all           every *.test.ts in the workspace except integrations/ and LONG
 //                                                    (manual and scheduled runs only; never a gate)
-//   TEST_CONCURRENCY=8 bun learner/scripts/run-tests.ts
-//   TEST_TIMEOUT_MS=5000 bun learner/scripts/run-tests.ts   per-test timeout (default 30 s)
+//   TEST_CONCURRENCY=8 bun scripts/run-tests.ts
+//   TEST_TIMEOUT_MS=5000 bun scripts/run-tests.ts   per-test timeout (default 30 s)
 import { Glob } from 'bun'
 import { statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { cpus } from 'node:os'
 import { REQUIRED_TESTS_FILE, ROOT, readRequiredTests } from './required-tests.js'
 
-// ROOT is the repo root: bun reads bunfig.toml (the test preload) from the cwd, and the web app's tests live under studio/.
-// learner/integrations/ holds plugins that run inside other hosts (OpenClaw); test them with `bun test learner/integrations/<name>`. See TODO.md.
-const IGNORE = /(^|\/)(node_modules|dist|\.[^/]+)\/|^learner\/integrations\//
+// ROOT is the repo root: bun reads bunfig.toml (the test preload) from the cwd, and the web app's tests live under apps/web.
+// integrations/ holds plugins that run inside other hosts (OpenClaw); test them with `bun test integrations/<name>`. See TODO.md.
+const IGNORE = /(^|\/)(node_modules|dist|\.[^/]+)\/|^integrations\//
 
 function discover(targets: string[]): string[] {
   const roots = targets.length ? targets : ['.']
@@ -41,7 +41,7 @@ function discover(targets: string[]): string[] {
 
 // Too long for any default run, `--all` included: the simulated-learner workflow end to end (~30 min, 1,900,000 ms
 // budget). It runs only when named, as an argument or in the required list.
-const LONG = new Set(['learner/packages/functions/test/simulated-learner.test.ts'])
+const LONG = new Set(['packages/functions/test/simulated-learner.test.ts'])
 
 function select(args: string[]): string[] {
   if (args.includes('--all')) {

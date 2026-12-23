@@ -15,7 +15,7 @@ async function run(cmd: string[], env: Record<string, string> = {}, cwd = ROOT) 
   return { code, log: out + err }
 }
 
-// The CLI runs from the project root (learner/pikku.config.json) and writes this package's .pikku (scripts/pikku.ts).
+// The CLI runs from the project root (pikku.config.json) and writes this package's .pikku (scripts/pikku.ts).
 const pikkuAll = () => run(['bun', ...pikkuArgv(['all', '--inspector', 'go'])], { PIKKU_SKIP_TYPE_IDENTITY_CHECK: '1' }, join(ROOT, '../..'))
 const cli = await pikkuAll()
 const diagnostics = cli.log.split('\n').filter((line) => DIAGNOSTIC.test(line))

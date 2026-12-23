@@ -1,7 +1,7 @@
 // Learner's scenarios (packages/functions/test/scenarios) against a running server: an API (`pikku dev`, virtual-user
 // sign-in on) and a worker, both on DATABASE_URL, then `pikku scenario run local`. Every assertion goes through the API.
 //
-//   DATABASE_URL=postgres://…/<throwaway> bun learner/scripts/scenarios.ts [--flows a,b] [--features f] [--crash tag,…] [--no-crash]
+//   DATABASE_URL=postgres://…/<throwaway> bun scripts/scenarios.ts [--flows a,b] [--features f] [--crash tag,…] [--no-crash]
 //
 // --flows / --features run only those, with no crash proof unless --crash names the crash tags to run (`stall-check`
 // names the stall check's phase).

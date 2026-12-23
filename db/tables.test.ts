@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 // The comparison `pikku db check` and `pikku db generate` make for db/tables.ts against the migrations in
 // db/postgres. It replays them in a throwaway PGlite database, or on
 // PIKKU_SCRATCH_DATABASE_URL when set, and never opens the app's database. Not exported by @pikku/cli, hence the path.
-const cli = fileURLToPath(new URL('../../node_modules/@pikku/cli/dist/src/functions/db/local-db.js', import.meta.url))
+const cli = fileURLToPath(new URL('../node_modules/@pikku/cli/dist/src/functions/db/local-db.js', import.meta.url))
 const ROOT = fileURLToPath(new URL('.', import.meta.url)).replace(/\/db\/$/, '')
 
 test('db/tables.ts matches the schema the migrations build: generate would write nothing', async () => {

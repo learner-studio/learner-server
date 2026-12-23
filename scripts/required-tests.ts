@@ -1,13 +1,13 @@
 // The tests CI's `test` job and the pre-push hook run: only the ones the reviewer or the owner listed
-// (learner/docs/checks.md, "Which tests run"). Sources, merged:
-//   - learner/ci/required-tests.txt (checked in, empty by default)
+// (docs/checks.md, "Which tests run"). Sources, merged:
+//   - ci/required-tests.txt (checked in, empty by default)
 //   - a `Required-Tests:` block in the PR description, which CI passes as REQUIRED_TESTS_PR_BODY
 // A listed path that does not exist, escapes the repository or names no test file is an error, never a skip.
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative } from 'node:path'
 
-export const ROOT = join(import.meta.dir, '../..')
-export const REQUIRED_TESTS_FILE = 'learner/ci/required-tests.txt'
+export const ROOT = join(import.meta.dir, '..')
+export const REQUIRED_TESTS_FILE = 'ci/required-tests.txt'
 
 const TEST_FILE = /\.test\.tsx?$/
 

@@ -9,7 +9,7 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-WorkingDirectory=/root/learner/learner
+WorkingDirectory=/root/learner
 Environment=HOME=/root
 Environment=PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=LEARNER_RUNTIME_ROLE=learning-worker

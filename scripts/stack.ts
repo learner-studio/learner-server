@@ -11,7 +11,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** Every process launched and not yet exited; an interrupted caller kills these. */
 const launched = new Set<ChildProcess>()
 
-/** `pikku <args>` from learner/ with `env` (PIKKU_INSPECTOR=go added), its output appended to `log`. */
+/** `pikku <args>` from the repository root with `env` (PIKKU_INSPECTOR=go added), its output appended to `log`. */
 export function launch(args: string[], env: Record<string, string | undefined>, log: string): ChildProcess & { output: () => string } {
   const out = Bun.file(log).writer()
   let text = ''
