@@ -167,7 +167,8 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Gate: none in Pikku; repo rule as #4.
     · Status: fixed in 8bcc867: `patches/@pikku%2Fcore@0.12.166.patch` (rpc-runner merges the parent
       into an explicit wire), upstream draft `learner/docs/upstream/pikku-rpc-start-workflow-parent.md`; proof:
-      restart-recovery "names that step's run as its parent" fails without the patch.
+      restart-recovery "names that step's run as its parent" fails without the patch. Fixed upstream in core 0.12.170:
+      patch and draft removed (ALL-398).
 23. **Two `pikkuServerLifecycle` exports, and Pikku silently ran neither.** The sim test's worker hands its stubs in
     as a `--platform-services` module whose `serverLifecycle` the inspector also found in `srcDirectories`; with two
     candidates `appLifecycleFactory` picks none, so the worker started with no queues and no fence, and no message.
@@ -178,7 +179,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Hurt: a dev server in a container cannot be reached from another one.
     · Gate: none needed once upstream: a `--host` option, or `HOST` as the standalone reads it.
     · Status: worked around in 354b352: `patches/@pikku%2Fcli@0.12.221.patch` (both commands read `HOST`, default
-      127.0.0.1), upstream draft `learner/docs/upstream/pikku-dev-serve-host.md`.
+      127.0.0.1). Fixed upstream in CLI 0.12.225 (`--host`): patch and draft removed (ALL-398).
 25. **The default inspector cannot load learner's Zod schemas under Bun** ("Could not convert Zod schema … without
     Node"; 179 schemas fail, so `pikku serve`'s boot inspection fails), and `inspector` is refused as a
     `pikku.config.json` key although `--inspector`'s help names that key.
@@ -229,18 +230,22 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Status: worked around in 64983f3: `patches/@pikku%2Fkysely@0.13.48.patch` takes `compensating` runs too;
       upstream draft `learner/docs/upstream/pikku-recovery-compensating-runs.md`. Review 2 (N5): the stalled-child pass
       (`findStalledRunIds`) now reconciles a `compensating` parent's settled child too (child-claim.test.ts).
+      Still needed at kysely 0.13.51 and core 0.12.170: both re-cut in ALL-398, guarded by pikku-patches.test.ts.
 32. **Two generated trees.** `pikku all` writes the main package's `learner/packages/functions/.pikku` and also the
     project root's `learner/.pikku`, and the committed scaffold (`packages/functions/src/scaffold`) imports the root
     one. `pikku db migrate` without `-o` rewrites the root tree's db types from whatever database it migrated.
     · Hurt: review 1 took `learner/.pikku` for a stray tree (L5); deleting it breaks typecheck. The deploy has to
       clear both before an install.
     · Gate: in Pikku: one generated tree per project, and the scaffold imports the main package's.
-    · Status: open. `.gitignore` says so; migrate.ts passes `-o` to a temporary directory; deploy.ts clears both.
+    · Status: stopgap (ALL-227). Every call runs through `learner/scripts/pikku.ts`, which adds
+      `-o packages/functions/.pikku`; the scaffold imports that tree, and codegen fails on anything in `learner/.pikku`
+      beyond what the CLI writes there regardless (`sdk/` and `db/` since 0.12.225). Delete it with Pikku's next release.
 33. **An index of learner's on Pikku's `workflow_runs`** (`0050_workflow_runs_parent_step_index.sql`), for the kysely
     patch's child adoption lookup (`adoptChildRun`, docs/upstream/pikku-workflow-fanout-double-child.md) by `wire::jsonb->>'parentStepId'`.
     · Hurt: Pikku's schema is Pikku's; a later Pikku migration that rewrites `wire` or the table must keep it.
     · Gate: in Pikku: the parent step id in its own indexed column.
-    · Status: open, with the patch (review 2, L4 of review 1); the upstream draft names the fix.
+    · Status: the patch is gone (ALL-398: child run ids are deterministic upstream), so the index is unused; a new
+      migration can drop it.
 34. **Pikku runs the app on two Postgres drivers**: `pikku dev` / `pikku serve` inject node-postgres (`@pikku/cli`
     `local-db.js` `createKysely`, url mode), the standalone release injects postgres.js (`@pikku/deploy-standalone`:
     `PikkuKysely`). A JavaScript string bound to a json/jsonb parameter is stored as the JSON it holds by the first

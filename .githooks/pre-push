@@ -2,8 +2,8 @@
 # pre-push: typecheck + the REQUIRED tests, side by side. Target: under a minute.
 #
 # No test runs by default: only the files the reviewer or the owner listed in
-# learner/ci/required-tests.txt (empty by default: "0 tests required"). The full
-# suite is a manual/scheduled run: bun learner/scripts/run-tests.ts --all
+# ci/required-tests.txt (empty by default: "0 tests required"). The full
+# suite is a manual/scheduled run: bun scripts/run-tests.ts --all
 #
 # The same two checks CI runs, on the same kind of database (fresh, postgres:17, en_US.utf8),
 # so a push that passes here should pass there.
@@ -13,7 +13,7 @@
 #
 # Not here: `bun run gate` (boots the API + worker, needs /etc/learner/*.env).
 #
-# Skip once: git push --no-verify       Details: learner/docs/checks.md
+# Skip once: git push --no-verify       Details: docs/checks.md
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -26,14 +26,13 @@ trap 'rm -rf "$log_dir"' EXIT
 # leaves it stale, and the checks then judge the new code against the old meta. Regenerate it first, as `bun install`
 # does in CI (the functions package's prepare, red on any CLI diagnostic).
 echo "[pre-push] codegen"
-if ! (cd learner/packages/functions && bun scripts/generate.ts) > "$log_dir/prepare" 2>&1; then cat "$log_dir/prepare"; echo "[pre-push] ✗ codegen failed" >&2; exit 1; fi
+if ! (cd packages/functions && bun scripts/generate.ts) > "$log_dir/prepare" 2>&1; then cat "$log_dir/prepare"; echo "[pre-push] ✗ codegen failed" >&2; exit 1; fi
 # Owner rule: Learner stays on the newest published @pikku/* release. Pikku's own report decides; a registry it cannot
-# reach, or that takes over 15 s, only warns. It runs from the project root (learner/pikku.config.json; the functions
-# package's own config is only its "main" marker, which the CLI refuses as a project) and reads every workspace
-# package.json there: the root `overrides` pins are not among them, so bump those by hand (a stale pin shows here as
+# reach, or that takes over 15 s, only warns. It runs from the repository root (pikku.config.json) and reads every
+# workspace package.json: the root `overrides` pins are not among them, so bump those by hand (a stale pin shows here as
 # staleInstall). An urgent push while a fresh release
 # is unbumped: LEARNER_SKIP_PIKKU_UPDATE=1 git push (skips this check only; typecheck and tests still run).
-pikku_update() { (cd learner && timeout 15 bun ../node_modules/@pikku/cli/dist/bin/pikku.js update "$@"); }
+pikku_update() { timeout 15 bun node_modules/@pikku/cli/dist/bin/pikku.js update "$@"; }
 if [ "${LEARNER_SKIP_PIKKU_UPDATE:-}" = 1 ]; then state=skipped
 else report=$(pikku_update --json 2>/dev/null); if [ $? -eq 124 ]; then state=offline; else state=$(jq -r 'select(.summary) | .summary |
   if .outdated + .staleInstall > 0 then "behind" elif .unresolved > 0 then "offline" else "current" end' <<<"$report" 2>/dev/null); fi
@@ -46,13 +45,13 @@ case $state in
   *) echo "[pre-push] ✗ 'pikku update --json' gave no report" >&2; exit 1 ;;
 esac
 echo "[pre-push] typecheck + required tests in parallel"
-bun learner/scripts/typecheck.ts > "$log_dir/typecheck" 2>&1 & tc=$!
-# Tests run on a fresh database in CI's own Postgres image and locale (learner/scripts/test-clean-db.ts):
+bun scripts/typecheck.ts > "$log_dir/typecheck" 2>&1 & tc=$!
+# Tests run on a fresh database in CI's own Postgres image and locale (scripts/test-clean-db.ts):
 # the shared C.UTF-8 learner_test let two classes of CI failure through (docs/checks.md).
 # Without Docker, exit 3: fall back to learner_test and say so.
 (
-  bun learner/scripts/test-clean-db.ts; rc=$?
-  if [ $rc -eq 3 ]; then echo "[pre-push] no Docker: tests on learner_test, NOT a CI-identical database"; bun "$@" learner/scripts/run-tests.ts; rc=$?; fi
+  bun scripts/test-clean-db.ts; rc=$?
+  if [ $rc -eq 3 ]; then echo "[pre-push] no Docker: tests on learner_test, NOT a CI-identical database"; bun "$@" scripts/run-tests.ts; rc=$?; fi
   exit $rc
 ) > "$log_dir/test" 2>&1 & ts=$!
 wait $tc; tc_rc=$?

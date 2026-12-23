@@ -1,6 +1,6 @@
 **WARNING THIS IS A VIBE-CODED PROTOTYPE**
 
-# Learner (server)
+# Learner
 
 Learner turns the work you already do with AI coding agents into a record of
 what you understand. It captures your Claude Code and Codex sessions (plus
@@ -9,8 +9,8 @@ demonstrate against a concept catalog, and feeds that back into your next
 session through a native CLI hook. The hook prompts the agent to teach
 through the task you are doing, starting from your weakest prerequisite.
 
-This repository is the server, the web UI and the CLI clients. The macOS app
-lives in [learner-studio/learner-desktop](https://github.com/learner-studio/learner-desktop).
+This repository is one application: the server, the web UI, the CLI clients and
+the macOS app.
 
 > Status: a prototype run by one person on one dev box. Interfaces, the schema
 > and the data model change without notice. There are no releases, no
@@ -55,11 +55,13 @@ lives in [learner-studio/learner-desktop](https://github.com/learner-studio/lear
 | `packages/contract` | The wire contract: RPC schemas and the typed fetch client. The clients import only this. |
 | `packages/core` | Domain code: archive, grading, curricula, semantic index, call pipeline. |
 | `packages/llm` | LLM providers, CLI harness, Langfuse transport. |
-| `packages/functions` | Functions, workflows, the route/queue/schedule tables, migrations. Framework-neutral. |
-| `packages/functions` | The runtime: the functions on Pikku (HTTP, pg-boss queues, durable workflows, schedules). |
+| `packages/functions` | The backend: functions, workflows and their wirings on Pikku (HTTP, pg-boss queues, durable workflows, schedules). |
+| `db/postgres` | The migrations (`pikku db migrate`). |
 | `apps/web` | Vite + React + Tailwind UI. |
+| `apps/desktop` | learner-desktop, the macOS menu-bar app ([README](apps/desktop/README.md)). |
 | `clients/hook` | The Claude Code / Codex native hook. |
 | `clients/uploader` | `learner-upload`: captures a remote machine's CLI sessions ([README](clients/uploader/README.md)). |
+| `deploy/`, `docker/` | The dev box's units and runbook ([README](deploy/README.md)); the release image. |
 | `docs/` | [checks](docs/checks.md), the [desktop API](docs/learner-desktop-api.md), specs. |
 
 `bun run gate` checks the runtime end to end.
@@ -71,7 +73,7 @@ URLs, auth, providers; they are never committed).
 
 ```bash
 bun install && bun run hooks:install
-bun --env-file=/etc/learner/db.env learner/scripts/migrate.ts   # `pikku db migrate`; add --test for TEST_DATABASE_URL
+bun --env-file=/etc/learner/db.env scripts/migrate.ts   # `pikku db migrate`; add --test for TEST_DATABASE_URL
 bun run start        # API on :3010
 bun run worker       # queues, durable workflows, schedules (LEARNER_SCHEDULES_ENABLED=true)
 bun run dev:web      # UI on Vite
@@ -80,9 +82,9 @@ bun run dev:web      # UI on Vite
 ### Wiring the hook into Claude Code
 
 ```bash
-bun learner/clients/hook/src/install.ts            # every Claude Code session of this user, in any folder
-bun learner/clients/hook/src/install.ts --check    # what is wired, and whether the server answers (exit 1 if not)
-bun learner/clients/hook/src/install.ts --uninstall
+bun clients/hook/src/install.ts            # every Claude Code session of this user, in any folder
+bun clients/hook/src/install.ts --check    # what is wired, and whether the server answers (exit 1 if not)
+bun clients/hook/src/install.ts --uninstall
 ```
 
 - It writes the hook into the **user-level** `~/.claude/settings.json`. A hook in a
@@ -106,13 +108,13 @@ whether to run the uploader) through `getPairingEndpoints`. Set them up with:
 
 ```bash
 # same machine: the API stays on loopback; add --growthbook for a local GrowthBook on :3200/:3201
-bun learner/scripts/install.ts --out ./install-out [--growthbook] [--apply]
+bun scripts/install.ts --out ./install-out [--growthbook] [--apply]
 # remote: the public URL of the API; nginx gets deploy/nginx/learner-api.conf
-bun learner/scripts/install.ts --out ./install-out --api-url https://learner.example.org/learner-api [--apply]
-# then one device key as a pairing file (mode 600) the desktop imports on first launch
-bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env packages/functions/scripts/mint-api-key.ts \
-  --device my-mac --pairing ~/Library/Application\ Support/Learner/desktop-pairing.json --owner "$USER"
+bun scripts/install.ts --out ./install-out --api-url https://learner.example.org/learner-api [--apply]
 ```
+
+Then pair the desktop: it shows a short code, and an admin approves it in the
+web app at `<web>/device` (device authorization; no key is ever copied by hand).
 
 A remote install publishes no web UI or GrowthBook until you put them behind
 your own login (`LEARNER_WEB_URL`, `LEARNER_GROWTHBOOK_URL`); the spec,
@@ -129,7 +131,7 @@ To capture another machine's sessions, mint a device key on the server with
 | Tier | Runs |
 |---|---|
 | pre-commit | the tests next to the staged files |
-| pre-push | `typecheck` + the required tests (`learner/ci/required-tests.txt`, empty by default) |
+| pre-push | `typecheck` + the required tests (`ci/required-tests.txt`, empty by default) |
 | CI | the same, on a clean checkout with a throwaway Postgres |
 | `bun run gate` (by hand) | the runtime against a real stack: API, upload, uploader CLI, queue, hook round trip, and a durable workflow that survives `kill -9` |
 

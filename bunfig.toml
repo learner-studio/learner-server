@@ -1,5 +1,7 @@
 [install]
 linker = "hoisted"
+# 4-day rule (weekly-dependency-update policy): only resolve versions published >= 96h ago.
+minimumReleaseAge = 345600
 
 [test]
-preload = ["./learner/tests/preload.ts"]
+preload = ["./tests/preload.ts"]
