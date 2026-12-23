@@ -498,6 +498,24 @@ describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
     await removeDevice('td-race')
   }, 30_000)
 
+  // The desktop gave up on a stalled exchange and got its key from a second one: the first, waking up, must not revoke it.
+  test('an exchange overtaken before its mint leaves the key the later call returned, through the confirm', async () => {
+    const code = await requestCode('td-overtaken')
+    await decide(admin, code.user_code)
+    const pairing = await asPairing(DeviceTokenResponse.parse((await poll('td-overtaken', code.device_code)).body).access_token)
+    const stalled = Promise.withResolvers<void>(), wake = Promise.withResolvers<void>()
+    const slow = { ...(services as object), auth: async () => { stalled.resolve(); await wake.promise; return auth } } as never
+    const first = out(call(exchangeDeviceSession, slow, { clientId: 'td-overtaken' }, ctx(pairing)))
+    await stalled.promise
+    const { apiKey } = await exchange(pairing, 'td-overtaken')
+    wake.resolve()
+    await expect(first).rejects.toMatchObject({ status: 503 })
+    await confirm(pairing, 'td-overtaken')
+    expect(await keysOf('td-overtaken')).toBe(1)
+    expect((await sessionOf(apiKey))?.scopes).toEqual(['device'])
+    await removeDevice('td-overtaken')
+  }, 30_000)
+
   test('a pairing session ends 10 minutes after it was issued, however often it is used', async () => {
     const code = await requestCode('td-deadline')
     await decide(admin, code.user_code)
