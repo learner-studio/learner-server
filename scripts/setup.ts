@@ -60,7 +60,7 @@ export function conflict(f: Flags, platform: NodeJS.Platform = process.platform)
     if (!url || !/^https?:$/.test(url.protocol) || url.username || url.search || url.hash) return `--${name} is an http(s) URL without credentials, query or fragment`
   }
   return oneOf('server', ['local', 'ssh', 'existing', 'skip']) ?? oneOf('uploader', ['yes', 'no']) ?? oneOf('desktop', ['local', 'skip']) ?? oneOf('schedules', ['on', 'off'])
-    ?? (hooks.some((h) => h !== 'claude' && h !== 'agy') ? '--hook takes claude, agy or none (Codex: its hook has no installer yet, see deploy/README.md)' : undefined)
+    ?? (hooks.some((h) => h !== 'claude' && h !== 'agy') ? '--hook takes claude, agy or none (Codex: its hook has no installer yet)' : undefined)
     ?? (f.server === 'local' && platform !== 'linux' ? 'the server runs on Linux only (there is no macOS package): use --server ssh or --server existing' : undefined)
     ?? (f.server === 'ssh' && !f['ssh-host'] ? '--server ssh needs --ssh-host' : undefined)
     ?? (f['ssh-host']?.startsWith('-') ? '--ssh-host is a host name' : undefined)
@@ -119,7 +119,9 @@ interface Machine {
 }
 const PROBE = (version: string) => `echo "os=$(uname -s)"; echo "arch=$(uname -m)"; echo "uid=$(id -u)"; echo "home=$HOME"
 [ -d /run/systemd/system ] && echo systemd=1; sudo -n true 2>/dev/null && echo sudo=free; command -v sudo >/dev/null && echo hassudo=1
-[ -f /opt/learner/${version}/VERSION ] && echo installed=1; [ -f "$HOME/.cache/learner/${version}/VERSION" ] && echo staged=1; [ -e /opt/learner/current ] && echo current=1; true`
+[ -f /opt/learner/${version}/VERSION ] && echo installed=1; [ -f "$HOME/.cache/learner/${version}/VERSION" ] && echo staged=1; [ -e /opt/learner/current ] && echo current=1
+[ -S /run/postgresql/.s.PGSQL.5432 ] && echo postgres=1
+[ -f /etc/systemd/system/learner-api.service ] && case "$(head -n 1 /etc/systemd/system/learner-api.service)" in "# Written by the Learner installer"*) ;; *) echo foreign=1;; esac; true`
 
 /** Look at the machine (reads only). `host` undefined: this one. Host keys are checked as your ssh config says. */
 function machine(host: string | undefined, version: string, interactive: boolean): Machine {
@@ -138,6 +140,9 @@ function machine(host: string | undefined, version: string, interactive: boolean
 const SERVER_FLAGS = ['admin-email', 'public-url', 'web-url', 'port', 'run-as', 'database-url-file', 'schedules'] as const
 
 function serverSteps(f: Flags, m: Machine, version: string): Step[] {
+  // Told before the build; `install server` checks the rest (versions, roles) as root.
+  if (m.facts.foreign) fail(`${m.name} already runs Learner another way (its learner-api unit is not this installer's): a checkout is updated with \`bun run deploy\``)
+  if (!m.facts.postgres && !m.facts.current && !f['database-url-file']) fail(`${m.name} has no running Postgres 17: install it (Debian 13: sudo apt install postgresql), or name a database with --database-url-file`)
   const target: Target = m.facts.arch === 'aarch64' ? 'bun-linux-arm64' : 'bun-linux-x64'
   const there = f.server === 'local' ? releaseDir(target) : `${m.facts.home}/.cache/learner/${version}`
   const args = [...SERVER_FLAGS.flatMap((name) => (f[name] ? [`--${name}`, f[name]] : [])), ...(f['gate-key'] ? ['--gate-key'] : [])]
@@ -206,8 +211,8 @@ function clientSteps(f: Flags, m: Machine | undefined, interactive: boolean): St
       title: `a Learner server answers at ${url()}`,
       ok: server,
       run: async () => {
-        const what = `no Learner server answers at ${url()}/api/health${f.server === 'ssh' ? ': set up nginx there as shown above' : ''}`
-        if (!interactive) throw new Error(`${what}, then run this again`)
+        const what = `no Learner server answers at ${url()}/api/health${f.server === 'ssh' ? ': set up nginx there as shown above' : ': check the URL, and that the server runs'}`
+        if (!interactive) throw new Error(`${what}. Then run this again`)
         console.log(`           ${what}. Waiting 10 minutes; Ctrl-C is fine, a rerun goes on from here.`)
         for (const deadline = Date.now() + 600_000; !(await server().catch(() => false)); await Bun.sleep(3000)) if (Date.now() > deadline) throw new Error(what)
       },
