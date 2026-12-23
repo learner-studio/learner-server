@@ -217,8 +217,8 @@ export const decidePairing = pikkuFunc({
  * long-lived API key. Restart-proof without a workflow, because every effect is in this database and re-runnable:
  * the key is minted first, then ONE transaction revokes every other key of the device (an earlier pairing's, or one a
  * killed attempt minted). It holds the device's user row, so the revokes of one device run one at a time, whichever
- * pairing session each came by: a call that finds its own key already revoked by another revokes nothing and answers
- * 503, which the desktop retries. A call that finds its session confirmed (gone) deletes its own key. So a kill at any
+ * pairing session each came by: a call that finds its own key already revoked, or a key minted since it began (which
+ * another call may have returned already), revokes nothing but its own key and answers 503, which the desktop retries. A call that finds its session confirmed (gone) deletes its own key. So a kill at any
  * point, once retried, or two calls at once, end with one live key.
  */
 /** The pairing session's client id must be the one asked for: a session approved for one device never acts for another. */
@@ -239,15 +239,20 @@ export const exchangeDeviceSession = pikkuFunc({
     if (test && !await kysely.selectFrom('learnerTestDevices').select('clientId').where('clientId', '=', clientId)
       .where('revokedAt', 'is', null).where('expiresAt', '>', new Date()).executeTakeFirst()) throw new NotFoundError(`${clientId} is not a live test device`)
     // A test device's user exists from its approval (createTestDevice); never recreate one a sweep purged.
+    const before = (await kysely.selectFrom('apikey').innerJoin('user', 'user.id', 'apikey.referenceId').select('apikey.id').where('user.email', '=', deviceEmail(clientId)).execute()).map((k) => k.id)
     const { key, keyId, userId } = await mintMachineKey(kysely, await auth(), deviceEmail(clientId), `device:${clientId}`, !test)
     const revoked = await kysely.transaction().execute(async (trx) => {
       await trx.selectFrom('user').select('id').where('id', '=', userId).forUpdate().executeTakeFirst()
       if (!await trx.selectFrom('apikey').select('id').where('id', '=', keyId).executeTakeFirst()) throw new ServiceUnavailableError('Another exchange for this device finished first: try again')
       // On the pairing session's row lock: a confirm that signed it out first wins, and this key is dropped.
       const live = await trx.selectFrom('session').select('id').where('id', '=', sessionId).forUpdate().executeTakeFirst()
+      // A key minted since this call began belongs to an overlapping call, which may already have returned it: never revoke that one.
+      const newer = live && await trx.selectFrom('apikey').select('id').where('referenceId', '=', userId).where('id', 'not in', [...before, keyId]).executeTakeFirst()
+      if (newer) { await trx.deleteFrom('apikey').where('id', '=', keyId).execute(); return 'overlapped' as const }
       const doomed = trx.deleteFrom('apikey').where('referenceId', '=', userId)
       return live ? Number((await doomed.where('id', '!=', keyId).executeTakeFirst()).numDeletedRows) : (await doomed.where('id', '=', keyId).execute(), null)
     })
+    if (revoked === 'overlapped') throw new ServiceUnavailableError('Another exchange for this device overlapped: try again')
     if (revoked === null) throw new UnauthorizedError('This pairing was already confirmed: pair again')
     logger.info({ event: 'device-paired', clientId, keyId, otherKeysRevoked: revoked })
     return { clientId, apiKey: key }
