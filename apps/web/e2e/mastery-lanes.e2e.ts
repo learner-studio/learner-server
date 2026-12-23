@@ -54,7 +54,7 @@ const check = (step: string, ok: boolean, detail: unknown) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${step}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`)
 }
 
-const web = spawn(resolve(import.meta.dir, '../../../../node_modules/.bin/vite'), ['--port', String(PORT), '--strictPort'], {
+const web = spawn(resolve(import.meta.dir, '../../../node_modules/.bin/vite'), ['--port', String(PORT), '--strictPort'], {
   cwd: resolve(import.meta.dir, '..'), env: { ...process.env, LEARNER_URL: 'http://127.0.0.1:9' }, stdio: ['ignore', 'pipe', 'pipe'],
 })
 const ready = new Promise<void>((done, fail) => {
