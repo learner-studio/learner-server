@@ -7,12 +7,12 @@ import { database } from '@learner/core/db/handle.js'
 import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
 import { graderNoise } from '@learner/core/lib/learning/grader-noise.js'
 import { masteryNotifications } from '@learner/core/lib/learning/mastery-notifications.js'
-import { ForbiddenError, NotFoundError, TooManyRequestsError, UnauthorizedError } from '@learner/core/runtime/errors.js'
+import { ForbiddenError, NotFoundError, TooManyRequestsError, UnauthorizedError, UnprocessableContentError } from '@learner/core/runtime/errors.js'
 import type { Session } from '@learner/core/runtime/index.js'
 import { CI_MINT_EMAIL, createAuth, deviceEmail, pairingSession, sessionForUser } from '../../auth.js'
 import { mintMachineKey } from '../../devices.js'
 import { resolveEndpoints } from '../../pairing.js'
-import { confirmDeviceKey, exchangeDeviceSession, getLearnerDesktopStatus, getPairingEndpoints, recordAppHeartbeat } from './learner-desktop.function.js'
+import { confirmDeviceKey, decidePairing, exchangeDeviceSession, getLearnerDesktopStatus, getPairingEndpoints, recordAppHeartbeat } from './learner-desktop.function.js'
 import { getBaselineStatus, getMasteryNotifications, masteryLearnerFor, recordNotificationFeedback } from './mastery-notifications.function.js'
 import { createTestDevice, MAX_LIVE_TEST_DEVICES, MAX_TEST_DEVICES_PER_HOUR, revokeTestDevice, SEED_QUOTE, seedMasteryGain, sweepTestDevices, TEST_DEVICE_GAIN_RULE } from './test-devices.function.js'
 import { call } from '../../../test/fixtures/call.js'
@@ -402,6 +402,33 @@ describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
     await metaDbQuery(`DELETE FROM "user" WHERE email = 'td-human@example.org'`)
   })
 
+  // What the approve page calls behind the shipped gate, where its credential is an admin's API key (deploy/nginx/learner.conf).
+  test('an admin\'s API key looks up, approves and denies a real device; no other key does, and never a test device\'s code', async () => {
+    const decideAs = (session: Session, userCode: string, action: 'look-up' | 'approve' | 'deny') => out(call(decidePairing, services, { userCode, action }, ctx(session)))
+    const keySession = async (email: string) => (await sessionOf((await mintMachineKey(db.kysely, auth, email, 'td-key')).key))!
+    const adminKey = await keySession(ADMIN)
+    const sessions = async () => (await metaDbQuery(`SELECT 1 FROM session WHERE user_id = $1`, [adminKey.userId])).rowCount
+    const before = await sessions()
+    const yes = await requestCode('td-yes'), no = await requestCode('td-no'), test = await requestCode(testId('key'))
+    expect(await decideAs(adminKey, yes.user_code, 'look-up')).toMatchObject({ status: 'pending', client_id: 'td-yes' })
+    for (const other of [await keySession('td-human@example.org'), (await pairReal('td-device')).session, ciMint]) for (const action of ['look-up', 'approve', 'deny'] as const) {
+      await expect(decideAs(other, yes.user_code, action)).rejects.toBeInstanceOf(ForbiddenError)
+    }
+    await expect(decideAs(adminKey, test.user_code, 'approve')).rejects.toBeInstanceOf(ForbiddenError)
+    expect(await decideAs(adminKey, yes.user_code, 'approve')).toMatchObject({ status: 'approved', client_id: 'td-yes' })
+    expect(await decideAs(adminKey, no.user_code, 'deny')).toMatchObject({ status: 'denied', client_id: 'td-no' })
+    expect((await poll('td-yes', yes.device_code)).status).toBe(200)
+    expect((await poll('td-no', no.device_code)).body.error).toBe('access_denied')
+    // A code the plugin refuses is the caller's mistake (422), in the plugin's words, never "Invalid API key" (401).
+    await expect(decideAs(adminKey, 'NOSUCHCD', 'look-up')).rejects.toMatchObject({ status: 422, message: 'Invalid user code' })
+    // The one-minute sign-in is gone each time; the one session left is td-yes's pairing session. No code is logged.
+    expect(await sessions()).toBe(before + 1)
+    expect(logs.some((line) => [yes, no, test].some((c) => line.includes(c.user_code)))).toBe(false)
+    await removeDevice('td-device')
+    await metaDbQuery(`DELETE FROM apikey WHERE reference_id IN (SELECT id FROM "user" WHERE email = 'td-human@example.org')`)
+    await metaDbQuery(`DELETE FROM "user" WHERE email = 'td-human@example.org'`)
+  })
+
   test('/api/auth over HTTP: a bearer token (a pairing session) is refused everywhere; a code cannot be pre-bound to a user', async () => {
     const code = await requestCode('td-bearer')
     await decide(admin, code.user_code)
@@ -427,10 +454,88 @@ describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
     expect(ci.err.includes(ci.out)).toBe(false)
     expect(run('--device', 'ci-sneaky-0badc0de', '--out', '/dev/null', '--force').code).not.toBe(0)
     expect(run('--device', 'td-script', '--revoke').code).toBe(0)
+    // --revoke deletes a machine user, never a person: refused before the configuration is read or a database opened.
+    const person = await signedIn('td-person@example.org')
+    const refused = run('td-person@example.org', '--revoke')
+    expect(refused.code).not.toBe(0)
+    expect(refused.err).toContain('--revoke needs --device <clientId> or --ci-mint')
+    expect((await auth.api.getSession({ headers: person }))?.user.email).toBe('td-person@example.org')
+    await metaDbQuery(`DELETE FROM "user" WHERE email = 'td-person@example.org'`)
     // Rotating the minter: the old key dies with it.
     expect(run('--ci-mint', '--revoke').code).toBe(0)
     expect(await sessionOf(ci.out)).toBeUndefined()
     ciMint = (await sessionForUser(db.kysely, authConfig, (await mintMachineKey(db.kysely, auth, CI_MINT_EMAIL, 'ci-mint')).userId))!
+  })
+
+  // Both calls mint before either revokes (held on the pairing sessions' row locks until every key exists), the order
+  // in which each could delete the other's key. The loser answers 503, which the desktop retries.
+  for (const sessions of [1, 2]) test(`two exchanges at once, on ${sessions} pairing session(s) of one device, end with one live key, a caller's own`, async () => {
+    const old = await pairReal('td-race')
+    const pairings: Session[] = []
+    for (let i = 0; i < sessions; i++) {
+      const code = await requestCode('td-race')
+      await decide(admin, code.user_code)
+      pairings.push(await asPairing(DeviceTokenResponse.parse((await poll('td-race', code.device_code)).body).access_token))
+    }
+    const blocker = new Client({ connectionString: process.env.TEST_DATABASE_URL })
+    await blocker.connect()
+    await blocker.query('BEGIN')
+    await blocker.query('SELECT 1 FROM session WHERE id = ANY($1) FOR UPDATE', [pairings.map((p) => p.pairing!.sessionId)])
+    const both = Promise.allSettled([exchange(pairings[0]!, 'td-race'), exchange(pairings.at(-1)!, 'td-race')])
+    for (let i = 0; (await keysOf('td-race')) < 3; i++) { if (i > 200) throw new Error('the exchanges never minted'); await Bun.sleep(25) }
+    await blocker.query('ROLLBACK')
+    await blocker.end()
+    const results = await both
+    expect(await keysOf('td-race')).toBe(1)
+    const won = results.flatMap((r) => r.status === 'fulfilled' ? [r.value.apiKey] : [])
+    expect(won.length).toBe(1)
+    expect((await sessionOf(won[0]!))?.scopes).toEqual(['device'])
+    expect(await sessionOf(old.key)).toBeUndefined()
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({ reason: { status: 503 } })
+    // The loser's retry works while its pairing session is unconfirmed, and again leaves one key.
+    await exchange(pairings[0]!, 'td-race')
+    expect(await keysOf('td-race')).toBe(1)
+    await removeDevice('td-race')
+  }, 30_000)
+
+  test('a pairing session ends 10 minutes after it was issued, however often it is used', async () => {
+    const code = await requestCode('td-deadline')
+    await decide(admin, code.user_code)
+    const { access_token } = DeviceTokenResponse.parse((await poll('td-deadline', code.device_code)).body)
+    const { apiKey } = await exchange(await asPairing(access_token), 'td-deadline')
+    const id = (await asPairing(access_token)).pairing!.sessionId
+    // Better Auth's getSession slid the expiry of the session it read (to days); the deadline does not move with it.
+    expect((await metaDbQuery<{ slid: boolean }>(`SELECT expires_at > now() + interval '1 hour' AS slid FROM session WHERE id = $1`, [id])).rows[0]?.slid).toBe(true)
+    await metaDbQuery(`UPDATE session SET created_at = now() - interval '10 minutes 1 second' WHERE id = $1`, [id])
+    // As the session middleware maps it, before either function runs: 401, never the approver's own session.
+    await expect(asPairing(access_token).then((s) => exchange(s, 'td-deadline'))).rejects.toBeInstanceOf(UnauthorizedError)
+    await expect(asPairing(access_token).then((s) => confirm(s, 'td-deadline'))).rejects.toBeInstanceOf(UnauthorizedError)
+    expect((await sessionOf(apiKey))?.scopes).toEqual(['device'])
+    await metaDbQuery(`DELETE FROM session WHERE id = $1`, [id])
+    await removeDevice('td-deadline')
+  })
+
+  test('the approver is judged on the code the plugin acts on: a request naming a second code is refused', async () => {
+    const real = await requestCode('td-named'), test = await requestCode(testId('named'))
+    const minter = new Headers({ authorization: `Bearer ${(await (await auth.$context).internalAdapter.createSession(ciMint.userId)).token}` })
+    await auth.api.deviceVerify({ query: { user_code: real.user_code }, headers: admin })
+    // The minter may approve `test` but not `real`: naming one where the guard could look and the other where the plugin does.
+    const mixed = { query: { user_code: test.user_code }, body: { userCode: real.user_code }, headers: minter } as never
+    await expect(auth.api.deviceApprove(mixed)).rejects.toMatchObject({ status: 'BAD_REQUEST' })
+    await expect(auth.api.deviceDeny(mixed)).rejects.toMatchObject({ status: 'BAD_REQUEST' })
+    await expect(auth.api.deviceVerify(mixed)).rejects.toMatchObject({ status: 'BAD_REQUEST' })
+    expect((await poll('td-named', real.device_code)).body.error).toBe('authorization_pending')
+  })
+
+  test('the sweep deletes abandoned pairing codes an hour past their expiry, and no other', async () => {
+    const [live, fresh, old] = [await requestCode('td-live'), await requestCode('td-fresh'), await requestCode('td-old')]
+    await metaDbQuery(`UPDATE device_code SET expires_at = now() - interval '1 minute' WHERE device_code = $1`, [fresh.device_code])
+    await metaDbQuery(`UPDATE device_code SET expires_at = now() - interval '61 minutes' WHERE device_code = $1`, [old.device_code])
+    await call(sweepTestDevices, services, undefined, ctx())
+    expect((await metaDbQuery(`SELECT client_id FROM device_code ORDER BY client_id`)).rows).toEqual([{ client_id: 'td-fresh' }, { client_id: 'td-live' }])
+    // A desktop still polling just after the expiry is told so.
+    expect((await poll('td-fresh', fresh.device_code)).body.error).toBe('expired_token')
+    expect((await poll('td-live', live.device_code)).body.error).toBe('authorization_pending')
   })
 
   // Restart safety (docs/operations/restart-safety.md): the exchange mints, then signs out and revokes in one

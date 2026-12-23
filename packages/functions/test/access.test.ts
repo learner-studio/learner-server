@@ -61,8 +61,9 @@ describe('confined credentials', () => {
     const app = callable(session(['device']))
     for (const name of ['recordHabitEvents', 'recordCalls', 'uploadTranscript', 'getBaselineStatus']) expect(app).toContain(name)
     expect(app).not.toContain('selectLearningDriftPanel')
+    expect(app).not.toContain('decidePairing')
     expect(callable(session(['admin', 'device:test:mastery']))).not.toContain('createTestDevice')
-    expect(callable(session(['admin', 'device:test:mastery']))).toContain('selectLearningDriftPanel')
+    for (const name of ['selectLearningDriftPanel', 'decidePairing']) expect(callable(session(['admin', 'device:test:mastery']))).toContain(name)
   })
 })
 

@@ -85,6 +85,8 @@ export const RPC = {
   getReadAiWebhook: rpc(z.object({}), ReadAiWebhook.ReadAiWebhookStatus, 'web'),
   saveReadAiWebhook: rpc(ReadAiWebhook.SaveReadAiWebhookInput, ReadAiWebhook.ReadAiWebhookStatus, 'web'),
   clearReadAiWebhook: rpc(z.object({}), ReadAiWebhook.ReadAiWebhookStatus, 'web'),
+  /** Pairing: an admin approves a desktop (docs/specs/server-desktop-pairing.md). */
+  decidePairing: rpc(Admin.DecidePairingInput, Admin.DecidePairingOutput, 'web'),
   getLearningVectorExperiment: rpc(z.object({ runId: z.string().uuid().optional() }), z.looseObject({ experiment: Admin.VectorExperiment.nullable() }), 'web'),
   startLearningVectorExperiment: rpc(Admin.StartVectorExperiment, Admin.RunId, 'web'),
   getLearningConceptAssessment: rpc(z.object({ conceptId: z.string().min(1) }), Admin.LearningConceptAssessment, 'web'),

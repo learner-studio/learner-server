@@ -165,6 +165,7 @@ pasted, linked or written to a file:
 4. `POST <apiUrl>/rpc/exchangeDeviceSession { clientId }` with `Authorization: Bearer <access_token>` →
    `{ clientId, apiKey }`, the device's other keys revoked. Keep the token until step 5: if the app dies before the
    key is stored, it calls the exchange again and gets a new key (the earlier one revoked), with no second approval.
+   Retry a 503 the same way. The token works for 10 minutes from its issue; after that both calls answer 401.
 5. Store the key (keyring), then `POST <apiUrl>/rpc/confirmDeviceKey { clientId }` with the same Bearer →
    `{ clientId }`: the pairing session is signed out; forget the token. A 401 here means an earlier confirm got
    through. Re-pairing revokes the device's earlier key.

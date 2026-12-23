@@ -154,20 +154,25 @@ The wire is in the contract (`packages/contract/src/learning/desktop.ts`,
    id is a test device). It gets `{ device_code, user_code,
    verification_uri, verification_uri_complete, expires_in, interval }` and
    shows the user code (and, when the server publishes a web app, the link).
-2. An admin opens `<web>/device?user_code=…` (`ApproveDevice.tsx`), signed in,
-   and approves or denies. A test device's code is approved by
+2. An admin opens `<web>/device?user_code=…` (`ApproveDevice.tsx`), signed in
+   or behind the shipped gate, and approves or denies through the RPC
+   `decidePairing` (below). A test device's code is approved by
    `createTestDevice` instead (below).
 3. The desktop polls `POST /api/auth/device/token { grant_type, device_code,
    client_id }` every `interval` seconds: `authorization_pending`,
    `slow_down`, `access_denied`, `expired_token`, then `{ access_token }`.
 4. The access token is a PAIRING session: Better Auth creates it for the
-   approver, `databaseHooks.session.create` marks it with the client id and
-   caps it at 10 minutes, and the middleware maps it to the single scope
+   approver, `databaseHooks.session.create` marks it with the client id, and
+   `pairingSession` ends it 10 minutes after its creation, whatever its stored
+   expiry says (Better Auth's `getSession` slides that on use). The middleware maps it to the single scope
    `pairing` (confined, below), never to the approver's own scopes.
 5. With `Authorization: Bearer <access_token>` the desktop calls
    `exchangeDeviceSession({ clientId })` → `{ clientId, apiKey }`. The key is
-   minted by the shared `mintMachineKey` (`devices.ts`); then, on the pairing
-   session's row lock, every other key of the device is revoked. The exchange
+   minted by the shared `mintMachineKey` (`devices.ts`); then, in one
+   transaction holding the device's user row and the pairing session's row,
+   every other key of the device is revoked. Of two exchanges at once, on one
+   session or two, the second to get the user row finds its key revoked,
+   revokes nothing and answers 503, which the desktop retries. The exchange
    is repeatable on the same session: a desktop that died before storing the
    key, or lost the reply, calls it again and gets a new key, the old one
    revoked, with no second approval. A crash between the mint and the commit
@@ -185,17 +190,18 @@ Who may reach what under `/api/auth` (`hooks.before` in `auth.ts`):
 | Path | Who |
 |---|---|
 | `/device/code`, `/device/token` | anyone (they hand out nothing until an approval); `/device/code` refuses `user_id` |
-| `/device`, `/device/approve`, `/device/deny` | a signed-in admin, for a non-`ci-` client id; the `ci-mint` principal (as a server-side session, see createTestDevice), for a `ci-` id only |
-| anything, with `x-api-key` | `get-session` only (unchanged) |
+| `/device`, `/device/approve`, `/device/deny` | a signed-in admin, for a non-`ci-` client id; the `ci-mint` principal (as a server-side session, see createTestDevice), for a `ci-` id only. A request that names a code in both the query and the body is refused (400) |
+| anything, with `x-api-key` | `get-session` only (unchanged). A key's owner approves through `decidePairing` |
 | anything, with an `Authorization` header over HTTP | nothing: a pairing token reaches only `/rpc/exchangeDeviceSession` and `/rpc/confirmDeviceKey` |
 
 Through the shipped nginx (`deploy/nginx/learner-api.conf`) only
 `POST /learner-api/api/auth/device/{code,token}` is public; approval happens in
-the web app, behind its own human gate, never through the machine route.
+the web app, behind its own human gate, or by an RPC call with an admin's key.
 `LEARNER_PAIRING_CODE_TTL_SECONDS` (default 600) sets the code's lifetime.
 
 `mint-api-key.ts` keeps `<email> [--out]` (machine keys), `--ci-mint`
 [`--revoke`] and `--device <id> --revoke`; it no longer mints device keys.
+`--revoke` needs one of those two: with a plain email it is refused.
 
 ### Confined credentials
 
@@ -226,6 +232,15 @@ stops working (401) the moment its row is expired or revoked, before any sweep.
 
 ### RPCs
 
+- `decidePairing({ userCode, action: look-up | approve | deny })` → `{ user_code,
+  status, client_id? }`, scope `admin`: what the approve page calls. The caller's
+  OWNER decides, by session or API key: behind the shipped gate
+  (`deploy/nginx/learner.conf`) the page's credential is an admin's key. So an
+  admin-owned key can approve a real desktop, as it could through the removed
+  `pairDesktop`; a non-admin's, a device's, a test device's and the ci-mint key
+  get 403, and no one approves a `ci-` code here. It approves through the
+  plugin's endpoints and their guard, signed in for 60 seconds like
+  createTestDevice (`asApprover`). A code the plugin refuses is a 422 in its words.
 - `createTestDevice({ userCode, ttlMinutes: 1..120 = 60 })` → `{ clientId,
   expiresAt }`. The test device has already asked for a code with its own
   `ci-<runId>-<8 hex>` client id; the CI minter passes the user code. The
@@ -242,7 +257,7 @@ stops working (401) the moment its row is expired or revoked, before any sweep.
   Better Auth cannot approve with an API key (the api-key plugin's session
   is not the authoritative session the approve endpoint reads), so the
   function signs in a 60-second `ci-mint` session server-side, approves
-  through the plugin's own endpoint with it and deletes it in `finally`. Defense in depth: a `ci-` device user
+  through the plugin's own endpoint with it and deletes it in `finally` (`asApprover`). Defense in depth: a `ci-` device user
   with no test row gets no session at all, and the purge removes any user whose
   email is a revoked device's, whatever its id.
   Key names (`device:<clientId>`, up to 70 chars) need Better Auth's api-key
@@ -267,7 +282,8 @@ stops working (401) the moment its row is expired or revoked, before any sweep.
   an outage costs one wait), ids path-encoded, 503 with the reason when unconfigured or
   unreachable. Never the admin key; nothing but those fields.
 - Schedule `learner-test-device-sweep` (`*/5`) → `sweepTestDevices`: revokes
-  expired rows and purges every revoked one; tombstones older than a day go.
+  expired rows and purges every revoked one; tombstones older than a day go, and
+  pairing codes an hour past their expiry (until then a poll answers `expired_token`).
 
 ### Seeding (what learner-desktop's MasteryE2E asserts)
 
@@ -347,9 +363,9 @@ grader model, which it and the drift panel filter on).
 | Seeding a real device | refused in SQL (`INSERT … SELECT` from a live test row) | real id → 404, nothing written |
 | Seeded rows reaching real statistics | no grader model (grader noise reads `d.model = LIVE_GRADER_MODEL` only); the declared calibration applies to test-device sessions only | grader noise unchanged by a seed; real-rule read of the seed is empty |
 | Keys in logs/URLs | no key travels in a URL or a paste; the server logs only client and key ids; the user code is short-lived and useless without an admin's approval | functions' log lines carry no key |
-| Code phishing (an attacker's code shown to the admin) | the approve page names the client id before approving; approval needs an admin session; codes expire (`LEARNER_PAIRING_CODE_TTL_SECONDS`) | non-admin and ci-mint approval of a real id 403 |
-| Stolen device code or access token | the access token reaches only the exchange and confirm for its own client id and lives until the confirm (10 minutes at most); a thief's exchange revokes the device's key, which the device sees as a 401 and pairs again; Bearer is refused on `/api/auth` over HTTP | pairing session reaches no other function; exchange after the confirm 401 |
-| Approving twice / retrying the exchange | a code is approved once; each exchange revokes every other key | approve twice refused; exchange twice: one key, the second; crash after mint: one key; app killed between key issued and key stored (e2e check 8): one key, no second approval |
+| Code phishing (an attacker's code shown to the admin) | the approve page names the client id before approving; approval needs an admin's session or key; codes expire (`LEARNER_PAIRING_CODE_TTL_SECONDS`) | non-admin, device-key and ci-mint approval of a real id 403 |
+| Stolen device code or access token | the access token reaches only the exchange and confirm for its own client id and lives until the confirm (10 minutes from its creation at most, however often it is used); a thief's exchange revokes the device's key, which the device sees as a 401 and pairs again; Bearer is refused on `/api/auth` over HTTP | pairing session reaches no other function; exchange after the confirm 401; exchange and confirm past the deadline 401 |
+| Approving twice / retrying the exchange | a code is approved once; each exchange revokes every other key | approve twice refused; exchange twice: one key, the second; two at once, on one session and on two: one key, the 200's; crash after mint: one key; app killed between key issued and key stored (e2e check 8): one key, no second approval |
 | Re-pairing | the exchange revokes the device's earlier keys | old key 401 after re-pair |
 | Enumerating client ids | revoke/seed answer identically for unknown and real ids; a device key gets the same 403 for any other id | — |
 | Better Auth `/api/auth/*` with any API key | a `hooks.before` refuses every request carrying `x-api-key` except `get-session`: no self-minted keys, no rename. `get-session` answers only with the caller's own identity and is NOT a liveness check: it still answers 200 for an expired test key or a ghost `ci-` key that `/rpc` refuses with 401 | `api-key/create` and `update-user` 403 with a test-device key, `get-session` 200 |

@@ -1,21 +1,13 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { DeviceVerification } from '@learner/contract'
+import type { RpcOutput } from '@learner/contract'
 import { Alert } from '../components/ui/alert'
 import { Button } from '../components/ui/button'
 import { Card } from '../components/ui/card'
 import { Field, Input } from '../components/ui/input'
-import { apiBase, useSession } from '../lib/api'
+import { call, useSession } from '../lib/api'
 
-type Verification = ReturnType<typeof DeviceVerification.parse>
-
-/** Better Auth's device-authorization endpoints, same origin, the session cookie as the approver. */
-async function deviceAuth(path: string, init?: RequestInit): Promise<unknown> {
-  const response = await fetch(`${apiBase}/api/auth/device${path}`, { credentials: 'include', ...init })
-  const body = await response.json().catch(() => null) as { error_description?: string; message?: string } | null
-  if (!response.ok) throw new Error(body?.error_description ?? body?.message ?? `HTTP ${response.status}`)
-  return body
-}
+type Verification = RpcOutput<'decidePairing'>
 
 /**
  * Approve a desktop (docs/specs/server-desktop-pairing.md): the desktop shows a code and opens this page with it.
@@ -29,9 +21,9 @@ export default function ApproveDevicePage() {
   const [done, setDone] = useState<'approved' | 'denied' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const run = (step: () => Promise<void>) => { setError(null); step().catch((e: Error) => setError(e.message)) }
-  const lookUp = () => run(async () => { setDone(null); setFound(DeviceVerification.parse(await deviceAuth(`?user_code=${encodeURIComponent(userCode)}`))) })
+  const lookUp = () => run(async () => { setDone(null); setFound(await call('decidePairing', { userCode, action: 'look-up' })) })
   const decide = (verdict: 'approve' | 'deny') => run(async () => {
-    await deviceAuth(`/${verdict}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userCode }) })
+    await call('decidePairing', { userCode, action: verdict })
     setDone(verdict === 'approve' ? 'approved' : 'denied')
   })
 

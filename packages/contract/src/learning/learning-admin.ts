@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DeviceVerification } from './desktop.js'
 
 /**
  * Wire shapes for the Learning admin pages in the web app (the Osmosis graph,
@@ -179,3 +180,8 @@ export const CurriculumPurge = z.object({
   conceptCount: z.number().int(), counts: z.record(z.string(), z.union([z.number(), z.string()])),
   requestedBy: z.string(), createdAt: z.string(), completedAt: z.string().nullable(),
 })
+
+/** The web app's approve page: look a desktop's pairing code up (which claims it for the caller), then approve or deny it. */
+export const DecidePairingInput = z.object({ userCode: z.string().min(1).max(64), action: z.enum(['look-up', 'approve', 'deny']) })
+/** `client_id` is absent when another admin claimed the code. */
+export const DecidePairingOutput = DeviceVerification

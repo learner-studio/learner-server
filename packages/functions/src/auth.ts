@@ -8,6 +8,7 @@ import { VIRTUAL_USER_SIGN_IN_OPT_IN_ENV, pikkuVirtualUser } from '@pikku/better
 import { pikkuBetterAuth } from '#pikku/auth'
 import { virtualUserList } from '#pikku/scenarios/pikku-virtual-users.gen.js'
 import type { DB } from '@learner/core/db/db.types.js'
+import { UnauthorizedError } from '@learner/core/runtime/errors.js'
 import type { Session } from '@learner/core/runtime/index.js'
 
 /**
@@ -28,17 +29,24 @@ export interface AuthConfig {
 }
 export interface GoogleProvider { clientId: string; clientSecret: string }
 
-/** A pairing session outlives its approval by this much at most: time for a desktop restart to finish the exchange and confirm. */
+/**
+ * A pairing session's life, from its creation: time for a desktop restart to finish the exchange and confirm. Enforced in
+ * `pairingSession`, because Better Auth's getSession slides the stored expiry (to its 7-day default) when it reads one.
+ */
 const PAIRING_SESSION_MS = 10 * 60_000
 const DEVICE_APPROVAL_PATHS = new Set(['/device', '/device/approve', '/device/deny'])
 
 /**
  * Who may claim, approve or deny a pairing code (docs/specs/server-desktop-pairing.md): an admin for a real device,
  * the CI minter (createTestDevice, server-side) for a `ci-` test device, nobody else. The caller is read here from its
- * bearer token or cookie: the hook runs before `bearer` has turned the one into the other.
+ * bearer token or cookie: the hook runs before `bearer` has turned the one into the other. An API key never gets here:
+ * the plugin does not accept its session, so a key's owner decides through `decidePairing`, which signs it in for a minute.
  */
 async function assertDeviceApprover(ctx: Parameters<Parameters<typeof createAuthMiddleware>[0]>[0], kysely: Kysely<DB>, config: AuthConfig) {
-  const userCode = String(ctx.query?.user_code ?? ctx.body?.userCode ?? '')
+  // The one field this endpoint acts on; a request that also names a code in the other would be judged on the wrong one.
+  const [named, other] = ctx.path === '/device' ? [ctx.query?.user_code, ctx.body?.userCode] : [ctx.body?.userCode, ctx.query?.user_code]
+  if (other !== undefined) throw new APIError('BAD_REQUEST', { message: 'Name one user code' })
+  const userCode = String(named ?? '')
   // The code as the plugin will find it: exact, else upper-cased without separators (its default alphabet).
   const code = await kysely.selectFrom('deviceCode').select('clientId')
     .where('userCode', 'in', [userCode, userCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()]).executeTakeFirst()
@@ -146,10 +154,13 @@ export async function sessionForUser(kysely: Kysely<DB>, config: Pick<AuthConfig
 
 /**
  * A pairing session (the device token endpoint's) as a Learner session: only the confined `pairing` scope, for the
- * client id it was approved for, whoever approved it. Undefined for any other session, which is its user's.
+ * client id it was approved for, whoever approved it. Undefined for any other session, which is its user's; a pairing
+ * session past its deadline throws (401), so a caller can never fall back to the approver's own session.
  */
-export function pairingSession({ user, session }: { user: { id: string }; session: { id: string; pairingClientId?: string | null } }): Session | undefined {
-  return session.pairingClientId ? { userId: user.id, email: null, scopes: ['pairing'], pairing: { clientId: session.pairingClientId, sessionId: session.id } } : undefined
+export function pairingSession({ user, session }: { user: { id: string }; session: { id: string; createdAt: Date | string; pairingClientId?: string | null } }): Session | undefined {
+  if (!session.pairingClientId) return undefined
+  if (!(Date.now() < +new Date(session.createdAt) + PAIRING_SESSION_MS)) throw new UnauthorizedError('This pairing session has expired: pair again')
+  return { userId: user.id, email: null, scopes: ['pairing'], pairing: { clientId: session.pairingClientId, sessionId: session.id } }
 }
 
 /**
