@@ -33,9 +33,10 @@ type SessionStore = Pick<Awaited<Auth['$context']>['internalAdapter'], 'createSe
 
 /**
  * Run Better Auth's approval endpoints as `userId`. They approve only for a session read from a cookie or bearer, never
- * an API key, so this signs the user in for one minute, server-side, and signs it out after. Who may approve which code
- * is still the guard's decision (auth.ts assertDeviceApprover): its refusal is a 403, not the 401 every other Better
- * Auth error maps to in services.ts.
+ * an API key, so this signs the user in for one minute, server-side, and signs it out after; a kill in between leaves
+ * only the rest of that minute (auth.ts keeps Better Auth from extending it). Who may approve which code is still the
+ * guard's decision (auth.ts assertDeviceApprover): its refusal is a 403, not the 401 every other Better Auth error maps
+ * to in services.ts.
  */
 export async function asApprover<T>(auth: { $context: Promise<{ internalAdapter: SessionStore }> }, userId: string, body: (headers: Headers) => Promise<T>): Promise<T> {
   const internal = (await auth.$context).internalAdapter

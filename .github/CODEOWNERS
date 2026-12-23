@@ -1,2 +1,2 @@
-# Every change needs the owner's review before it can merge (see docs/checks.md).
+# Requests the owner's review on each pull request. GitHub does not require it to merge (see docs/checks.md).
 * @onthegonow

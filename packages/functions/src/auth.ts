@@ -1,5 +1,5 @@
 import { betterAuth } from 'better-auth'
-import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
+import { APIError, createAuthMiddleware, getSessionFromCtx, setShouldSkipSessionRefresh } from 'better-auth/api'
 import { bearer, deviceAuthorization } from 'better-auth/plugins'
 import { apiKey } from '@better-auth/api-key'
 import { TestClientId } from '@learner/contract'
@@ -101,7 +101,12 @@ function authOptions(kysely: Kysely<DB>, config: AuthConfig, secret: string) {
         if (ctx.request && ctx.headers?.get('authorization')) throw new APIError('FORBIDDEN', { message: 'A bearer token may not call /api/auth' })
         // A device code is never bound to a user before an approver claims it.
         if (ctx.path === '/device/code' && ctx.body?.user_id) throw new APIError('BAD_REQUEST', { message: 'user_id is not accepted' })
-        if (DEVICE_APPROVAL_PATHS.has(ctx.path ?? '')) await assertDeviceApprover(ctx, kysely, config)
+        if (DEVICE_APPROVAL_PATHS.has(ctx.path ?? '')) {
+          // The server's own call (asApprover) signs in for one minute. Reading that session must not slide it to 7 days, or a
+          // kill before its sign-out would leave it live. For this call only: a person's request still slides theirs.
+          if (!ctx.request) await setShouldSkipSessionRefresh(true)
+          await assertDeviceApprover(ctx, kysely, config)
+        }
       }),
     },
   }
