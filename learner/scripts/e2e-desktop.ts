@@ -85,9 +85,10 @@ const asKey = (key: string) => ({ 'x-api-key': key })
  */
 async function signIn(email: string) {
   // Seeding, so only ever into this run's own container's database.
-  must(ENV.DATABASE_URL === THROWAWAY_DB && /\/learner_e2e$/.test(THROWAWAY_DB), 'sign-in seeding refused: not the run\'s throwaway database')
+  must(THROWAWAY_DB && ENV.DATABASE_URL === THROWAWAY_DB, 'sign-in seeding refused: not the run\'s throwaway database')
   const db = createDatabase(ENV.DATABASE_URL!, { max: 1, applicationName: 'e2e-desktop-sign-in' })
   try {
+    must((await db.query('SELECT current_database() AS name')).rows[0]?.name === 'learner_e2e', 'sign-in seeding refused: connected to another database')
     const auth = createAuth(db.kysely, { baseUrl: BASE, adminEmails: [], pairingCodeTtlSeconds: 600, endpoints: { web: null } }, ENV.BETTER_AUTH_SECRET!)
     const now = new Date()
     const user = await db.kysely.insertInto('user').values({ id: randomUUID(), name: email, email, emailVerified: true, createdAt: now, updatedAt: now }).returning('id').executeTakeFirstOrThrow()
