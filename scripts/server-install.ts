@@ -146,10 +146,10 @@ export function serverSteps(flags: ServerFlags, release: string): Step[] {
   if (!version) throw new Error(`${release} is not a complete release (no VERSION)`)
   const wasUser = existsSync(unitPath('learner-api')) ? readFileSync(unitPath('learner-api'), 'utf8').match(/^User=(.+)$/m)?.[1] : undefined
   const user = flags.runAs ?? wasUser ?? process.env.SUDO_USER ?? 'root'
-  const passwd = read(['getent', 'passwd', user]).out.split(':')
-  const home = passwd[5]
-  if (!home) throw new Error(`no such user: ${user}`)
-  const owner = { uid: Number(passwd[2]), gid: Number(passwd[3]) }
+  const account = (name: string) => { const p = read(['getent', 'passwd', name]).out.split(':'); if (!p[5]) throw new Error(`no such user: ${name}`); return { name: p[0]!, uid: Number(p[2]), gid: Number(p[3]), home: p[5] } }
+  const { home } = account(user)
+  // The key is for the person installing (their hook reads it), whoever the server runs as; run as plain root, it stays whose it is.
+  const owner = account(process.env.SUDO_USER ?? (existsSync(KEY_FILE) ? String(statSync(KEY_FILE).uid) : user))
   const wanted = settings(flags, envFile(SETTINGS), home)
   const port = wanted.LEARNER_PORT!, base = `http://127.0.0.1:${port}`
   const target = `${OPT}/${version}`
@@ -238,7 +238,7 @@ export function serverSteps(flags: ServerFlags, release: string): Step[] {
       },
     },
     {
-      title: `the admin's key in ${KEY_FILE}, readable by ${user}`,
+      title: `the admin's key in ${KEY_FILE}, readable by ${owner.name}`,
       ok: async () => {
         const key = adminKey()
         if (!key || statSync(KEY_FILE).uid !== owner.uid) return false
