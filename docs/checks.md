@@ -166,9 +166,8 @@ runner launch and stop a server process.
 
 - Changes reach `main` through a pull request.
 - The PR needs the `typecheck` and `test` CI jobs green. GitHub requires no
-  human approval (since 2026-12-23); `.github/CODEOWNERS` only requests the
-  owner's review. Our own rule still stands: an independent agent reviews each
-  change before it merges.
+  human approval (since 2026-12-23). Our own rule still stands: an independent
+  agent reviews each change before it merges.
 - No force-pushes to `main`, and it cannot be deleted.
 - Repository admins can bypass the rule, so the owner's direct pushes from the
   dev box keep working. Those still run the pre-push hook and CI.
