@@ -189,10 +189,11 @@ export function serverSteps(flags: ServerFlags, release: string): Step[] {
     {
       title: `release ${version} in ${target}`,
       ok: () => versionIn(target) === version,
-      run: () => {
+      run: async () => {
         rmSync(`${target}.tmp`, { recursive: true, force: true })
         mkdirSync(OPT, { recursive: true, mode: 0o755 })
         cpSync(release, `${target}.tmp`, { recursive: true })
+        await sh(['chmod', '-R', 'u=rwX,go=rX', `${target}.tmp`]) // the copy may come from a strict umask; the service user runs it
         rmSync(target, { recursive: true, force: true })
         renameSync(`${target}.tmp`, target)
       },
@@ -269,7 +270,10 @@ export function serverSteps(flags: ServerFlags, release: string): Step[] {
 
 const linked = () => { try { return readlinkSync(CURRENT) } catch { return undefined } }
 async function until(what: string, probe: () => boolean | Promise<boolean>, timeoutMs = 180_000) {
-  for (const deadline = Date.now() + timeoutMs; !(await probe()); await Bun.sleep(500)) if (Date.now() > deadline) throw new Error(`${what} is not healthy after ${timeoutMs / 1000} s: journalctl -u ${what}`)
+  for (const deadline = Date.now() + timeoutMs; !(await probe()); await Bun.sleep(500)) {
+    if (read(['systemctl', 'is-failed', '--quiet', what]).code === 0) throw new Error(`${what} does not start: journalctl -u ${what}`)
+    if (Date.now() > deadline) throw new Error(`${what} is not healthy after ${timeoutMs / 1000} s: journalctl -u ${what}`)
+  }
 }
 /** Before other code takes over: no run may be in flight, since it would resume on a changed workflow graph (scripts/deploy.ts does the same). */
 async function quiesce(connectionString: string) {

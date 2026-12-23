@@ -167,7 +167,7 @@ function serverSteps(f: Flags, m: Machine, version: string): Step[] {
       return Bun.spawnSync(cmd, { stdio: ['inherit', 'inherit', 'inherit'] }).exitCode === 0 // sudo asks for its password
     },
     run: async () => {
-      await sh(m.on([...m.root, m.facts.installed ? installed : `${there}/install`, 'server', ...args], true))
+      await sh(m.on([...m.root, m.facts.installed ? installed : `${there}/install`, 'server', ...args], true)).catch(() => { throw new Error(`the server install on ${m.name} stopped (see above); a rerun goes on from there`) })
       m.facts.installed = '1'
       if (f.server === 'ssh') await sh(m.on(['rm', '-rf', there]))
     },
