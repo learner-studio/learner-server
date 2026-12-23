@@ -311,7 +311,7 @@ const OPERATOR = 'operator@e2e.learner.invalid'
 /**
  * The throwaway server's configuration, in place of /etc/learner/*.env: its own database, secret, directories and
  * admin; HOME empty (so every transcript root is); no paid CLI ever runs (`claude`, `codex` and `agy` fail every
- * call), and a CLI child runs in no systemd scope. The units' own Environment= comes first (NODE_ENV=production).
+ * call), and a CLI child runs in no systemd scope. The units' own Environment= comes first (NODE_ENV=production, LEARNER_ENV=dev).
  */
 let ENV: Record<string, string | undefined> = {}
 let THROWAWAY_DB = ''
@@ -321,9 +321,7 @@ function serverEnv(url: string) {
   return {
     PATH: process.env.PATH, HOME: join(work, 'home'), DATABASE_URL: url, LEARNER_PORT: String(PORT), LEARNER_BASE_URL: BASE,
     BETTER_AUTH_SECRET: randomBytes(24).toString('hex'), LEARNER_ADMIN_EMAILS: OPERATOR,
-    // The Learning features are off in a production runtime unless the host names a non-production LEARNER_ENV
-    // (runtime-flags.ts); the units set NODE_ENV=production, so the host's env file must say which this is.
-    LEARNER_ENV: 'dev', LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNING_LOSSLESS_ARCHIVE_ENABLED: 'true', LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED: 'true',
+    LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNING_LOSSLESS_ARCHIVE_ENABLED: 'true', LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED: 'true',
     LEARNER_TRANSCRIPT_UPLOAD_ROOT: join(work, 'uploads'), LEARNER_LLM_ATTEMPT_DIR: join(work, 'attempts'), LEARNER_RUNTIME_DIRECTORY: join(work, 'runtime'),
     LEARNER_LLM_CHILD_SCOPE: '', LEARNING_PAUSE_FILE: join(work, 'no-pause'), LEARNER_LANGFUSE_ENV_FILE: join(work, 'no-langfuse.env'),
     LEARNER_POOL_MAX: '6', PIKKU_MAX_CPUS: process.env.PIKKU_MAX_CPUS ?? '2',
