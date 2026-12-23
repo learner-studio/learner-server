@@ -8,7 +8,7 @@
  * No secret is printed or put in an argument list.
  */
 import { randomBytes } from 'node:crypto'
-import { chmodSync, chownSync, cpSync, existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, chownSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createLearnerClient, RpcError, type RpcName } from '@learner/contract'
 import { Client } from 'pg'
@@ -232,6 +232,7 @@ export function serverSteps(flags: ServerFlags, release: string): Step[] {
         const since = Date.now()
         await systemctl('restart', 'learner-worker')
         await until('learner-worker', () => beat() > since)
+        for (const old of readdirSync(OPT)) if (old !== version && versionIn(join(OPT, old)) === old) rmSync(join(OPT, old), { recursive: true }) // about 220 MB each
       },
     },
     {

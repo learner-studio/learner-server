@@ -39,8 +39,8 @@ export async function check() {
 }
 
 export async function install(options: { serverUrl: string; clientId: string }) {
-  const before = uploaderConfig()
-  const next = JSON.stringify({ ...before, ...options, keyFile: before.keyFile ?? KEY_FILE }, null, 2) + '\n'
+  if (!mac && !succeeds('systemctl', '--user', 'show-environment')) throw new Error('systemd has no session for this user: log in as them (not through su or sudo), then run this again')
+  const next = JSON.stringify({ ...uploaderConfig(), ...options, keyFile: KEY_FILE }, null, 2) + '\n'
   const changed = text(CONFIG) !== next
   if (changed) write(CONFIG, next, 0o600)
   const service = wantedService()
