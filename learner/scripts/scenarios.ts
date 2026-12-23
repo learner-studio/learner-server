@@ -26,6 +26,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { connect, createServer, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { Client } from 'pg'
 import { fakeCli } from '../packages/llm/src/lib/cli/testing/crash-harness.js'
 import type { Seeded } from '../packages/functions/test/scenarios/seed.fixture.js'
 import { migrate } from './migrate.js'
@@ -132,7 +133,8 @@ const flag = (name: string) => { const i = args.indexOf(name); return i >= 0 ? a
 const PORT = Number(process.env.LEARNER_PORT ?? 3019)
 const BASE = `http://127.0.0.1:${PORT}`
 const url = process.env.DATABASE_URL
-const database = url ? new URL(url).pathname.slice(1) : ''
+// As pg reads it: the raw path would let `learner%5Ftest` past the check below.
+const database = url ? (new Client({ connectionString: url }).database ?? '') : ''
 if (!url || !database.endsWith('_test') || database === 'learner_test') {
   console.error(`scenarios: DATABASE_URL must name a throwaway database (got ${database || 'none'})`)
   process.exit(2)
