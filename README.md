@@ -105,7 +105,7 @@ what differs, and a newer checkout upgrades the server.
   has no sign-in of its own, so publish it only behind yours (`--gate-key`).
 - **Background grading is off** unless you pass `--schedules on`: it spends your model quota.
 - **Not there yet**: the desktop app on Linux (ALL-229), pairing the macOS app
-  from here (ALL-231), a server on macOS, and a hook for Codex.
+  from here (ALL-231), a server on macOS, and wiring the hook into Codex.
 
 ## Running it from a checkout
 

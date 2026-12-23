@@ -82,7 +82,7 @@ function choose(question: string, choices: [value: string, label: string][]): st
     if (choices[at - 1]) return choices[at - 1]![0]
   }
 }
-const askText = (question: string, initial?: string): string => { for (;;) { const v = (initial ? prompt(question, initial) : prompt(question))?.trim(); if (v) return v } }
+const askText = (question: string, initial?: string): string => { for (;;) { const v = (initial ? prompt(question, initial) : prompt(question)) ?? fail('no answer'); if (v.trim()) return v.trim() } }
 
 function questions(f: Flags): Flags {
   const linux = process.platform === 'linux'
