@@ -18,8 +18,8 @@ RUN bun install --frozen-lockfile && bun run build:web && bun run build:release
 
 FROM oven/bun:1.4.5-slim AS release
 WORKDIR /app
-COPY --from=tools /app/.deploy/standalone/project-dist/project /app/learner
-COPY --from=tools /app/.deploy/standalone/project-dist/db /app/db
+COPY --from=tools /app/.deploy/standalone/learner-dist/learner /app/learner
+COPY --from=tools /app/.deploy/standalone/learner-dist/db /app/db
 COPY --from=tools /app/apps/web/dist /app/web
 ENV HOST=0.0.0.0 NODE_ENV=production LEARNER_WEB_DIST=/app/web
 CMD ["/app/learner"]
