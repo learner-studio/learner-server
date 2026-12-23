@@ -3584,6 +3584,57 @@
         "additionalProperties": false
       }
     },
+    "decidePairing": {
+      "client": "web",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "userCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "look-up",
+              "approve",
+              "deny"
+            ]
+          }
+        },
+        "required": [
+          "userCode",
+          "action"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "user_code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "denied"
+            ]
+          },
+          "client_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_code",
+          "status"
+        ],
+        "additionalProperties": false
+      }
+    },
     "getLearningVectorExperiment": {
       "client": "web",
       "input": {

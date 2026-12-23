@@ -28,8 +28,10 @@ const { fetch } = await import('@pikku/core/http')
 const { CFWorkerSchemaService } = await import('@pikku/schema-cfworker')
 const logger = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {}, trace: () => {}, setLevel: () => {} }
 const betterAuth = async () => ({ api: { getSession: async ({ headers }: { headers: Headers }) => {
-  const id = headers.get('x-test-user')
-  return id ? { user: { id, email: `${id}@example.org` }, session: { userId: id } } : null
+  // `<user>+pairing[-expired]`: a pairing session that user approved, just issued or 11 minutes old.
+  const [id, pairing] = headers.get('x-test-user')?.split('+') ?? []
+  return id ? { user: { id, email: `${id}@example.org` }, session: { id: 's', userId: id, createdAt: new Date(Date.now() - (pairing === 'pairing-expired' ? 11 * 60_000 : 0)),
+    ...(pairing ? { pairingClientId: 'my-mac' } : {}) } } : null
 } } })
 setSingletonServices({
   logger, schema: new CFWorkerSchemaService(logger as never), auth: betterAuth, kysely: {},
@@ -66,6 +68,20 @@ describe('access over real HTTP, through the registered middleware', () => {
     expect(await rpc('recordHabitEvents', 'u-td')).toBe(403)
     expect(admitted(await rpc('createTestDevice', 'u-ci'))).toBe(true)
     expect(await rpc('createTestDevice', 'u-admin')).toBe(403)
+  })
+
+  test('/rpc: only an admin decides a pairing: no session 401; a scopeless sign-in, a device, a test device and the minter 403', async () => {
+    const extra = { data: { userCode: 'ABCDEFGH', action: 'approve' } }
+    expect(await rpc('decidePairing', undefined, extra)).toBe(401)
+    for (const user of ['u-human', 'u-dev', 'u-td', 'u-ci']) expect([user, await rpc('decidePairing', user, extra)]).toEqual([user, 403])
+    expect(admitted(await rpc('decidePairing', 'u-admin', extra))).toBe(true)
+  })
+
+  test('/rpc: a pairing session past its deadline is a 401, even an admin\'s: it never falls back to the approver\'s own session', async () => {
+    expect(await rpc('exchangeDeviceSession', 'u-admin+pairing-expired')).toBe(401)
+    expect(await rpc('selectLearningDriftPanel', 'u-admin+pairing-expired')).toBe(401)
+    expect(admitted(await rpc('exchangeDeviceSession', 'u-admin+pairing', { data: { clientId: 'my-mac' } }))).toBe(true)
+    expect(await rpc('selectLearningDriftPanel', 'u-admin+pairing')).toBe(403)
   })
 
   test('/rpc: the Learning hook transport admits an admin and a paired device; refuses anonymous, a test device, the minter and a scopeless sign-in', async () => {

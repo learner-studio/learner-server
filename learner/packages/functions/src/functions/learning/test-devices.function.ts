@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { CompiledQuery } from 'kysely'
+import type { z } from 'zod'
 import {
   CreateTestDeviceInput, CreateTestDeviceOutput, DeviceVerification, RevokeTestDeviceInput, TestClientId, RevokeTestDeviceOutput, SeedMasteryGainInput, SeedMasteryGainOutput,
 } from '@learner/contract'
 import { FALLBACK_BLIND_SD } from '@learner/core/lib/learning/grader-noise.js'
 import { combineReplicates } from '@learner/core/lib/learning/mastery-change-statistics.js'
 import type { GainRule } from '@learner/core/lib/learning/mastery-notifications.js'
-import { ForbiddenError, NotFoundError, TooManyRequestsError, UnprocessableContentError } from '@learner/core/runtime/errors.js'
-import { APIError } from 'better-auth/api'
+import { NotFoundError, TooManyRequestsError, UnprocessableContentError } from '@learner/core/runtime/errors.js'
 import { deviceEmail } from '../../auth.js'
-import { revokeTestDevices } from '../../devices.js'
+import { asApprover, revokeTestDevices } from '../../devices.js'
 import { pikkuFunc, pikkuVoidFunc } from '#pikku/function'
 
 /**
@@ -22,9 +22,8 @@ export const MAX_TEST_DEVICES_PER_HOUR = 30
 
 /**
  * The CI minter approves a test device's pending pairing code through Better Auth's own approve endpoint, as an admin
- * approves a real one (docs/specs/server-desktop-pairing.md, "CI test devices"). Better Auth approves only for a
- * session it reads from a cookie or bearer, never an API key, so this signs the minter in for one minute, server-side,
- * and signs it out after. Idempotent on the code: a retry after a kill finds the row and the approval in place.
+ * approves a real one (docs/specs/server-desktop-pairing.md, "CI test devices"), signed in for it by `asApprover`.
+ * Idempotent on the code: a retry after a kill finds the row and the approval in place.
  */
 export const createTestDevice = pikkuFunc({
   title: 'Approve a CI test device\'s pairing code (client id ci-<runId>-<8 hex>) and make it a test device that expires',
@@ -33,15 +32,9 @@ export const createTestDevice = pikkuFunc({
   input: CreateTestDeviceInput, output: CreateTestDeviceOutput,
   func: async ({ db, logger, auth }, { userCode, ttlMinutes }, { session }) => {
     const authApi = await auth()
-    const internal = (await authApi.$context).internalAdapter
-    const minter = await internal.createSession(session.userId, false, { expiresAt: new Date(Date.now() + 60_000) }, true)
-    const headers = new Headers({ authorization: `Bearer ${minter.token}` })
-    try {
-      // Claims the code for the minter (the approver guard in auth.ts refuses any code that is not a test device's: a
-      // 403, not the 401 every other Better Auth error maps to in services.ts).
-      const code = DeviceVerification.parse(await authApi.api.deviceVerify({ query: { user_code: userCode }, headers }).catch((error: unknown) => {
-        throw error instanceof APIError && error.status === 'FORBIDDEN' ? new ForbiddenError(error.body?.message ?? 'forbidden') : error
-      }))
+    return await asApprover<z.output<typeof CreateTestDeviceOutput>>(authApi, session.userId, async (headers) => {
+      // Claims the code for the minter (the approver guard in auth.ts refuses any code that is not a test device's).
+      const code = DeviceVerification.parse(await authApi.api.deviceVerify({ query: { user_code: userCode }, headers }))
       const clientId = TestClientId.safeParse(code.client_id)
       if (!clientId.success) throw new NotFoundError('No pending test-device pairing code by that user code')
       const runId = clientId.data.slice(3, -9)
@@ -69,9 +62,7 @@ export const createTestDevice = pikkuFunc({
       else if (code.status !== 'approved') throw new UnprocessableContentError(`the code was ${code.status}`)
       logger.info({ event: 'test-device-approved', clientId: clientId.data, runId, expiresAt: row.toISOString() })
       return { clientId: clientId.data, expiresAt: new Date(row).toISOString() }
-    } finally {
-      await internal.deleteSession(minter.token)
-    }
+    })
   },
 })
 
@@ -88,11 +79,13 @@ export const revokeTestDevice = pikkuFunc({
 })
 
 export const sweepTestDevices = pikkuVoidFunc({
-  title: 'Revoke expired CI test devices, purge every revoked one, and drop day-old tombstones',
+  title: 'Revoke expired CI test devices, purge every revoked one, and drop day-old tombstones and abandoned pairing codes',
   func: async ({ db, logger }) => {
     const expired = await revokeTestDevices(db, null)
     const dropped = (await db.query(`DELETE FROM learner_test_devices WHERE revoked_at < now() - interval '1 day'`)).rowCount
-    if (expired.length || dropped) logger.info({ event: 'test-devices-swept', expired, tombstonesDropped: dropped })
+    // Better Auth deletes a code only when its desktop polls again. An hour's grace: until then a poll still answers `expired_token`.
+    const codes = (await db.query(`DELETE FROM device_code WHERE expires_at < now() - interval '1 hour'`)).rowCount
+    if (expired.length || dropped || codes) logger.info({ event: 'test-devices-swept', expired, tombstonesDropped: dropped, pairingCodesDropped: codes })
   },
 })
 

@@ -27,6 +27,8 @@ const flag = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 
 const device = flag('--device')
 const ciMint = args.includes('--ci-mint')
 const revoke = args.includes('--revoke')
+// Before anything is read or opened: with a plain email, --revoke would delete that person's account.
+if (revoke && !ciMint && !device) throw new Error('--revoke needs --device <clientId> or --ci-mint')
 const email = ciMint ? CI_MINT_EMAIL : device ? deviceEmail(device) : args[0]
 if (!email || email.startsWith('--')) throw new Error('usage: mint-api-key.ts <email> | --device <clientId> [--out path] [--force] | --device <clientId> --revoke | --ci-mint [--revoke]')
 if (device && !CLIENT_ID_PATTERN.test(device)) throw new Error(`clientId must match ${CLIENT_ID_PATTERN}`)

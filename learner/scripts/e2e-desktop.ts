@@ -100,11 +100,10 @@ async function signIn(email: string) {
   }
 }
 type Person = Awaited<ReturnType<typeof signIn>>
-/** What the web app's approve page does: claim the code, then approve or deny it. Returns the decision's status. */
-async function decide(person: Person, userCode: string, action: 'approve' | 'deny' = 'approve') {
-  const claim = await http(`${BASE}/api/auth/device?user_code=${encodeURIComponent(userCode)}`, { headers: person })
-  if (claim.status !== 200) return claim
-  return http(`${BASE}/api/auth/device/${action}`, { body: { userCode }, headers: person })
+/** What the web app's approve page does: look the code up (which claims it), then approve or deny it. Returns the decision's reply. */
+async function decide(who: Record<string, string>, userCode: string, action: 'approve' | 'deny' = 'approve') {
+  const claim = await rpc('decidePairing', { userCode, action: 'look-up' }, who)
+  return claim.status === 200 ? rpc('decidePairing', { userCode, action }, who) : claim
 }
 async function requestCode(clientId: string, base = BASE) {
   const r = await http(`${base}${DEVICE_AUTH.code}`, { body: { client_id: clientId } })
@@ -476,15 +475,21 @@ async function main() {
   })
   await ci.close()
 
-  await check(3, 'a non-admin cannot approve, and the CI minter cannot approve a real device', async () => {
+  await check(3, 'only an admin approves: not another person, a device key or the CI minter', async () => {
     const code = await requestCode('e2e-stranger')
     const byOther = await decide(other, code.user_code)
     must(byOther.status === 403, `other operator (no admin) -> ${byOther.status}`)
     const byCi = await rpc('createTestDevice', { userCode: code.user_code }, asKey(ciKey))
     must(byCi.status === 403, `ci-mint on a real device's code -> ${byCi.status}`)
+    for (const [who, key] of [['a device key', same.key('e2e-same')], ['the ci-mint key', ciKey]] as const) for (const action of ['look-up', 'approve', 'deny']) {
+      const r = await rpc('decidePairing', { userCode: code.user_code, action }, asKey(key))
+      must(r.status === 403, `${who}, ${action} -> ${r.status}`)
+    }
     const byKey = await http(`${BASE}/api/auth/device/approve`, { body: { userCode: code.user_code }, headers: asKey(ciKey) })
-    must(byKey.status === 403, `an API key on /device/approve -> ${byKey.status}`)
-    return `non-admin ${byOther.status}, ci-mint ${byCi.status}, API key ${byKey.status}`
+    must(byKey.status === 403, `an API key on /api/auth/device/approve -> ${byKey.status}`)
+    const still = await pollToken('e2e-stranger', code.device_code)
+    must(still.body?.error === 'authorization_pending', `the code after the refusals -> ${still.status} ${still.body?.error}`)
+    return `non-admin ${byOther.status}, ci-mint ${byCi.status}, device and ci-mint keys 403, an API key on /api/auth ${byKey.status}; the code is still pending`
   })
   await check(3, 'a device session calls nothing but the key exchange and its confirm; it exchanges until confirmed, one key each time', async () => {
     const code = await requestCode('e2e-session')

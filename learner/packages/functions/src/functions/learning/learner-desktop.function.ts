@@ -1,19 +1,20 @@
+import { APIError } from 'better-auth/api'
 import { pikkuFunc } from '#pikku/function'
 import { z } from 'zod'
 import { Empty } from './learning-worker-runtime.function.js'
 import {
   ArchiveConversationDocumentsInput, GetPairingEndpointsInput, GetPairingEndpointsOutput, PAIRING_CONTRACT, PairingReport, ArchiveConversationDocumentsOutput, RecordAppHeartbeatInput, RecordAppHeartbeatOutput, RecordCallTranscriptsInput, RecordCallTranscriptsOutput,
   RecordCallsInput, RecordCallsOutput,
-  RecordHabitEventsInput, RecordHabitEventsOutput, ExchangeDeviceSessionInput, ExchangeDeviceSessionOutput, ConfirmDeviceKeyInput, ConfirmDeviceKeyOutput, SpeakingCoachDesign, TestClientId,
+  RecordHabitEventsInput, RecordHabitEventsOutput, ExchangeDeviceSessionInput, ExchangeDeviceSessionOutput, ConfirmDeviceKeyInput, ConfirmDeviceKeyOutput, DecidePairingInput, DecidePairingOutput, SpeakingCoachDesign, TestClientId,
 } from '@learner/contract'
 import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
 import { writeDesktopTranscript } from '@learner/core/lib/learning/learner-desktop-transcripts.js'
 import { callRecord, desktopSpeech, ingestSpeech, type CallRecord } from '@learner/core/lib/learning/call-ingest.js'
 import { ingestCalls, type CallPipelineDeps } from '@learner/core/lib/learning/call-pipeline.js'
-import { ForbiddenError, NotFoundError, ServiceUnavailableError, UnauthorizedError } from '@learner/core/runtime/errors.js'
+import { ForbiddenError, NotFoundError, ServiceUnavailableError, UnauthorizedError, UnprocessableContentError } from '@learner/core/runtime/errors.js'
 import type { Session } from '@learner/core/runtime/index.js'
 import { deviceClientId, deviceEmail } from '../../auth.js'
-import { mintMachineKey } from '../../devices.js'
+import { asApprover, mintMachineKey } from '../../devices.js'
 import { apiUrls, endpointsVersion, pairingState } from '../../pairing.js'
 import { SERVER_VERSION } from '../../version.js'
 import { parseInput } from '../../lib/parse-input.js'
@@ -183,12 +184,42 @@ export const getLearnerDesktopStatus = pikkuFunc({
 })
 
 /**
+ * Pairing, the approver's step (docs/specs/server-desktop-pairing.md): what the web app's approve page calls. An RPC,
+ * not Better Auth's own /device endpoints, because behind the shipped gate (deploy/nginx/learner.conf) the page's
+ * credential is an admin's API key, which those endpoints do not accept. The caller's owner decides either way.
+ */
+export const decidePairing = pikkuFunc({
+  title: 'Look up, approve or deny a desktop\'s pairing code',
+  description: 'Admin only, by session or API key, and never a CI test device\'s code (createTestDevice). Looking a code up claims it for the caller.',
+  expose: true, scopes: ['admin'],
+  input: DecidePairingInput, output: DecidePairingOutput,
+  func: async ({ logger, auth }, { userCode, action }, { session }) => {
+    const authApi = await auth()
+    try {
+      return await asApprover<z.output<typeof DecidePairingOutput>>(authApi, session.userId, async (headers) => {
+        const code = DecidePairingOutput.parse(await authApi.api.deviceVerify({ query: { user_code: userCode }, headers }))
+        if (action === 'look-up') return code
+        await (action === 'approve' ? authApi.api.deviceApprove : authApi.api.deviceDeny)({ body: { userCode }, headers })
+        logger.info({ event: 'pairing-decided', action, clientId: code.client_id, by: session.userId })
+        return { ...code, status: action === 'approve' ? 'approved' as const : 'denied' as const }
+      })
+    } catch (error) {
+      // An unknown, expired or already decided code: the plugin's own words, and not the 401 its errors map to elsewhere.
+      if (error instanceof APIError && error.statusCode < 500) throw new UnprocessableContentError(String(error.body?.error_description ?? error.body?.message ?? 'The code was refused'))
+      throw error
+    }
+  },
+})
+
+/**
  * Pairing, last step (docs/specs/server-desktop-pairing.md): the pairing session Better Auth's device token endpoint
  * issued after an admin (or, for a test device, the CI minter) approved the code, exchanged for the device's own
  * long-lived API key. Restart-proof without a workflow, because every effect is in this database and re-runnable:
- * the key is minted first, then ONE transaction signs the pairing session out and, only if this call is the one that
- * did, revokes every other key of the device (an earlier pairing's, or one a killed attempt minted); a call that finds
- * the session already gone deletes its own key. So a kill at any point, or two calls at once, end with one live key.
+ * the key is minted first, then ONE transaction revokes every other key of the device (an earlier pairing's, or one a
+ * killed attempt minted). It holds the device's user row, so the revokes of one device run one at a time, whichever
+ * pairing session each came by: a call that finds its own key already revoked by another revokes nothing and answers
+ * 503, which the desktop retries. A call that finds its session confirmed (gone) deletes its own key. So a kill at any
+ * point, once retried, or two calls at once, end with one live key.
  */
 /** The pairing session's client id must be the one asked for: a session approved for one device never acts for another. */
 const pairedFor = (session: Session, clientId: string) => {
@@ -209,8 +240,10 @@ export const exchangeDeviceSession = pikkuFunc({
       .where('revokedAt', 'is', null).where('expiresAt', '>', new Date()).executeTakeFirst()) throw new NotFoundError(`${clientId} is not a live test device`)
     // A test device's user exists from its approval (createTestDevice); never recreate one a sweep purged.
     const { key, keyId, userId } = await mintMachineKey(kysely, await auth(), deviceEmail(clientId), `device:${clientId}`, !test)
-    // On the pairing session's row lock: a confirm that signed it out first wins, and this key is dropped.
     const revoked = await kysely.transaction().execute(async (trx) => {
+      await trx.selectFrom('user').select('id').where('id', '=', userId).forUpdate().executeTakeFirst()
+      if (!await trx.selectFrom('apikey').select('id').where('id', '=', keyId).executeTakeFirst()) throw new ServiceUnavailableError('Another exchange for this device finished first: try again')
+      // On the pairing session's row lock: a confirm that signed it out first wins, and this key is dropped.
       const live = await trx.selectFrom('session').select('id').where('id', '=', sessionId).forUpdate().executeTakeFirst()
       const doomed = trx.deleteFrom('apikey').where('referenceId', '=', userId)
       return live ? Number((await doomed.where('id', '!=', keyId).executeTakeFirst()).numDeletedRows) : (await doomed.where('id', '=', keyId).execute(), null)
