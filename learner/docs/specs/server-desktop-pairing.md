@@ -108,24 +108,20 @@ for a Mac is the next piece.
   gate's `pairing` stage and `scripts/pairing-server.ts` in ALL-228):** the
   real Linux desktop app pairs against a real API and worker on a throwaway
   Postgres, in both configurations, with the checks below.
-  - same-machine: API on loopback; pair a `ci-*` device by code;
-    the desktop flow checks `/api/health`'s
-    `product`, calls `getPairingEndpoints`, then follows every advertised URL:
-    health 200, web index plus one JS asset it references with a JS content
-    type (an SPA fallback returns 200 for anything); heartbeat → `ok`.
+  - same-machine: API on loopback; approve, deny, expiry and a second approval
+    of one code; pairing again; heartbeats → `ok`; a new `endpointsVersion` is
+    fetched; the mastery feed of a `ci-*` device; the hook install.
   - remote: a throwaway `nginx -c` running the SHIPPED
     `deploy/nginx/learner-api.conf` on a high port in front of the API, with
-    `LEARNER_PUBLIC_API_URL` pointing at it; the same desktop flow through
-    nginx; a heartbeat reporting the direct loopback URL → `mismatch`.
-  - both runtimes return identical `/api/health` `product`/`contract`, and its
-    key set is exactly `{ok, product, contract, db, role, uptime}`.
-  - remote, through nginx: Better Auth and a REST route get nginx's 404 while
-    the API serves both directly (the harness adds no catch-all of its own);
-    a bad-token Read.ai delivery reaches the API's 401.
-  - test devices are revoked at teardown and the revoke is VERIFIED through
+    `LEARNER_PUBLIC_API_URL` pointing at it; the same pairing through nginx; a
+    transcript upload; an app pinned to the loopback URL → `mismatch`;
+    `/api/health` has exactly the keys `{ok, product, contract, db, role,
+    uptime}`; `/api/auth` but for device code and token, and a REST route, get
+    nginx's 404; a bad-token Read.ai delivery reaches the API's 401.
+  - SIGKILL and SIGTERM between approval and exchange, between the key issued
+    and stored, during an upload and between heartbeats.
+  - the test device is revoked at teardown and the revoke is VERIFIED through
     the API: the old key gets 401 and `revokeTestDevice` answers `false`.
-  - GrowthBook URLs are asserted to equal the rendered compose env; actually
-    loading the UI is NOT covered (stated in the gate output).
 - **Installer render test:** output for both topologies; the env fragment and
   compose env agree; the remote snippet is byte-identical to the shipped file.
 - Every new test gets an adversarial review with mutations before merge.
@@ -134,7 +130,8 @@ for a Mac is the next piece.
   The new checks also found two bugs in the framework runtime: an invalid API key was a
   500 (Better Auth's `APIError` had no status mapping) and a bad-token Read.ai
   delivery was a 500 on an install without a habits database.
-- Not covered: the `stale` state end to end (unit only); `localhost` vs
+- Not covered: the advertised web and GrowthBook URLs are not loaded (the
+  installer render test compares the GrowthBook ones); the `stale` state end to end (unit only); `localhost` vs
   `127.0.0.1` counts as `mismatch` (only trailing slashes are normalised).
 
 ## Pairing and CI test devices
