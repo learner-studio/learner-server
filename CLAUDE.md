@@ -3,9 +3,9 @@
 The Learning app on its own: a Bun workspace with no dependency on the host it
 was extracted from. `MIGRATION-LOG.md` says what came over and what did not.
 
-Two Pikku projects share this workspace (ALL-35): `learner/` (the server, its
-clients and their tooling) and `studio/` (the desktop app, brought in with its
-history, and the web app). Root holds only the workspace files, the git hooks and CI.
+One Pikku project, rooted here (`pikku.config.json`): the server, its web app and
+its clients. The macOS client lives beside it in `apps/desktop`, outside the Bun
+workspace and Pikku's codegen, with its own rules (`apps/desktop/CLAUDE.md`).
 
 ## Layout
 
@@ -16,9 +16,14 @@ history, and the web app). Root holds only the workspace files, the git hooks an
 | `packages/llm` | LLM providers, CLI harness, Langfuse transport. |
 | `packages/functions` | The backend on Pikku (the only runtime), in the Pikku starter layout: `pikkuFunc` / `pikkuSessionlessFunc` / `pikkuWorkflowFunc` in `src/functions`, wired by hand in `src/wirings/*.wiring.ts` (HTTP routes, queues, schedules, scopes and middleware); `/rpc/:name` is Pikku's own scaffold. `src/config.ts`, `src/services.ts` and `src/lifecycle.ts` are all a process has of its own: Pikku (`pikku dev`, `pikku serve`, the standalone build) is the entry point. |
 | `apps/web` | Vite + React + Tailwind Learner UI. |
-| `studio/` (rest) | learner-desktop's Swift menu-bar app, as it was in its own repo. |
+| `apps/desktop` | learner-desktop's Swift menu-bar app, as it was in its own repo (its hooks and CI workflow are inert here). |
 | `clients/hook` | Claude/Codex native hook (`src/index.ts`). |
 | `clients/uploader` | `learner-upload`: tails a remote machine's Claude/Codex transcripts into `uploadTranscript` (device key). Durable + self-healing; see its README. |
+| `db` | `postgres/` (every migration) and `tables.ts` (what Pikku cannot derive from it). |
+| `scripts`, `tests`, `ci` | Runners and operator scripts; the test preload and the import rule; the required-tests list. |
+| `deploy`, `docker` | The dev box (systemd, nginx, the cutover runbook); the release image. |
+| `vendor/hindsight` | The vector store the semantic index calls, built by `deploy/hindsight/install.sh`. |
+| `integrations` | Plugins that run inside other hosts (OpenClaw). |
 
 The hook, the uploader and the web app import **only** `@learner/contract` (enforced by
 `tests/separation.test.ts`). A new RPC a client needs goes into
@@ -55,7 +60,7 @@ cd packages/functions && bun run generate
 ```
 
 Every Pikku command runs through `scripts/pikku.ts` (`bun run pikku`, the package scripts, the units, the
-runners): from `learner/` (where `pikku.config.json` is), with `-o packages/functions/.pikku`, the one generated tree
+runners): from the repository root, with `-o packages/functions/.pikku`, the one generated tree
 the scaffold imports, and `PIKKU_INSPECTOR=go` (the default inspector cannot load learner's Zod schemas under Bun).
 Codegen fails if anything else lands in `.pikku`. `HOST` picks the interface `pikku dev`/`serve` bind (a
 patch, `docs/upstream/pikku-dev-serve-host.md`) and the standalone binds; unset, 127.0.0.1 (dev/serve).
@@ -125,8 +130,8 @@ an ssh hang-up cannot kill a pull mid-checkout. `build:web:proxied` /
 ## Release
 
 `bun run build:release` is Pikku's standalone build (`pikku deploy apply --provider standalone`): one compiled
-binary with the migrations beside it. `docker/learner.Dockerfile` (target `release`) ships only that: no source,
-no Pikku CLI or codegen. The same binary runs every role: `LEARNER_RUNTIME_ROLE=api|learning-worker`, `PORT`,
+binary with the migrations beside it. `docker/learner.Dockerfile` (target `release`) ships only that and the built
+web app, which the API serves (`LEARNER_WEB_DIST`): no source, no Pikku CLI or codegen. The same binary runs every role: `LEARNER_RUNTIME_ROLE=api|learning-worker`, `PORT`,
 `HOST`, and `<binary> db migrate` before a new version serves (`docker/compose.yml`, `learner-migrate`).
 
 ## Migrations
@@ -135,9 +140,9 @@ no Pikku CLI or codegen. The same binary runs every role: `LEARNER_RUNTIME_ROLE=
 `pikku db migrate`) applies them and records them in `sql_migrations`. A database the old runner migrated
 (ledger `learner_migrations`, before ALL-41) adopts that ledger on its first `migrate`, in one transaction, and
 drops it; nothing to do by hand, at any commit (the release binary's `db migrate` does not adopt: no release
-database ever had the old runner). The live box's one-time move from the pre-ALL-35 checkout (units,
-env renames, hooks, the first deploy) is the ordered runbook in `deploy/README.md`, "Cutover from the
-pre-ALL-35 checkout": `bun run deploy` alone cannot do it, because the old `deploy.ts` is the one that runs.
+database ever had the old runner). The live box's one-time move from its pre-ALL-41 checkout (branch, units,
+env renames, the first deploy) is the ordered runbook in `deploy/README.md`, "Cutover from the
+pre-ALL-41 checkout": `bun run deploy` alone cannot do it, because the old `deploy.ts` is the one that runs.
 
 ## Rules
 
@@ -251,7 +256,7 @@ $P info functions                   # every registered function
   `meta wires queue|http|scheduler`.
 - **Orchestration outside a workflow:** the graph cannot show it. `graph --json` reports `startsWorkflows: []`
   even for a function that starts one; scripts are not in the graph at all. Find it with:
-  `rg -n "startWorkflow|resumeWorkflow|setInterval|for \(;;\)|while \(true\)|Bun\.sleep" learner/packages learner/scripts -g '!*.test.ts' -g '!**/generated/**' -g '!**/.pikku/**'`.
+  `rg -n "startWorkflow|resumeWorkflow|setInterval|for \(;;\)|while \(true\)|Bun\.sleep" packages scripts -g '!*.test.ts' -g '!**/generated/**' -g '!**/.pikku/**'`.
   A hit outside a `*.workflow.ts` step body, a queue job that only starts a workflow, or the worker boot is
   orchestration outside Pikku: report it.
 

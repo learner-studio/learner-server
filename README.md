@@ -1,6 +1,6 @@
 **WARNING THIS IS A VIBE-CODED PROTOTYPE**
 
-# Learner (server)
+# Learner
 
 Learner turns the work you already do with AI coding agents into a record of
 what you understand. It captures your Claude Code and Codex sessions (plus
@@ -9,8 +9,8 @@ demonstrate against a concept catalog, and feeds that back into your next
 session through a native CLI hook. The hook prompts the agent to teach
 through the task you are doing, starting from your weakest prerequisite.
 
-This repository is the server, the web UI and the CLI clients. The macOS app
-lives in [learner-studio/learner-desktop](https://github.com/learner-studio/learner-desktop).
+This repository is one application: the server, the web UI, the CLI clients and
+the macOS app.
 
 > Status: a prototype run by one person on one dev box. Interfaces, the schema
 > and the data model change without notice. There are no releases, no
@@ -55,11 +55,13 @@ lives in [learner-studio/learner-desktop](https://github.com/learner-studio/lear
 | `packages/contract` | The wire contract: RPC schemas and the typed fetch client. The clients import only this. |
 | `packages/core` | Domain code: archive, grading, curricula, semantic index, call pipeline. |
 | `packages/llm` | LLM providers, CLI harness, Langfuse transport. |
-| `packages/functions` | Functions, workflows, the route/queue/schedule tables, migrations. Framework-neutral. |
-| `packages/functions` | The runtime: the functions on Pikku (HTTP, pg-boss queues, durable workflows, schedules). |
+| `packages/functions` | The backend: functions, workflows and their wirings on Pikku (HTTP, pg-boss queues, durable workflows, schedules). |
+| `db/postgres` | The migrations (`pikku db migrate`). |
 | `apps/web` | Vite + React + Tailwind UI. |
+| `apps/desktop` | learner-desktop, the macOS menu-bar app ([README](apps/desktop/README.md)). |
 | `clients/hook` | The Claude Code / Codex native hook. |
 | `clients/uploader` | `learner-upload`: captures a remote machine's CLI sessions ([README](clients/uploader/README.md)). |
+| `deploy/`, `docker/` | The dev box's units and runbook ([README](deploy/README.md)); the release image. |
 | `docs/` | [checks](docs/checks.md), the [desktop API](docs/learner-desktop-api.md), specs. |
 
 `bun run gate` checks the runtime end to end.

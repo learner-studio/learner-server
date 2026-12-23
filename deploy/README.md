@@ -40,17 +40,21 @@ systemctl enable --now learner-api learner-worker
 `sed` must report exactly one `location / {` at four-space indent in that
 file (`rg -c '^    location / \{$' $F` prints 1), or the include lands twice.
 
-## Cutover from the pre-ALL-35 checkout (one time)
+## Cutover from the pre-ALL-41 checkout (one time)
 
-The live box runs `main` from before ALL-35/ALL-39/ALL-41: units in `/root/learner` running
-`scripts/runtime.ts`, the old migration runner (ledger `learner_migrations`), workflow state in
-`learner_workflow_*`, and `LEARNER_AUTH_SECRET`. A plain `bun run deploy` there runs the OLD
-`deploy.ts`, which pulls and then starts units whose `ExecStart` no longer exists: both stay down.
-So this one move is by hand, in this order, at a quiet moment (the API is down from step 1 to step 6;
-hooks retry about 45 s, then skip). Every step prints no secret.
+The live box runs the old single-app layout: `/root/learner` on branch `chore/pikku-0.12.225`, units running
+`scripts/runtime.ts`, the old migration runner (`packages/server/src/db/migrations`, ledger
+`learner_migrations`), workflow state in `learner_workflow_*`, and `LEARNER_AUTH_SECRET`. The new `main` has the
+same shape on disk (`packages/`, `apps/web`, `clients/` at the root), with the backend in `packages/functions`
+and the migrations in `db/postgres`. A plain `bun run deploy` there runs the OLD `deploy.ts`, which pulls the wrong
+branch and then starts units whose `ExecStart` no longer exists: both stay down. So this one move is by hand, in this
+order, at a quiet moment (the API is down from step 1 to step 5; hooks retry about 45 s, then skip). Every step
+prints no secret.
 
 ```bash
 cd /root/learner
+git status --short        # prints nothing: commit or move aside anything it lists first
+OLD=$(git rev-parse HEAD) # the way back; note it down
 
 # 1. Drain with the OLD checkout's own bounded drain (packages/runtime-pikku/src/drain.ts, what its `bun run deploy`
 #    runs): with the API stopped, it pauses the schedules and waits up to 300 s until no run is in flight (every
@@ -71,8 +75,12 @@ systemctl stop learner-worker learner-web
 #    (the worker's restart schedules every task again), then retry at a quieter moment:
 #      systemctl restart learner-worker && systemctl start learner-api
 
-# 2. The new tree. Nothing runs from it yet.
-git pull --ff-only
+# 2. The new tree, on `main`. Nothing runs from it yet. The box's local `main` and `chore/pikku-0.12.225` hold commits
+#    that origin/main does not, so `main` is made afresh and the old one kept under another name.
+git fetch origin
+git branch -m main main-pre-all398
+git switch -c main --track origin/main
+rm -rf packages/runtime-pikku .pikku   # what is left of the old packages: git-ignored codegen output only
 
 # 3. Environment. The auth secret keeps its value under Better Auth's name, so sessions and API keys stay valid.
 cp -p /etc/learner/learner.env /etc/learner/learner.env.bak-all41
@@ -80,36 +88,32 @@ sed -i 's/^LEARNER_AUTH_SECRET=/BETTER_AUTH_SECRET=/' /etc/learner/learner.env
 #    Google sign-in only (not configured on this box today): LEARNER_GOOGLE_CLIENT_ID/SECRET become one line
 #    GOOGLE_OAUTH={"clientId":"...","clientSecret":"..."}.
 
-# 4. The new units: WorkingDirectory /root/learner/learner, `pikku dev`; the web app moved to apps/web.
+# 4. The new units: `pikku dev` in place of `scripts/runtime.ts`. WorkingDirectory stays /root/learner (apps/web for the UI).
 #    They set NODE_ENV=production (the virtual-user gate stays shut) and LEARNER_ENV=dev: without it the runtime
 #    reads NODE_ENV as prod and turns the Learning MVP off, and the hook RPCs answer 500.
 install -m 644 deploy/systemd/learner-api.service deploy/systemd/learner-worker.service \
   deploy/systemd/learner-web.service /etc/systemd/system/ && systemctl daemon-reload
 
-# 5. The hooks moved with the server (ALL-35): /root/learner/clients -> /root/learner/clients. Claude Code,
-#    Codex and AGY (Antigravity) each have one hooks file.
-for f in /root/.claude/settings.json /root/.codex/hooks.json /root/.gemini/config/hooks.json; do
-  [ -f $f ] && cp -p $f $f.bak-all41 && sed -i 's|/root/learner/clients/|/root/learner/clients/|g' $f
-done
-rg -c '/root/learner/clients/' /root/.claude/settings.json /root/.codex/hooks.json /root/.gemini/config/hooks.json   # prints nothing
-
-# 6. The rest is the NEW deploy, without its drain (step 1 did it): install, `bun run migrate` (adopts the old
+# 5. The rest is the NEW deploy, without its drain (step 1 did it): install, `bun run migrate` (adopts the old
 #    runner's ledger into sql_migrations, then applies 0047 and 0048, which move learner_workflow_* onto Pikku's
-#    tables, 0049, which re-applies the final 0040/0044 triggers over any earlier version, and 0050, an index), start the API, wait for health, start the worker, wait for its heartbeat. Non-zero: see
+#    tables, 0049, which re-applies the final 0040/0044 triggers over any earlier version, 0050, an index, and 0051,
+#    virtual users), start the API, wait for health, start the worker, wait for its heartbeat. Non-zero: see
 #    /var/log/learner/{deploy,api,worker}.log.
 systemd-run --wait --collect --unit learner-deploy --working-directory=/root/learner --setenv=HOME=/root \
   --setenv=LEARNER_DEPLOY_DRAIN_SECONDS=0 bun run deploy
 systemctl start learner-web
 
-# 7. learner_sim (the sim experiment's database) adopts and migrates the same way.
+# 6. learner_sim (the sim experiment's database) adopts and migrates the same way.
 bun --env-file=/etc/learner/db.env scripts/migrate.ts --sim
 ```
 
-If step 6 fails before its migrate, the units are on the new tree with the old database: fix and run step 6
-again (the adoption and 0047 to 0050 are idempotent). To go back instead: `git reset --keep <old sha>`, restore
-the `.bak-all41` files and the old units (`git show <old sha>:deploy/systemd/learner-api.service`), `bun install
---frozen-lockfile`, start the units; this works only while step 6 has not migrated (0048 drops the old tables).
-After the cutover, `bun run deploy` is the only way again.
+The hooks need no change: `clients/hook/src/index.ts` is at the same path as before.
+
+If step 5 fails before its migrate, the units are on the new tree with the old database: fix and run step 5
+again (the adoption and 0047 to 0051 are idempotent). To go back instead: `git switch chore/pikku-0.12.225` (at
+`$OLD`), restore `/etc/learner/learner.env.bak-all41` and the old units (`git show $OLD:deploy/systemd/learner-api.service`,
+and the worker and web units the same way), `bun install --frozen-lockfile`, start the units; this works only
+while step 5 has not migrated (0048 drops the old tables). After the cutover, `bun run deploy` is the only way again.
 
 ## URLs
 

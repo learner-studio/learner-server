@@ -5,10 +5,6 @@
 .git
 .claude
 .tmp
-apps/desktop/menu-bar-app
-apps/desktop/menu-bar-app-objc
-apps/desktop/Tests
-apps/desktop/UITests
-apps/desktop/third_party
+apps/desktop
 **/.deploy
 **/.pikku-runtime
