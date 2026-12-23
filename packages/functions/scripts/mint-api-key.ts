@@ -9,6 +9,8 @@ import { mintMachineKey } from '../src/devices.js'
  * `LEARNER_API_KEY=…`. The key is never printed.
  *   bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env \
  *     packages/functions/scripts/mint-api-key.ts <email> [--out /etc/learner/agent-key.env] [--force]
+ * for an existing user, or an admin (LEARNER_ADMIN_EMAILS), who is created when absent: a new server has no users.
+ * On a server installed from the release, the same command is `/opt/learner/current/install mint-api-key ...`.
  *   ... --device <clientId> [--out /etc/learner/device-<clientId>.key.env] [--force]
  * creates the device user `<clientId>@devices.learner.invalid` when absent (scope `device`)
  * and mints its key into the env file: for `clients/uploader` on a machine with no desktop.
@@ -47,7 +49,7 @@ try {
     console.log(JSON.stringify({ event: ciMint ? 'ci-mint-revoked' : 'device-revoked', ...(device ? { device } : {}), keysDeleted: keys, userDeleted: Boolean(found) }))
     process.exit(0)
   }
-  if (!device && !ciMint && !await db.kysely.selectFrom('user').select('id').where('email', '=', email).executeTakeFirst()) throw new Error(`No user with email ${email}`)
+  if (!device && !ciMint && !config.adminEmails.includes(email.toLowerCase()) && !await db.kysely.selectFrom('user').select('id').where('email', '=', email).executeTakeFirst()) throw new Error(`No user with email ${email}`)
   const created = await mintMachineKey(db.kysely, createAuth(db.kysely, config, process.env.BETTER_AUTH_SECRET ?? ''), email, ciMint ? 'ci-mint' : device ? `device:${device}` : 'learner-hook')
   if (ciMint) {
     // The operator asked for the secret on this terminal: the key alone on stdout, the receipt on stderr.

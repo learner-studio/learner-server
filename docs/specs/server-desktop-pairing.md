@@ -76,6 +76,10 @@ forwarded-header inference.
 
 ## Installer
 
+`./install.sh` (ALL-276) is the guided install of a whole server and its clients;
+it runs from the standalone build and writes the same endpoint keys. The script
+below only renders the endpoint configuration, and is what adds GrowthBook.
+
 `bun scripts/install.ts --api-url URL [--growthbook] [--out DIR]` renders,
 into `--out` (default `./install-out`, never `/tmp`), and changes nothing:
 

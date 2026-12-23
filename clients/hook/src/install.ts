@@ -127,6 +127,16 @@ async function serverStatus(): Promise<{ server: string; catalogPartsNeeded?: nu
   }
 }
 
+/** The connection the flags name, over what `before` holds. A key file named now replaces an older key command, which would win over it. */
+function connection(before: Record<string, unknown> | undefined) {
+  const keyCommandJson = flag('--key-command-json'), keyFile = flag('--key-file'), serverUrl = flag('--server-url')
+  const { keyCommand, ...rest } = before ?? {}
+  return {
+    ...rest, ...(serverUrl ? { serverUrl } : {}), ...(keyFile ? { keyFile } : {}),
+    ...(keyCommandJson !== undefined ? { keyCommand: Config.shape.keyCommand.unwrap().parse(JSON.parse(keyCommandJson)) } : keyCommand && !keyFile ? { keyCommand } : {}),
+  }
+}
+
 const AGY_GROUP = 'learner-live'
 const AGY_EVENTS = ['SessionStart', 'PreInvocation', 'Stop'] as const
 
@@ -156,7 +166,7 @@ async function installAgy(command: string) {
   }
 
   const previous = await readJson(paths.config)
-  const config = Config.parse({ foundationFirst: true, timeoutMs: 2500, liveFeedback: true, ...previous })
+  const config = Config.parse({ foundationFirst: true, timeoutMs: 2500, liveFeedback: true, ...connection(previous) })
   const wroteConfig = await writeJson(paths.config, config, previous)
   settings[AGY_GROUP] = Object.fromEntries(AGY_EVENTS.map(event => [event, [hook]]))
   const wroteSettings = await writeJson(settingsPath, settings, before)
@@ -192,13 +202,9 @@ export async function main() {
 
   const parts = Number(flag('--catalog-parts') ?? 5)
   if (!Number.isSafeInteger(parts) || parts < 1 || parts > 12) throw new Error('--catalog-parts must be 1..12')
-  const keyCommandJson = flag('--key-command-json')
-  const keyCommand = keyCommandJson === undefined ? undefined : Config.shape.keyCommand.unwrap().parse(JSON.parse(keyCommandJson))
   const before = await readJson(paths.config)
   const config = Config.parse({
-    foundationFirst: true, timeoutMs: 2500, liveFeedback: true, ...before,
-    ...(flag('--server-url') ? { serverUrl: flag('--server-url') } : {}),
-    ...(keyCommand ? { keyCommand } : {}), ...(flag('--key-file') ? { keyFile: flag('--key-file') } : {}),
+    foundationFirst: true, timeoutMs: 2500, liveFeedback: true, ...connection(before),
     submitCommand: `${command} --submit`,
   })
   const wroteConfig = await writeJson(paths.config, config, before)

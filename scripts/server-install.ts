@@ -1,0 +1,316 @@
+/**
+ * Install a Learner server on this Linux machine from the release beside this program (scripts/release.ts). It runs
+ * compiled, as `<release>/install server`, so a local install and one over SSH (scripts/setup.ts) are the same code.
+ *
+ * What it owns: /etc/learner/{db,learner,agent-key}.env, /opt/learner/<version> and its `current` link, the units
+ * learner-api and learner-worker, and, unless a database URL is given, the Postgres role and database `learner`.
+ * It never replaces units it did not write (the dev box runs Learner from a checkout: `bun run deploy`).
+ * No secret is printed or put in an argument list.
+ */
+import { randomBytes } from 'node:crypto'
+import { chmodSync, chownSync, cpSync, existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { createLearnerClient, RpcError, type RpcName } from '@learner/contract'
+import { Client } from 'pg'
+import { mergeEnv, render } from './install.js'
+import { versionIn } from './release.js'
+import { read, sh, type Step } from './steps.js'
+
+const ETC = '/etc/learner', DB_ENV = `${ETC}/db.env`, SETTINGS = `${ETC}/learner.env`, KEY_FILE = `${ETC}/agent-key.env`
+const OPT = '/opt/learner', CURRENT = `${OPT}/current`
+const GATE_KEY = '/etc/nginx/learner-gate-key.conf'
+const UNITS = ['learner-api', 'learner-worker'] as const
+const MARK = '# Written by the Learner installer (scripts/server-install.ts); run it again instead of editing this file.'
+
+export interface ServerFlags {
+  adminEmail?: string; runAs?: string; port?: number; apiUrl?: string; webUrl?: string; databaseUrlFile?: string
+  /** Archive sweeps and background grading (it spends the server user's Codex or Claude quota). */
+  schedules?: boolean
+  /** Write nginx's copy of the admin's key, for a web UI behind a login gate (deploy/nginx/learner.conf). */
+  gateKey?: boolean
+}
+
+export const parseEnv = (text: string): Record<string, string> =>
+  Object.fromEntries([...text.matchAll(/^([A-Z][A-Z0-9_]*)=(.*)$/gm)].map((m) => [m[1]!, m[2]!.replace(/^(['"])(.*)\1$/, '$2')]))
+const envFile = (path: string) => (existsSync(path) ? parseEnv(readFileSync(path, 'utf8')) : {})
+const unitPath = (unit: string) => `/etc/systemd/system/${unit}.service`
+
+/** What learner.env must hold: a flag wins, then what is there already, then the default. A secret is made once. */
+export function settings(flags: ServerFlags, current: Record<string, string>, home: string): Record<string, string> {
+  const adminEmail = (flags.adminEmail ?? current.LEARNER_ADMIN_EMAILS)?.trim()
+  if (!adminEmail || !/^[^\s@,]+@[^\s@,]+(,[^\s@,]+@[^\s@,]+)*$/.test(adminEmail)) throw new Error('--admin-email is required: the email of the person who owns this server')
+  const { env } = render({
+    port: flags.port ?? Number(current.LEARNER_PORT ?? 3010), apiUrl: flags.apiUrl ?? (flags.port ? undefined : current.LEARNER_PUBLIC_API_URL),
+    webUrl: flags.webUrl ?? current.LEARNER_WEB_URL, growthbook: false,
+  })
+  const schedules = flags.schedules === undefined ? {} : Object.fromEntries(
+    ['LEARNER_SCHEDULES_ENABLED', 'LEARNING_LOSSLESS_ARCHIVE_SCHEDULE_ENABLED', 'LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED'].map((key) => [key, String(flags.schedules)]))
+  const defaults: Record<string, string> = {
+    BETTER_AUTH_SECRET: '', LEARNER_SCHEDULES_ENABLED: 'false',
+    LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNING_LOSSLESS_ARCHIVE_ENABLED: 'true', LEARNING_EXPOSURE_ENABLED: 'true', LEARNING_EXPOSURE_DRAIN_ENABLED: 'true',
+    LEARNING_ANTHROPIC_LOG_ROOT: join(home, '.claude/projects'),
+  }
+  const missing = Object.fromEntries(Object.entries(defaults).filter(([key]) => !current[key]))
+  if ('BETTER_AUTH_SECRET' in missing) missing.BETTER_AUTH_SECRET = randomBytes(32).toString('hex')
+  return { ...missing, ...env, LEARNER_ADMIN_EMAILS: adminEmail, ...schedules }
+}
+
+/** Both roles run the one release binary; LEARNER_RUNTIME_ROLE picks the work (CLAUDE.md, "Release"). */
+export function unitFile(unit: (typeof UNITS)[number], o: { user: string; home: string; port: string; version: string }): string {
+  const api = unit === 'learner-api'
+  const env: Record<string, string> = {
+    HOME: o.home, PATH: `${o.home}/.local/bin:${o.home}/.bun/bin:/usr/local/bin:/usr/bin:/bin`,
+    LEARNER_RUNTIME_ROLE: api ? 'api' : 'learning-worker', HOST: '127.0.0.1', PORT: api ? o.port : '0',
+    // production keeps error messages opaque and virtual users out; LEARNER_ENV keeps Learning on (runtime-flags.ts reads it first).
+    NODE_ENV: 'production', LEARNER_ENV: 'local', LEARNER_REVISION: o.version, LEARNER_BOSS_POOL_MAX: api ? '3' : '4',
+    ...(api ? { LEARNER_WEB_DIST: `${CURRENT}/web` } : { LEARNER_LLM_ATTEMPT_DIR: '/var/lib/learner/llm-attempts' }),
+    // A model call in its own scope outlives a worker restart (docs/operations/restart-safety.md). Only root may start one;
+    // for another user the call runs again after a restart.
+    ...(!api && o.user === 'root' ? { LEARNER_LLM_CHILD_SCOPE: 'systemd-run' } : {}),
+  }
+  return `${MARK}
+[Unit]
+Description=Learner ${api ? `API and web app on 127.0.0.1:${o.port}` : 'worker (queues, workflows, schedules)'}
+After=network.target postgresql.service
+Wants=postgresql.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+User=${o.user}
+WorkingDirectory=/var/lib/learner
+${Object.entries(env).map(([key, value]) => `Environment=${key}=${value}`).join('\n')}
+EnvironmentFile=${DB_ENV}
+EnvironmentFile=${SETTINGS}
+EnvironmentFile=-${ETC}/langfuse.env
+EnvironmentFile=-${ETC}/typesafe.env
+EnvironmentFile=-${ETC}/growthbook-read.env
+StateDirectory=learner
+RuntimeDirectory=learner
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=${CURRENT}/learner
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=60
+MemoryMax=${api ? '2G' : '4G'}
+
+[Install]
+WantedBy=multi-user.target
+`
+}
+
+const systemctl = (...args: string[]) => sh(['systemctl', ...args])
+const active = (unit: string) => read(['systemctl', 'is-active', '--quiet', unit]).code === 0
+const psql = (sql: string, database = 'postgres') => read(['runuser', '-u', 'postgres', '--', 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-Atq', '-d', database], { input: sql, cwd: '/' })
+const sqlOk = (sql: string) => { const r = psql(sql); if (r.code !== 0) throw new Error(`psql: ${r.err}`); return r.out }
+/** A file only root reads, complete from the first moment it has its name. */
+function writeSecret(path: string, text: string, owner?: { uid: number; gid: number }) {
+  writeFileSync(`${path}.tmp`, text, { mode: 0o600 })
+  chmodSync(`${path}.tmp`, 0o600)
+  if (owner) chownSync(`${path}.tmp`, owner.uid, owner.gid)
+  renameSync(`${path}.tmp`, path)
+}
+async function connects(url: string) {
+  const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 })
+  try {
+    await client.connect()
+    const version = Number((await client.query('SHOW server_version_num')).rows[0].server_version_num)
+    if (version < 170000) throw new Error(`Postgres ${Math.floor(version / 10000)} is too old: Learner needs 17`)
+    return true
+  } finally { await client.end().catch(() => {}) }
+}
+
+/** What this machine lacks for a server; empty when it can have one. Reads only. */
+export function serverProblems(flags: Pick<ServerFlags, 'databaseUrlFile'>): string[] {
+  const problems: string[] = []
+  if (process.platform !== 'linux' || !existsSync('/run/systemd/system')) return ['the server runs on Linux under systemd; this machine has none']
+  for (const unit of UNITS) if (existsSync(unitPath(unit)) && !readFileSync(unitPath(unit), 'utf8').startsWith(MARK)) problems.push(`${unitPath(unit)} was not written by this installer: this machine already runs Learner another way (a checkout is updated with \`bun run deploy\`)`)
+  if (process.getuid?.() !== 0) problems.push('run it as root (sudo)')
+  else if (flags.databaseUrlFile) { if (!parseEnv(readFileSync(flags.databaseUrlFile, 'utf8')).DATABASE_URL) problems.push(`${flags.databaseUrlFile} has no DATABASE_URL= line`) }
+  else if (!envFile(DB_ENV).DATABASE_URL) {
+    const v = psql('SHOW server_version_num')
+    if (v.code !== 0) problems.push('Postgres 17 is not running here: install it (Debian 13: apt install postgresql), or name a database with --database-url-file')
+    else if (Number(v.out) < 170000) problems.push(`Postgres ${Math.floor(Number(v.out) / 10000)} is too old: Learner needs 17`)
+    else if (psql("SELECT 1 FROM pg_roles WHERE rolname = 'learner'").out) problems.push(`Postgres already has a role \`learner\`, but ${DB_ENV} does not exist: name that database with --database-url-file`)
+  }
+  return problems
+}
+
+/** The steps, in order. `release` is the directory to install from. */
+export function serverSteps(flags: ServerFlags, release: string): Step[] {
+  const version = versionIn(release)
+  if (!version) throw new Error(`${release} is not a complete release (no VERSION)`)
+  const wasUser = existsSync(unitPath('learner-api')) ? readFileSync(unitPath('learner-api'), 'utf8').match(/^User=(.+)$/m)?.[1] : undefined
+  const user = flags.runAs ?? wasUser ?? process.env.SUDO_USER ?? 'root'
+  const passwd = read(['getent', 'passwd', user]).out.split(':')
+  const home = passwd[5]
+  if (!home) throw new Error(`no such user: ${user}`)
+  const owner = { uid: Number(passwd[2]), gid: Number(passwd[3]) }
+  const wanted = settings(flags, envFile(SETTINGS), home)
+  const port = wanted.LEARNER_PORT!, base = `http://127.0.0.1:${port}`
+  const target = `${OPT}/${version}`
+  const text = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : '')
+  const units = UNITS.map((unit) => ({ unit, path: unitPath(unit), text: unitFile(unit, { user, home, port, version }) }))
+  const databaseUrl = () => envFile(DB_ENV).DATABASE_URL
+  const healthy = async () => (await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json() as Promise<{ product?: string; ok?: boolean }>, () => undefined))
+  const beat = () => { try { return Date.parse(JSON.parse(readFileSync('/run/learner/runtime/learning-worker.json', 'utf8')).observedAt) } catch { return 0 } }
+  const adminKey = () => envFile(KEY_FILE).LEARNER_API_KEY
+
+  const steps: Step[] = [
+    {
+      title: flags.databaseUrlFile ? `database: the one ${flags.databaseUrlFile} names, kept in ${DB_ENV}` : `database: Postgres role and database \`learner\`, its URL in ${DB_ENV}`,
+      ok: async () => {
+        const url = databaseUrl()
+        if (!url || (flags.databaseUrlFile && parseEnv(readFileSync(flags.databaseUrlFile, 'utf8')).DATABASE_URL !== url)) return false
+        return connects(url)
+      },
+      run: async () => {
+        mkdirSync(ETC, { recursive: true, mode: 0o755 })
+        if (flags.databaseUrlFile) {
+          const url = parseEnv(readFileSync(flags.databaseUrlFile, 'utf8')).DATABASE_URL!
+          await connects(url)
+          return writeSecret(DB_ENV, `DATABASE_URL=${url}\n`)
+        }
+        // The file first: a run cut short after it finds the password there and finishes with it.
+        if (!databaseUrl()) writeSecret(DB_ENV, `DATABASE_URL=postgres://learner:${randomBytes(24).toString('hex')}@127.0.0.1:5432/learner\n`)
+        const { username, password, pathname } = new URL(databaseUrl()!)
+        if (username !== 'learner' || pathname !== '/learner') throw new Error(`the database in ${DB_ENV} does not answer`)
+        if (!sqlOk("SELECT 1 FROM pg_roles WHERE rolname = 'learner'")) sqlOk(`CREATE ROLE learner LOGIN PASSWORD '${password.replaceAll("'", "''")}';`)
+        if (!sqlOk("SELECT 1 FROM pg_database WHERE datname = 'learner'")) sqlOk("CREATE DATABASE learner OWNER learner ENCODING 'UTF8' TEMPLATE template0;")
+      },
+    },
+    {
+      title: `settings in ${SETTINGS}: ${wanted.LEARNER_PUBLIC_API_URL}, admin ${wanted.LEARNER_ADMIN_EMAILS}, background grading ${(wanted.LEARNER_SCHEDULES_ENABLED ?? envFile(SETTINGS).LEARNER_SCHEDULES_ENABLED) === 'true' ? 'on' : 'off'}`,
+      ok: () => mergeEnv(text(SETTINGS), wanted) === text(SETTINGS),
+      run: () => writeSecret(SETTINGS, mergeEnv(text(SETTINGS), wanted)),
+    },
+    {
+      title: `release ${version} in ${target}`,
+      ok: () => versionIn(target) === version,
+      run: () => {
+        rmSync(`${target}.tmp`, { recursive: true, force: true })
+        mkdirSync(OPT, { recursive: true, mode: 0o755 })
+        cpSync(release, `${target}.tmp`, { recursive: true })
+        rmSync(target, { recursive: true, force: true })
+        renameSync(`${target}.tmp`, target)
+      },
+    },
+    {
+      title: `learner-api and learner-worker run ${version} as ${user}, on a migrated database`,
+      ok: async () => {
+        const startedAt = (unit: string) => Number(read(['systemctl', 'show', '-P', 'ActiveEnterTimestamp', '--timestamp=unix', unit]).out.replace('@', ''))
+        // A unit reads its env files at its start: one started before their last change still runs on the old ones.
+        const changed = Math.max(...[DB_ENV, SETTINGS].map((f) => Math.floor(statSync(f).mtimeMs / 1000)))
+        return linked() === target && units.every((u) => text(u.path) === u.text && active(u.unit) && startedAt(u.unit) >= changed) &&
+          (await healthy())?.product === 'learner-server' && Date.now() - beat() < 60_000
+      },
+      run: async () => {
+        const upgrade = linked() !== undefined && linked() !== target
+        if (!active('learner-api') && await healthy()) throw new Error(`another Learner already answers on ${base}: choose another --port`)
+        if (upgrade) await quiesce(databaseUrl()!)
+        try {
+          if (active('learner-worker')) await systemctl('stop', 'learner-worker')
+          const migrated = read([join(target, 'learner'), 'db', 'migrate'], { env: { DATABASE_URL: databaseUrl() }, cwd: target })
+          if (migrated.code !== 0) throw new Error(`the migration failed:\n${migrated.out}\n${migrated.err}`)
+          console.log(`           ${migrated.out.split('\n').at(-1)}`)
+          symlinkSync(target, `${CURRENT}.tmp`)
+          renameSync(`${CURRENT}.tmp`, CURRENT)
+        } catch (error) {
+          rmSync(`${CURRENT}.tmp`, { force: true })
+          if (upgrade) await systemctl('restart', ...UNITS) // the version that was running, as it was
+          throw error
+        }
+        for (const u of units) writeFileSync(u.path, u.text, { mode: 0o644 })
+        await systemctl('daemon-reload')
+        await systemctl('enable', '--quiet', ...UNITS)
+        await systemctl('reset-failed', ...UNITS)
+        await systemctl('restart', 'learner-api')
+        await until('learner-api', async () => (await healthy())?.product === 'learner-server')
+        const since = Date.now()
+        await systemctl('restart', 'learner-worker')
+        await until('learner-worker', () => beat() > since)
+      },
+    },
+    {
+      title: `the admin's key in ${KEY_FILE}, readable by ${user}`,
+      ok: async () => {
+        const key = adminKey()
+        if (!key || statSync(KEY_FILE).uid !== owner.uid) return false
+        // An admin's RPC: refused for a key of a replaced database, or of someone who is no longer an admin.
+        return createLearnerClient({ baseUrl: base, apiKey: key })('getLearnerDesktopStatus' as RpcName, {}, { validate: false }).then(() => true, (e: unknown) => { if (e instanceof RpcError && e.status < 500) return false; throw e })
+      },
+      run: async () => {
+        await sh([join(target, 'install'), 'mint-api-key', wanted.LEARNER_ADMIN_EMAILS!.split(',')[0]!.toLowerCase(), '--out', KEY_FILE, '--force'])
+        chownSync(KEY_FILE, owner.uid, owner.gid)
+      },
+    },
+  ]
+  const remote = render({ port: Number(port), apiUrl: wanted.LEARNER_PUBLIC_API_URL, growthbook: false })
+  if (remote.topology === 'remote') {
+    const files = Object.fromEntries(Object.entries(remote.files).filter(([path]) => path.startsWith('nginx/')))
+    steps.push({
+      title: `nginx files for ${wanted.LEARNER_PUBLIC_API_URL} in ${ETC}/nginx (for you to include)`,
+      ok: () => Object.entries(files).every(([path, [content]]) => text(join(ETC, path)) === content),
+      run: () => { for (const [path, [content, mode]] of Object.entries(files)) { mkdirSync(dirname(join(ETC, path)), { recursive: true }); writeFileSync(join(ETC, path), content, { mode }) } },
+    })
+  }
+  if (flags.gateKey) {
+    const line = () => `proxy_set_header x-api-key "${adminKey()}";\n`
+    steps.push({
+      title: `the admin's key for nginx's login gate in ${GATE_KEY} (root only)`,
+      ok: () => text(GATE_KEY) === line(),
+      run: () => { if (!existsSync('/etc/nginx')) throw new Error('nginx is not installed'); writeSecret(GATE_KEY, line()) },
+    })
+  }
+  return steps
+}
+
+const linked = () => { try { return readlinkSync(CURRENT) } catch { return undefined } }
+async function until(what: string, probe: () => boolean | Promise<boolean>, timeoutMs = 180_000) {
+  for (const deadline = Date.now() + timeoutMs; !(await probe()); await Bun.sleep(500)) if (Date.now() > deadline) throw new Error(`${what} is not healthy after ${timeoutMs / 1000} s: journalctl -u ${what}`)
+}
+/** Before other code takes over: no run may be in flight, since it would resume on a changed workflow graph (scripts/deploy.ts does the same). */
+async function quiesce(connectionString: string) {
+  if (!active('learner-worker')) return
+  const { drain } = await import('../packages/functions/src/runtime/drain.js')
+  await systemctl('stop', 'learner-api')
+  const result = await drain({ connectionString, bossSchema: 'learner_pikku_boss', timeoutMs: 300_000, log: console.log }).catch(async (error: unknown) => { await systemctl('restart', ...UNITS); throw error })
+  if (result.drained) return
+  await systemctl('restart', ...UNITS) // schedules every task again
+  throw new Error(`still busy after 300 s, so nothing was changed: ${[...result.left.runs.map((r) => `run ${r.runId} ${r.workflow}`), ...result.left.jobs.map((j) => `queue ${j.queue} x${j.count}`)].join(', ')}`)
+}
+
+/** What a person still has to do, given the settings as installed. */
+export function afterServer(): string[] {
+  const env = envFile(SETTINGS)
+  const remote = render({ port: Number(env.LEARNER_PORT), apiUrl: env.LEARNER_PUBLIC_API_URL, growthbook: false }).topology === 'remote'
+  return [
+    ...(remote ? [
+      `nginx is yours to change: copy ${ETC}/nginx/learner-upstream.conf to /etc/nginx/conf.d/ and include ${ETC}/nginx/learner-api.conf in the TLS server block of ${new URL(env.LEARNER_PUBLIC_API_URL!).host}. Then ${env.LEARNER_PUBLIC_API_URL}/api/health answers.`,
+    ] : ['Only this machine can reach the API (loopback). For clients elsewhere, run this again with --public-url.']),
+    `Web app: http://127.0.0.1:${env.LEARNER_PORT}/learner/ is served, but it has no sign-in of its own, so it shows no data until a login gate in front of it adds the admin's key (deploy/nginx/learner.conf, --gate-key). Do not publish it without one.`,
+    `Approve a client that shows a code: sudo ${CURRENT}/install approve CODE`,
+    ...(env.LEARNER_SCHEDULES_ENABLED === 'true' ? ['Background grading calls the Codex or Claude CLI as the server\'s user: install it and sign in there.'] : ['Background grading is off (--schedules on turns it on; it spends the server user\'s Codex or Claude quota). Live feedback from the hook works without it.']),
+  ]
+}
+
+/** Approve a client's pairing code with this server's admin key, as the web app's approve page does (decidePairing). */
+export async function approve(userCode: string, confirm: (question: string) => boolean) {
+  const key = envFile(KEY_FILE).LEARNER_API_KEY
+  if (!key) throw new Error(`${KEY_FILE} has no key: install the server first (and run this as root)`)
+  const call = createLearnerClient({ baseUrl: `http://127.0.0.1:${envFile(SETTINGS).LEARNER_PORT}`, apiKey: key })
+  const found = await call('decidePairing', { userCode, action: 'look-up' })
+  if (found.status !== 'pending') throw new Error(`this code was already ${found.status}`)
+  if (!confirm(`Let the device "${found.client_id}" pair with this server?`)) { await call('decidePairing', { userCode, action: 'deny' }); return 'denied' }
+  await call('decidePairing', { userCode, action: 'approve' })
+  return `approved ${found.client_id}`
+}
+
+/** `mint-api-key.ts` with the server's own environment: the release has no checkout to run it from. */
+export async function mintApiKey(args: string[]) {
+  Object.assign(process.env, envFile(DB_ENV), envFile(SETTINGS))
+  process.argv = [...process.argv.slice(0, 2), ...args]
+  await import('../packages/functions/scripts/mint-api-key.js')
+}
