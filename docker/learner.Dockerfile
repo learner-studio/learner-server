@@ -21,5 +21,6 @@ WORKDIR /app
 COPY --from=tools /app/.deploy/standalone/learner-dist/learner /app/learner
 COPY --from=tools /app/.deploy/standalone/learner-dist/db /app/db
 COPY --from=tools /app/apps/web/dist /app/web
-ENV HOST=0.0.0.0 NODE_ENV=production LEARNER_WEB_DIST=/app/web
+# LEARNER_ENV keeps Learning on under NODE_ENV=production (packages/core/src/lib/runtime-flags.ts reads it first).
+ENV HOST=0.0.0.0 NODE_ENV=production LEARNER_ENV=local LEARNER_WEB_DIST=/app/web
 CMD ["/app/learner"]
