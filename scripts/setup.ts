@@ -1,0 +1,317 @@
+/**
+ * The guided Learner setup, started by ./install.sh. It asks what this machine should have, shows the plan, and calls
+ * the scripts that do the work; what each of them does is theirs:
+ *   the server    scripts/release.ts builds it, `<release>/install server` (scripts/server-install.ts) installs it, here or over SSH
+ *   the hook      clients/hook/src/install.ts
+ *   the uploader  clients/uploader/src/install.ts, and pair.ts for this machine's key
+ *   the desktop   apps/desktop/scripts/build-app.sh (macOS)
+ * Only Node's and Bun's own modules are imported statically: on a fresh clone nothing else is installed yet.
+ */
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { parseArgs } from 'node:util'
+import { buildRelease, releaseDir, sourceVersion, versionIn, type Target } from './release.js'
+import { read, runSteps, sh, type Mode, type Step } from './steps.js'
+
+const HELP = `./install.sh                 asks; every answer also has a flag:
+
+  --server local|ssh|existing|skip
+      local      on this machine (Linux with systemd and Postgres 17; uses sudo)
+      ssh        on another such machine: --ssh-host HOST (your own ssh config and keys)
+      existing   a server that already runs: --server-url URL
+  --admin-email EMAIL          local, ssh: who owns the server
+  --public-url URL             local, ssh: the API's URL for other machines, e.g. https://learner.example.org/learner-api
+                               (without it only the server's own machine can reach it)
+  --web-url URL                local, ssh: the web app's URL behind your login gate, <origin>/learner
+  --port N  --run-as USER  --database-url-file FILE  --schedules on|off  --gate-key
+                               local, ssh: see scripts/install.ts. FILE is on the server's machine
+  --hook claude,agy|none       live feedback in Claude Code / Antigravity CLI on this machine
+  --uploader yes|no            send this machine's Claude and Codex sessions to a server elsewhere
+  --client-id ID               this machine's name on a server elsewhere (default: its host name)
+  --desktop local|skip         the desktop app (macOS only)
+
+  --yes        no questions and no confirmation
+  --dry-run    show what would be done, change nothing
+  --check      report what is set up here (with flags: whether exactly that is); exit 1 if something is not right`
+
+const DESKTOP_LINUX = 'The desktop app is macOS only today; the Linux app is not ready (ALL-229).'
+const DESKTOP_PAIRING = 'The macOS app cannot pair with a new server yet (ALL-231): it installs and starts, but stays unpaired until that lands.'
+
+const ROOT = join(import.meta.dir, '..')
+const fail = (message: string): never => { console.error(`setup: ${message}`); process.exit(1) }
+const shellQuote = (arg: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`)
+
+export const OPTIONS = {
+  server: { type: 'string' }, 'ssh-host': { type: 'string' }, 'server-url': { type: 'string' }, 'admin-email': { type: 'string' }, 'public-url': { type: 'string' },
+  'web-url': { type: 'string' }, port: { type: 'string' }, 'run-as': { type: 'string' }, 'database-url-file': { type: 'string' }, schedules: { type: 'string' },
+  'gate-key': { type: 'boolean' }, hook: { type: 'string' }, uploader: { type: 'string' }, 'client-id': { type: 'string' }, desktop: { type: 'string' },
+  yes: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, check: { type: 'boolean' }, help: { type: 'boolean' },
+} as const
+type Flags = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>['values']
+
+/** Why these answers cannot work together, or undefined. */
+export function conflict(f: Flags, platform: NodeJS.Platform = process.platform): string | undefined {
+  const oneOf = (name: 'server' | 'uploader' | 'desktop' | 'schedules', values: string[]) => (f[name] !== undefined && !values.includes(f[name]) ? `--${name} is one of ${values.join(', ')}` : undefined)
+  const hooks = hookList(f.hook), elsewhere = f.server === 'ssh' || f.server === 'existing', client = hooks.length > 0 || f.uploader === 'yes'
+  for (const name of ['server-url', 'public-url'] as const) if (f[name] !== undefined) {
+    const url = URL.parse(f[name])
+    if (!url || !/^https?:$/.test(url.protocol) || url.username || url.search || url.hash) return `--${name} is an http(s) URL without credentials, query or fragment`
+  }
+  return oneOf('server', ['local', 'ssh', 'existing', 'skip']) ?? oneOf('uploader', ['yes', 'no']) ?? oneOf('desktop', ['local', 'skip']) ?? oneOf('schedules', ['on', 'off'])
+    ?? (hooks.some((h) => h !== 'claude' && h !== 'agy') ? '--hook takes claude, agy or none (Codex: its hook has no installer yet)' : undefined)
+    ?? (f.server === 'local' && platform !== 'linux' ? 'the server runs on Linux only (there is no macOS package): use --server ssh or --server existing' : undefined)
+    ?? (f.server === 'ssh' && !f['ssh-host'] ? '--server ssh needs --ssh-host' : undefined)
+    ?? (f['ssh-host']?.startsWith('-') ? '--ssh-host is a host name' : undefined)
+    ?? (f.server === 'existing' && !f['server-url'] ? '--server existing needs --server-url' : undefined)
+    ?? ((f.server === 'local' || f.server === 'ssh') && !f['admin-email'] && !f.check ? `--server ${f.server} needs --admin-email` : undefined)
+    ?? (f.server === 'ssh' && client && !f['public-url'] && !f['server-url'] ? 'this machine can reach a server elsewhere only through a URL: pass --public-url (or --server-url, if you reach it another way, such as your own tunnel)' : undefined)
+    ?? (f.uploader === 'yes' && !elsewhere ? 'the uploader is for a server on another machine: a server here reads this machine\'s sessions itself' : undefined)
+    ?? (f.desktop === 'local' && platform !== 'darwin' ? DESKTOP_LINUX : undefined)
+    ?? (client && f.server === 'skip' && !f['server-url'] ? 'the hook needs a server: --server existing --server-url URL' : undefined)
+}
+const hookList = (hook: string | undefined) => (!hook || hook === 'none' ? [] : hook.split(',').map((h) => h.trim()))
+
+// ---------------------------------------------------------------- questions
+function choose(question: string, choices: [value: string, label: string][]): string {
+  console.log(`\n${question}`)
+  choices.forEach(([, label], i) => console.log(`  ${i + 1}. ${label}`))
+  for (;;) {
+    const at = Number(prompt(`Choose 1-${choices.length} [1]:`) || '1')
+    if (choices[at - 1]) return choices[at - 1]![0]
+  }
+}
+const askText = (question: string, initial?: string): string => { for (;;) { const v = (initial ? prompt(question, initial) : prompt(question)) ?? fail('no answer'); if (v.trim()) return v.trim() } }
+
+function questions(f: Flags): Flags {
+  const linux = process.platform === 'linux'
+  f.server ??= choose('Where should the Learner server run?', [
+    ...(linux ? [['local', 'On this machine']] as [string, string][] : []),
+    ['ssh', 'On another machine: install it there over SSH'], ['existing', 'It already runs somewhere: connect this machine to it'], ['skip', 'No server'],
+  ])
+  if (f.server === 'ssh') f['ssh-host'] ??= askText('SSH host (as you would type it after `ssh`):')
+  if (f.server === 'existing') f['server-url'] ??= askText('The server\'s API URL (e.g. https://learner.example.org/learner-api):')
+  if (f.server === 'local' || f.server === 'ssh') {
+    f['admin-email'] ??= askText('Your email (the server\'s owner and admin):')
+    f['public-url'] ??= prompt('API URL for other machines, behind your own nginx and TLS (empty: only the server\'s machine):')?.trim() || undefined
+    f.schedules ??= choose('Grade past sessions in the background? It spends the Codex or Claude quota of the server\'s user.', [['off', 'No, only live feedback'], ['on', 'Yes']])
+  }
+  const reachable = f.server === 'local' || f.server === 'existing' || Boolean(f['public-url'] || f['server-url'])
+  if (f.server !== 'skip' && !reachable) console.log('\nThis machine cannot reach that server without a URL, so its hook and uploader are skipped.')
+  if (f.server !== 'skip' && reachable) {
+    f.hook ??= choose('Live feedback in which CLI on this machine?', [['claude', 'Claude Code'], ['agy', 'Antigravity CLI'], ['claude,agy', 'Both'], ['none', 'None']])
+    if (f.server !== 'local') f.uploader ??= choose('Send this machine\'s Claude and Codex sessions to the server?', [['yes', 'Yes'], ['no', 'No']])
+  }
+  if (process.platform === 'darwin') { console.log(`\n${DESKTOP_PAIRING}`); f.desktop ??= choose('Build and install the desktop app?', [['skip', 'No'], ['local', 'Yes']]) }
+  else console.log(`\n${DESKTOP_LINUX}`)
+  return f
+}
+
+// ---------------------------------------------------------------- the machine the server goes on
+interface Machine {
+  name: string
+  /** The argv that runs `cmd` there. */
+  on: (cmd: string[], tty?: boolean) => string[]
+  facts: Record<string, string>
+  /** The prefix that makes a command there root's. */
+  root: string[]
+}
+const PROBE = (version: string) => `echo "os=$(uname -s)"; echo "arch=$(uname -m)"; echo "uid=$(id -u)"; echo "home=$HOME"
+[ -d /run/systemd/system ] && echo systemd=1; sudo -n true 2>/dev/null && echo sudo=free; command -v sudo >/dev/null && echo hassudo=1
+[ -f /opt/learner/${version}/VERSION ] && echo installed=1; [ -f "$HOME/.cache/learner/${version}/VERSION" ] && echo staged=1; [ -e /opt/learner/current ] && echo current=1
+[ -S /run/postgresql/.s.PGSQL.5432 ] && echo postgres=1
+[ -f /etc/systemd/system/learner-api.service ] && case "$(head -n 1 /etc/systemd/system/learner-api.service)" in "# Written by the Learner installer"*) ;; *) echo foreign=1;; esac; true`
+
+/** Look at the machine (reads only). `host` undefined: this one. Host keys are checked as your ssh config says. */
+function machine(host: string | undefined, version: string, interactive: boolean): Machine {
+  const on = (cmd: string[], tty = false) => (host === undefined ? cmd : ['ssh', ...(interactive ? [] : ['-o', 'BatchMode=yes']), ...(tty && interactive ? ['-t'] : []), '--', host, cmd.map(shellQuote).join(' ')])
+  const name = host ?? 'this machine'
+  const probe = read(on(['sh', '-s']), { input: PROBE(version) })
+  if (probe.code !== 0) fail(`cannot run a command on ${name}: ${probe.err || `exit ${probe.code}`}`)
+  const facts = Object.fromEntries(probe.out.split('\n').map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]))
+  if (facts.os !== 'Linux' || !facts.systemd) fail(`${name} cannot have the server: it needs Linux with systemd (found ${facts.os}${facts.systemd ? '' : ', no systemd'})`)
+  if (!['x86_64', 'aarch64'].includes(facts.arch ?? '')) fail(`${name} is ${facts.arch}: the server is built for x86_64 and aarch64`)
+  if (facts.uid !== '0' && !facts.hassudo) fail(`${name}: you are not root there and it has no sudo`)
+  if (facts.uid !== '0' && !facts.sudo && !interactive) fail(`${name}: sudo asks for a password there; run this in a terminal without --yes`)
+  return { name, on, facts, root: facts.uid === '0' ? [] : facts.sudo ? ['sudo', '-n'] : ['sudo'] }
+}
+
+const SERVER_FLAGS = ['admin-email', 'public-url', 'web-url', 'port', 'run-as', 'database-url-file', 'schedules'] as const
+
+function serverSteps(f: Flags, m: Machine, version: string): Step[] {
+  // Told before the build; `install server` checks the rest (versions, roles) as root.
+  if (m.facts.foreign) fail(`${m.name} already runs Learner another way (its learner-api unit is not this installer's): a checkout is updated with \`bun run deploy\``)
+  if (!m.facts.postgres && !m.facts.current && !f['database-url-file']) fail(`${m.name} has no running Postgres 17: install it (Debian 13: sudo apt install postgresql), or name a database with --database-url-file`)
+  const target: Target = m.facts.arch === 'aarch64' ? 'bun-linux-arm64' : 'bun-linux-x64'
+  const there = f.server === 'local' ? releaseDir(target) : `${m.facts.home}/.cache/learner/${version}`
+  const args = [...SERVER_FLAGS.flatMap((name) => (f[name] ? [`--${name}`, f[name]] : [])), ...(f['gate-key'] ? ['--gate-key'] : [])]
+  const installed = `/opt/learner/${version}/install`
+  const steps: Step[] = [{
+    title: `build release ${version} for ${target.slice(4)}`,
+    ok: () => Boolean(m.facts.installed) || versionIn(releaseDir(target)) === version,
+    run: async () => { await buildRelease(target) },
+  }]
+  if (f.server === 'ssh') steps.push({
+    title: `copy it to ${m.name}:~/.cache/learner/${version} (about 220 MB; removed after the install)`,
+    ok: () => Boolean(m.facts.installed) || Boolean(m.facts.staged),
+    run: async () => {
+      const script = `set -e; umask 077; rm -rf ${shellQuote(`${there}.tmp`)}; mkdir -p ${shellQuote(`${there}.tmp`)}; tar -xzf - -C ${shellQuote(`${there}.tmp`)}; rm -rf ${shellQuote(there)}; mv ${shellQuote(`${there}.tmp`)} ${shellQuote(there)}`
+      const tar = Bun.spawn(['tar', '-czf', '-', '-C', releaseDir(target), '.'], { stdout: 'pipe', stderr: 'inherit' })
+      const ssh = Bun.spawn(m.on(['sh', '-c', script]), { stdin: tar.stdout, stdout: 'inherit', stderr: 'inherit' })
+      if (await ssh.exited !== 0 || await tar.exited !== 0) throw new Error(`the copy to ${m.name} failed`)
+      m.facts.staged = '1'
+    },
+  })
+  steps.push({
+    title: `install the server on ${m.name}, as root: database \`learner\`, /etc/learner, /opt/learner/${version}, units learner-api and learner-worker, the admin's key`,
+    ok: () => {
+      if (!m.facts.installed) return false
+      const cmd = m.on([...m.root, installed, 'server', ...args, '--check'], true)
+      if (m.root.length !== 1) return read(cmd).code === 0
+      return Bun.spawnSync(cmd, { stdio: ['inherit', 'inherit', 'inherit'] }).exitCode === 0 // sudo asks for its password
+    },
+    run: async () => {
+      const held = () => {} // Ctrl-C is for the install, which puts the old version back: wait for that
+      process.on('SIGINT', held)
+      const code = await Bun.spawn(m.on([...m.root, m.facts.installed ? installed : `${there}/install`, 'server', ...args], true), { stdio: ['inherit', 'inherit', 'inherit'] }).exited
+      process.off('SIGINT', held)
+      if (code > 1 && f.server === 'ssh') throw new Error(`the connection to ${m.name} was lost. The install there finishes, or puts the old version back, by itself: wait a few minutes, then run this again`)
+      if (code !== 0) throw new Error(`the server install on ${m.name} stopped (see above)`)
+      m.facts.installed = '1'
+      if (f.server === 'ssh') await sh(m.on(['sh', '-c', `rm -rf ${shellQuote(there)} ${shellQuote(`${there}.tmp`)}; rmdir ${shellQuote(dirname(there))} 2>/dev/null || true`]))
+    },
+  })
+  return steps
+}
+
+// ---------------------------------------------------------------- this machine
+/** `bun install`, remembered by its lockfile: a rerun with nothing new does nothing. */
+const dependencies: Step = {
+  title: 'install this checkout\'s dependencies (bun install: Pikku and the rest, at the locked versions)',
+  ok: () => { const stamp = join(ROOT, 'node_modules/.learner-setup'); return existsSync(stamp) && readFileSync(stamp, 'utf8') === lockHash() && existsSync(join(ROOT, 'packages/functions/.pikku')) },
+  run: async () => {
+    await sh(['bun', 'install', '--frozen-lockfile'], { cwd: ROOT })
+    if (!existsSync(join(ROOT, 'packages/functions/.pikku'))) await sh(['bun', 'run', '--cwd', 'packages/functions', 'generate'], { cwd: ROOT }) // an unchanged lockfile skips `prepare`
+    writeFileSync(join(ROOT, 'node_modules/.learner-setup'), lockHash())
+  },
+}
+const lockHash = () => createHash('sha256').update(readFileSync(join(ROOT, 'bun.lock'))).update(Bun.version).digest('hex')
+
+const HOOK_CONFIG = join(homedir(), '.claude/learning-hook.json'), UPLOADER_CONFIG = join(homedir(), '.learner/uploader.json')
+const DESKTOP_APP = join(homedir(), 'Applications/Learner Desktop.app')
+const json = (path: string): Record<string, unknown> => { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return {} } }
+/** The port of the server installed here, from its unit: learner.env is root's. */
+const localPort = () => { try { return readFileSync('/etc/systemd/system/learner-api.service', 'utf8').match(/^Environment=PORT=(\d+)$/m)?.[1] } catch { return undefined } }
+
+const hookInstall = (provider: string, ...args: string[]) => [process.execPath, join(ROOT, 'clients/hook/src/install.ts'), ...(provider === 'agy' ? ['--provider', 'agy'] : []), ...args]
+
+function clientSteps(f: Flags, m: Machine | undefined, interactive: boolean): Step[] {
+  const steps: Step[] = [], hooks = hookList(f.hook), uploads = f.uploader === 'yes'
+  const elsewhere = f.server !== 'local'
+  const url = () => (elsewhere ? (f['server-url'] ?? f['public-url'])!.replace(/\/+$/, '') : `http://127.0.0.1:${f.port ?? localPort() ?? 3010}`)
+  if ((hooks.length || uploads) && elsewhere) {
+    const server = () => fetch(`${url()}/api/health`, { signal: AbortSignal.timeout(5000), redirect: 'error' }).then(async (r) => (await r.json() as { product?: string }).product === 'learner-server')
+    steps.push({
+      title: `a Learner server answers at ${url()}`,
+      ok: server,
+      run: async () => {
+        const what = `no Learner server answers at ${url()}/api/health${f.server === 'ssh' ? ': set up nginx there as shown above' : ': check the URL, and that the server runs'}`
+        if (!interactive) throw new Error(`${what}. Then run this again`)
+        console.log(`           ${what}. Waiting 10 minutes; Ctrl-C is fine, a rerun goes on from here.`)
+        for (const deadline = Date.now() + 600_000; !(await server().catch(() => false)); await Bun.sleep(3000)) if (Date.now() > deadline) throw new Error(what)
+      },
+    })
+    // Loaded when it runs: before `bun install` its imports are not there. The key is then in pair.ts's KEY_FILE.
+    const pairing = () => import('../clients/uploader/src/pair.js')
+    const clientId = async () => f['client-id'] ?? (json(UPLOADER_CONFIG).clientId as string | undefined) ?? (await pairing()).defaultClientId()
+    steps.push({
+      title: `pair this machine with it (${f.server === 'ssh' ? `approved over SSH on ${m!.name}` : 'a code that the server\'s admin approves'}); its key goes to ~/.learner/device-key.env`,
+      ok: async () => (await pairing()).paired(url(), await clientId()),
+      run: async () => {
+        const id = await clientId()
+        await (await pairing()).pair({ serverUrl: url(), clientId: id, onCode: async ({ userCode, url: page }) => {
+          if (m) return sh(m.on([...m.root, '/opt/learner/current/install', 'approve', userCode, '--yes'], true))
+          console.log(`\n  Code: ${userCode}   (device "${id}")\n  The server's admin approves it ${page && /\/learner\/device/.test(page) ? `at ${page}\n  or ` : ''}on the server with: sudo /opt/learner/current/install approve ${userCode}\n  Waiting...`)
+        } })
+      },
+    })
+    if (uploads) steps.push({
+      title: 'uploader: send this machine\'s Claude and Codex sessions there, as a service of yours',
+      ok: async () => { const status = await (await import('../clients/uploader/src/install.js')).check(); return status.ok && status.serverUrl === url() && status.clientId === await clientId() },
+      run: async () => (await import('../clients/uploader/src/install.js')).install({ serverUrl: url(), clientId: await clientId() }),
+    })
+  }
+  for (const provider of hooks) {
+    const keyFile = elsewhere ? join(homedir(), '.learner/device-key.env') : '/etc/learner/agent-key.env'
+    steps.push({
+      title: `hook: live feedback in ${provider === 'agy' ? 'Antigravity CLI' : 'Claude Code'}, for every session of this user`,
+      ok: () => json(HOOK_CONFIG).serverUrl === url() && json(HOOK_CONFIG).keyFile === keyFile && read(hookInstall(provider, '--check')).code === 0,
+      run: () => {
+        const r = read(hookInstall(provider, '--server-url', url(), '--key-file', keyFile))
+        if (r.code !== 0) throw new Error(r.err)
+      },
+    })
+  }
+  if (f.desktop === 'local') steps.push({
+    title: `desktop app: build it from this checkout (Xcode) into ~/Applications`,
+    ok: () => existsSync(DESKTOP_APP),
+    run: async () => { for (const script of ['fetch-voice-id.sh', 'build-app.sh']) await sh([join(ROOT, 'apps/desktop/scripts', script)]) },
+  })
+  return steps
+}
+
+/** `--check` without answers: each part that is here, judged by its own check. */
+function installedParts(interactive: boolean): Step[] {
+  const never = () => { throw new Error('--check changes nothing') }
+  const parts: Step[] = []
+  const settings = join(homedir(), '.claude/settings.json')
+  const hooks = [existsSync(settings) && readFileSync(settings, 'utf8').includes('clients/hook/src/index.ts') && 'claude', 'learner-live' in json(join(homedir(), '.gemini/config/hooks.json')) && 'agy'].filter((h) => h !== false)
+  if (existsSync('/opt/learner/current')) {
+    const m = machine(undefined, 'current', interactive)
+    parts.push({ title: 'server on this machine (each part above)', run: never, ok: () => Bun.spawnSync([...m.root, '/opt/learner/current/install', 'server', '--check'], { stdio: ['inherit', 'inherit', 'inherit'] }).exitCode === 0 })
+  }
+  for (const provider of hooks) parts.push({ title: `hook in ${provider === 'agy' ? 'Antigravity CLI' : 'Claude Code'}, answered by its server`, run: never, ok: () => { const r = read(hookInstall(provider, '--check')); if (r.code !== 0) throw new Error(r.out || r.err); return true } })
+  if (existsSync(UPLOADER_CONFIG)) parts.push({ title: 'uploader', run: never, ok: async () => { const status = await (await import('../clients/uploader/src/install.js')).check(); if (!status.ok) throw new Error(`key ${status.key}, service ${status.service}`); return true } })
+  if (existsSync(DESKTOP_APP)) parts.push({ title: 'desktop app in ~/Applications', run: never, ok: () => true })
+  return parts
+}
+
+async function main() {
+  let flags: Flags
+  try { flags = parseArgs({ options: OPTIONS }).values } catch (error) { return fail(`${(error as Error).message}\n\n${HELP}`) }
+  if (flags.help) return console.log(HELP)
+  const mode: Mode = flags.check ? 'check' : flags['dry-run'] ? 'dry-run' : 'apply'
+  const interactive = Boolean(process.stdin.isTTY) && !flags.yes
+  const answered = flags.server ?? flags.hook ?? flags.uploader ?? flags.desktop
+  if (mode === 'check' && !answered) {
+    const parts = installedParts(interactive)
+    if (!parts.length) return console.log('Nothing of Learner is installed on this machine by this setup.')
+    process.exitCode = await runSteps(parts, mode) ? 1 : 0
+    return
+  }
+  if (interactive && mode !== 'check') flags = questions(flags)
+  if (!flags.server) flags.server = flags.desktop && !flags.hook && !flags.uploader ? 'skip' : fail('--server is required (local, ssh, existing or skip); see --help')
+  const wrong = conflict(flags)
+  if (wrong) fail(wrong)
+  for (const name of ['public-url', 'server-url'] as const) if (flags[name]?.startsWith('http:') && !/^http:\/\/(127\.|localhost|\[::1\])/.test(flags[name])) console.log(`Warning: ${flags[name]} is not encrypted: keys and sessions can be read on the way unless the network itself is (a VPN).`)
+
+  const onServer = flags.server === 'local' || flags.server === 'ssh'
+  const version = onServer ? sourceVersion() : ''
+  const m = onServer ? machine(flags.server === 'ssh' ? flags['ssh-host'] : undefined, version, interactive) : undefined
+  const steps = [...(m ? serverSteps(flags, m, version) : []), ...clientSteps(flags, m, interactive)]
+  if (!steps.length) return console.log('Nothing is asked for, so there is nothing to do.')
+  steps.unshift(dependencies)
+  if (flags.desktop === 'local') console.log(DESKTOP_PAIRING)
+
+  if (mode === 'apply' && !flags.yes) {
+    console.log(`\nThe plan (a step that is already done is left alone):\n${steps.map((s) => `  - ${s.title}`).join('\n')}`)
+    if (!interactive) fail('nothing was done: without a terminal to confirm on, this needs --yes')
+    if (!confirm('\nGo ahead?')) return
+  }
+  const pending = await runSteps(steps, mode)
+  if (mode === 'check') process.exitCode = pending ? 1 : 0
+  else if (mode === 'apply') console.log(pending ? 'Setup finished.' : 'Everything was already set up; nothing was changed.')
+}
+
+if (import.meta.main) await main().catch((error: Error) => fail(error.message))

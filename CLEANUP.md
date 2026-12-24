@@ -81,7 +81,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
      2dc6a66 (review 1, H3) migrate.ts adopts an old-runner ledger into `sql_migrations` (each file's hash, one locked
      transaction) before `pikku db migrate`, so no database needs a commit-pinned `pikku db baseline`. That
      adoption is learner code off the Pikku path; it can go once no database with `learner_migrations` is left
-     (the live box after its cutover, learner_sim, any dev clone).
+     (learner_sim, any dev clone).
 9. **Hand-written auth tables** (`0003_auth.sql`) instead of Pikku's generated Better Auth migration.
    · Status: settled: `pikku db generate` (against a database migrated from db/postgres) reports "better-auth is
      already covered by existing migrations": the tables Pikku derives from `auth.ts`'s options are the ones 0003

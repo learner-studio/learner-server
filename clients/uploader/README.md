@@ -14,11 +14,19 @@ counts once, because the grading keys are the native ids.
 
 ## Setup
 
-1. On the server, mint a device key: `bun --env-file=/etc/learner/db.env packages/functions/scripts/mint-api-key.ts --device <clientId>`. A key that the desktop app already uses works too, because it is bound to the same clientId.
-2. On the client, create `~/.learner/uploader.json`:
-   `{"serverUrl": "https://dev.biztoolz.app/learner-api", "clientId": "<clientId>", "keyFile": "~/.learner/device-key.env"}`.
-   The key file holds one line, `LEARNER_API_KEY=…`, and should be mode 600.
-3. Run it under a supervisor: `deploy/app.learner.uploader.plist` (launchd) or `deploy/learner-uploader.service` (systemd --user). To run one pass by hand, use `bun clients/uploader/src/index.ts --once`.
+On the machine whose sessions you want, from a checkout:
+
+```bash
+./install.sh --server existing --server-url https://learner.example.org/learner-api --uploader yes
+```
+
+It shows a code, which an admin approves in the web app at `<web>/device` or on
+the server with `sudo /opt/learner/current/install approve CODE`. Then it writes
+`~/.learner/device-key.env` (mode 600) and `~/.learner/uploader.json`, and starts
+the service (systemd `--user`, or launchd on a Mac) from the templates in `deploy/`.
+`./install.sh --check` says whether it works.
+
+By hand: `src/index.ts` documents the settings, and `bun clients/uploader/src/index.ts --once` runs one pass.
 
 ## Durability and self-healing
 

@@ -66,7 +66,48 @@ the macOS app.
 
 `bun run gate` checks the runtime end to end.
 
-## Running it
+## Installing it
+
+```bash
+git clone https://github.com/learner-studio/learner-server && cd learner-server
+./install.sh              # asks what you want on this machine, shows the steps, then runs them
+./install.sh --dry-run    # the same questions; shows what would change and changes nothing
+./install.sh --check      # what is installed here and whether it works (exit 1 if a part does not)
+```
+
+It asks where the server goes and what this machine should have:
+
+| Part | Choices |
+|---|---|
+| Server (`--server`) | `local`: this machine. `ssh`: another machine, over your own `ssh`. `existing`: one that already runs. `skip`. |
+| Hook (`--hook`) | `claude`, `agy`, both, or `none`: live feedback in Claude Code or the Antigravity CLI. |
+| Uploader (`--uploader`) | `yes` or `no`: sends this machine's sessions to a server on another machine. |
+| Desktop app (`--desktop`) | `local` (macOS) or `skip`. |
+
+Every question has a flag, so it also runs unattended:
+
+```bash
+./install.sh --server local --admin-email you@example.org --hook claude --yes
+./install.sh --server ssh --ssh-host box --admin-email you@example.org \
+  --public-url https://learner.example.org/learner-api --hook claude --uploader yes --yes
+./install.sh --server existing --server-url https://learner.example.org/learner-api --hook claude --yes
+```
+
+`./install.sh --help` lists them all. Run it again at any time: it changes only
+what differs, and a newer checkout upgrades the server.
+
+- **The server** needs Linux with systemd and Postgres 17. A missing system
+  package is reported with the command that installs it, not installed for you. It
+  runs the standalone build from `/opt/learner`, with settings in `/etc/learner`.
+- **Over SSH**, your own configuration and known hosts apply; an unknown host key stops it.
+- **nginx is yours**: for a public URL the server gets ready files in
+  `/etc/learner/nginx`, and the installer says where to include them. The web app
+  has no sign-in of its own, so publish it only behind yours (`--gate-key`).
+- **Background grading is off** unless you pass `--schedules on`: it spends your model quota.
+- **Not there yet**: the desktop app on Linux (ALL-229), pairing the macOS app
+  from here (ALL-231), a server on macOS, and wiring the hook into Codex.
+
+## Running it from a checkout
 
 You need Bun 1.4+, Postgres 17 and the env files in `/etc/learner/` (database
 URLs, auth, providers; they are never committed).
@@ -95,7 +136,8 @@ bun clients/hook/src/install.ts --uninstall
   `permissions.allow`, so a reply never waits on an approval prompt to send its feedback.
 - On another machine (a paired Mac), `--server-url <url>` and
   `--key-command-json '["argv", ...]'` point the hook at this server and at the
-  command that prints that machine's device key. learner-desktop runs this itself.
+  command that prints that machine's device key (learner-desktop runs this itself);
+  `--key-file <path>` reads the key from a file instead (`./install.sh` does this).
 - It covers Claude Code in the terminal and the Code tab of the Claude desktop app,
   which read the same settings. Chats in the Claude desktop app and on claude.ai have
   no hook: they reach the server afterwards, through learner-desktop's chat archive.
@@ -122,9 +164,9 @@ your own login (`LEARNER_WEB_URL`, `LEARNER_GROWTHBOOK_URL`); the spec,
 says why. A macOS package for the server itself (launchd, Homebrew Postgres)
 does not exist yet.
 
-To capture another machine's sessions, mint a device key on the server with
-`packages/functions/scripts/mint-api-key.ts --device <clientId>`. Then run
-`clients/uploader` on that machine under launchd or systemd. See its README.
+To capture another machine's sessions, run `./install.sh --server existing
+--server-url URL --uploader yes` on that machine. See the
+[uploader's README](clients/uploader/README.md).
 
 ## Checks
 

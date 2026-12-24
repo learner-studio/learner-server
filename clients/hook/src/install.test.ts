@@ -119,6 +119,16 @@ describe('install.ts', () => {
     expect(await json(join(dir, '.claude/learning-hook.json'))).toMatchObject({ foundationFirst: false, timeoutMs: 1500, liveFeedback: false })
   }))
 
+  test('a key file named now replaces an older key command, for either CLI', () => withHome(async (dir) => {
+    for (const provider of [[], ['--provider', 'agy']]) {
+      await writeFile(join(dir, '.claude/learning-hook.json'), JSON.stringify({ keyCommand: ['/bin/old'], timeoutMs: 1500 }))
+      expect((await run(dir, [...provider, '--server-url', 'https://learner.example/learner-api', '--key-file', '/k.env'], { HOME: dir })).exit).toBe(0)
+      const config = await json(join(dir, '.claude/learning-hook.json'))
+      expect(config).toMatchObject({ serverUrl: 'https://learner.example/learner-api', keyFile: '/k.env', timeoutMs: 1500 })
+      expect(config).not.toHaveProperty('keyCommand')
+    }
+  }))
+
   test('settings that are not a JSON object stop the install and are left alone', () => withHome(async (dir) => {
     await writeFile(join(dir, '.claude/settings.json'), '[1,2]')
     const result = await run(dir, [])

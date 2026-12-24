@@ -21,14 +21,27 @@
  * after a backup) and starts GrowthBook from /etc/learner/growthbook, refusing
  * when something already listens on its ports. A desktop pairs afterwards on its own: it shows a code, and an
  * admin approves it in the web app (docs/specs/server-desktop-pairing.md).
+ *
+ * Compiled into a release (scripts/release.ts), it is also the server's own installer and operator tool:
+ *
+ *   <release>/install server --admin-email EMAIL [--run-as USER] [--port N] [--public-url URL] [--web-url URL]
+ *             [--database-url-file FILE] [--schedules on|off] [--gate-key] [--check | --dry-run]
+ *   /opt/learner/current/install approve CODE [--yes]
+ *   /opt/learner/current/install mint-api-key ...      (packages/functions/scripts/mint-api-key.ts)
+ *
+ * `./install.sh` (scripts/setup.ts) is the guided front: it builds the release and calls `server`, here or over SSH.
  */
 import { randomBytes } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { parseArgs } from 'node:util'
 import { resolveEndpoints } from '../packages/functions/src/pairing.js'
+import { runSteps } from './steps.js'
 
-const ROOT = join(import.meta.dir, '..')
+/** The release directory when this is its compiled `install`; undefined in a checkout. */
+const RELEASE = import.meta.dir.startsWith('/$bunfs') ? dirname(process.execPath) : undefined
+const ROOT = RELEASE ?? join(import.meta.dir, '..')
 export const SAME_MACHINE_GROWTHBOOK = { app: 'http://127.0.0.1:3200', api: 'http://127.0.0.1:3201' }
 
 export interface InstallOptions {
@@ -142,7 +155,38 @@ async function apply(rendered: Rendered, out: string) {
   console.log('applied; restart learner-api (systemctl restart learner-api) so it advertises the new endpoints')
 }
 
-if (import.meta.main) {
+/** The compiled release's commands (the header lists them). */
+async function serverCommand(command: string, args: string[]) {
+  const { afterServer, applyServer, approve, mintApiKey, serverProblems, serverSteps } = await import('./server-install.js')
+  if (command === 'mint-api-key') return mintApiKey(args)
+  if (command === 'approve') {
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { yes: { type: 'boolean' } } })
+    if (!positionals[0]) throw new Error('usage: install approve CODE [--yes]')
+    return console.log(await approve(positionals[0], (question) => values.yes === true || confirm(question)))
+  }
+  if (command !== 'server' || !RELEASE) throw new Error('usage: <release>/install server|approve|mint-api-key ... (build the release with scripts/release.ts, or run ./install.sh)')
+  const { values } = parseArgs({ args, options: {
+    'admin-email': { type: 'string' }, 'run-as': { type: 'string' }, port: { type: 'string' }, 'public-url': { type: 'string' }, 'web-url': { type: 'string' },
+    'database-url-file': { type: 'string' }, schedules: { type: 'string' }, 'gate-key': { type: 'boolean' }, check: { type: 'boolean' }, 'dry-run': { type: 'boolean' },
+  } })
+  if (values.schedules && !['on', 'off'].includes(values.schedules)) throw new Error('--schedules is on or off')
+  if (values.port && !(Number(values.port) > 0 && Number(values.port) < 65536)) throw new Error('--port is a number from 1 to 65535')
+  const flags = {
+    adminEmail: values['admin-email'], runAs: values['run-as'], port: values.port ? Number(values.port) : undefined, apiUrl: values['public-url'], webUrl: values['web-url'],
+    databaseUrlFile: values['database-url-file'], schedules: values.schedules ? values.schedules === 'on' : undefined, gateKey: values['gate-key'],
+  }
+  const problems = await serverProblems(flags)
+  if (problems.length) throw new Error(`this machine cannot have the server yet:\n${problems.map((p) => `  - ${p}`).join('\n')}`)
+  const mode = values.check ? 'check' : values['dry-run'] ? 'dry-run' : 'apply'
+  const steps = () => { const { core, rest } = serverSteps(flags, RELEASE!); return [...core, ...rest] }
+  const pending = mode === 'apply' ? await applyServer(flags, RELEASE) : await runSteps(steps(), mode)
+  if (mode === 'check') process.exitCode = pending ? 1 : 0
+  else if (mode === 'apply') console.log(`${pending ? 'server installed' : 'nothing to change'}\n${afterServer().map((line) => `  * ${line}`).join('\n')}`)
+}
+
+if (import.meta.main && process.argv[2] && !process.argv[2].startsWith('--')) {
+  await serverCommand(process.argv[2], process.argv.slice(3)).catch((error: Error) => { console.error(`install: ${error.message}`); process.exit(1) })
+} else if (import.meta.main) {
   const args = process.argv.slice(2)
   const flag = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
   const out = flag('--out')

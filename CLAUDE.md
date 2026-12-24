@@ -21,7 +21,7 @@ workspace and Pikku's codegen, with its own rules (`apps/desktop/CLAUDE.md`).
 | `clients/uploader` | `learner-upload`: tails a remote machine's Claude/Codex transcripts into `uploadTranscript` (device key). Durable + self-healing; see its README. |
 | `db` | `postgres/` (every migration) and `tables.ts` (what Pikku cannot derive from it). |
 | `scripts`, `tests`, `ci` | Runners and operator scripts; the test preload and the import rule; the required-tests list. |
-| `deploy`, `docker` | The dev box (systemd, nginx, the cutover runbook); the release image. |
+| `deploy`, `docker` | The dev box (systemd, nginx, its runbook); the release image. |
 | `vendor/hindsight` | The vector store the semantic index calls, built by `deploy/hindsight/install.sh`. |
 | `integrations` | Plugins that run inside other hosts (OpenClaw). |
 
@@ -49,6 +49,10 @@ bun run pikku <command> ...            # any Pikku CLI command, through scripts/
 LEARNER_PORT=3019 bun run gate         # api + upload + uploader + queue + hook + kill -9/resume; the dev API holds :3010, and the gate pauses learner-worker while it runs
 DATABASE_URL=postgres://…/<throwaway>_test bun run scenarios   # Pikku scenarios against a server it boots (pikku dev, :3019), then the SIGKILL/SIGTERM crash proof; docs/checks.md "Scenarios"
 bun run e2e:desktop                    # the Linux desktop app (LEARNER_DESKTOP_DIR) paired, headless, against a real API + worker on a throwaway docker Postgres, both configurations; checks 1-9 PASS/FAIL
+
+# install (README "Installing it"): install.sh gets Bun, scripts/setup.ts asks and drives scripts/release.ts,
+# scripts/server-install.ts (compiled into the release as `install server`), and the hook's and uploader's install.ts
+./install.sh [--dry-run|--check] [--help]
 
 # pairing with learner-desktop (docs/specs/server-desktop-pairing.md)
 bun scripts/install.ts --out DIR [--api-url URL] [--growthbook ...] [--apply]   # render (and install) a new server's endpoint config
@@ -141,9 +145,7 @@ web app, which the API serves (`LEARNER_WEB_DIST`): no source, no Pikku CLI or c
 `pikku db migrate`) applies them and records them in `sql_migrations`. A database the old runner migrated
 (ledger `learner_migrations`, before ALL-41) adopts that ledger on its first `migrate`, in one transaction, and
 drops it; nothing to do by hand, at any commit (the release binary's `db migrate` does not adopt: no release
-database ever had the old runner). The live box's one-time move from its pre-ALL-41 checkout (branch, units,
-env renames, the first deploy) is the ordered runbook in `deploy/README.md`, "Cutover from the
-pre-ALL-41 checkout": `bun run deploy` alone cannot do it, because the old `deploy.ts` is the one that runs.
+database ever had the old runner).
 
 ## Rules
 
