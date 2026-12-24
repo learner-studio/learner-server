@@ -157,7 +157,7 @@ async function apply(rendered: Rendered, out: string) {
 
 /** The compiled release's commands (the header lists them). */
 async function serverCommand(command: string, args: string[]) {
-  const { afterServer, approve, mintApiKey, serverProblems, serverSteps } = await import('./server-install.js')
+  const { afterServer, applyServer, approve, mintApiKey, serverProblems, serverSteps } = await import('./server-install.js')
   if (command === 'mint-api-key') return mintApiKey(args)
   if (command === 'approve') {
     const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { yes: { type: 'boolean' } } })
@@ -175,10 +175,11 @@ async function serverCommand(command: string, args: string[]) {
     adminEmail: values['admin-email'], runAs: values['run-as'], port: values.port ? Number(values.port) : undefined, apiUrl: values['public-url'], webUrl: values['web-url'],
     databaseUrlFile: values['database-url-file'], schedules: values.schedules ? values.schedules === 'on' : undefined, gateKey: values['gate-key'],
   }
-  const problems = serverProblems(flags)
+  const problems = await serverProblems(flags)
   if (problems.length) throw new Error(`this machine cannot have the server yet:\n${problems.map((p) => `  - ${p}`).join('\n')}`)
   const mode = values.check ? 'check' : values['dry-run'] ? 'dry-run' : 'apply'
-  const pending = await runSteps(serverSteps(flags, RELEASE), mode)
+  const steps = () => { const { core, rest } = serverSteps(flags, RELEASE!); return [...core, ...rest] }
+  const pending = mode === 'apply' ? await applyServer(flags, RELEASE) : await runSteps(steps(), mode)
   if (mode === 'check') process.exitCode = pending ? 1 : 0
   else if (mode === 'apply') console.log(`${pending ? 'server installed' : 'nothing to change'}\n${afterServer().map((line) => `  * ${line}`).join('\n')}`)
 }

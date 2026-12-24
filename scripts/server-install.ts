@@ -5,16 +5,18 @@
  * What it owns: /etc/learner/{db,learner,agent-key}.env, /opt/learner/<version> and its `current` link, the units
  * learner-api and learner-worker, and, unless a database URL is given, the Postgres role and database `learner`.
  * It never replaces units it did not write (the dev box runs Learner from a checkout: `bun run deploy`).
+ * Until a new version or new settings are healthy, any failure or signal puts the old ones back (applyServer).
  * No secret is printed or put in an argument list.
  */
 import { randomBytes } from 'node:crypto'
 import { chmodSync, chownSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { dirname, join } from 'node:path'
 import { createLearnerClient, RpcError, type RpcName } from '@learner/contract'
 import { Client } from 'pg'
 import { mergeEnv, render } from './install.js'
 import { versionIn } from './release.js'
-import { read, sh, type Step } from './steps.js'
+import { read, runSteps, sh, type Step, withUndo } from './steps.js'
 
 const ETC = '/etc/learner', DB_ENV = `${ETC}/db.env`, SETTINGS = `${ETC}/learner.env`, KEY_FILE = `${ETC}/agent-key.env`
 const OPT = '/opt/learner', CURRENT = `${OPT}/current`
@@ -103,7 +105,9 @@ WantedBy=multi-user.target
 `
 }
 
-const systemctl = (...args: string[]) => sh(['systemctl', ...args])
+// In a session of its own: Ctrl-C reaches this program, which then stops in order, and not the command it waits for.
+const alone = (...cmd: string[]) => ['setsid', '--wait', ...cmd]
+const systemctl = (...args: string[]) => sh(alone('systemctl', ...args))
 const active = (unit: string) => read(['systemctl', 'is-active', '--quiet', unit]).code === 0
 const psql = (sql: string, database = 'postgres') => read(['runuser', '-u', 'postgres', '--', 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-Atq', '-d', database], { input: sql, cwd: '/' })
 const sqlOk = (sql: string) => { const r = psql(sql); if (r.code !== 0) throw new Error(`psql: ${r.err}`); return r.out }
@@ -124,8 +128,15 @@ async function connects(url: string) {
   } finally { await client.end().catch(() => {}) }
 }
 
+const text = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : '')
+const unitPort = () => text(unitPath('learner-api')).match(/^Environment=PORT=(\d+)$/m)?.[1]
+export const portFree = (port: number) => new Promise<boolean>((resolve) => {
+  const probe = createServer().once('error', () => resolve(false))
+  probe.listen({ host: '127.0.0.1', port, exclusive: true }, () => probe.close(() => resolve(true)))
+})
+
 /** What this machine lacks for a server; empty when it can have one. Reads only. */
-export function serverProblems(flags: Pick<ServerFlags, 'databaseUrlFile'>): string[] {
+export async function serverProblems(flags: Pick<ServerFlags, 'databaseUrlFile' | 'port'>): Promise<string[]> {
   const problems: string[] = []
   if (process.platform !== 'linux' || !existsSync('/run/systemd/system')) return ['the server runs on Linux under systemd; this machine has none']
   for (const unit of UNITS) if (existsSync(unitPath(unit)) && !readFileSync(unitPath(unit), 'utf8').startsWith(MARK)) problems.push(`${unitPath(unit)} was not written by this installer: this machine already runs Learner another way (a checkout is updated with \`bun run deploy\`)`)
@@ -137,11 +148,13 @@ export function serverProblems(flags: Pick<ServerFlags, 'databaseUrlFile'>): str
     else if (Number(v.out) < 170000) problems.push(`Postgres ${Math.floor(Number(v.out) / 10000)} is too old: Learner needs 17`)
     else if (psql("SELECT 1 FROM pg_roles WHERE rolname = 'learner'").out) problems.push(`Postgres already has a role \`learner\`, but ${DB_ENV} does not exist: name that database with --database-url-file`)
   }
+  const port = String(flags.port ?? envFile(SETTINGS).LEARNER_PORT ?? 3010)
+  if (!(unitPort() === port && active('learner-api')) && !(await portFree(Number(port)))) problems.push(`port ${port} is taken by another program (ss -ltnp 'sport = :${port}' names it): stop that, or choose another --port`)
   return problems
 }
 
-/** The steps, in order. `release` is the directory to install from. */
-export function serverSteps(flags: ServerFlags, release: string): Step[] {
+/** The steps, in order: `core` ends with a healthy server, `rest` needs one. `release` is the directory to install from. */
+export function serverSteps(flags: ServerFlags, release: string, signal?: AbortSignal): { core: Step[]; rest: Step[] } {
   const version = versionIn(release)
   if (!version) throw new Error(`${release} is not a complete release (no VERSION)`)
   const wasUser = existsSync(unitPath('learner-api')) ? readFileSync(unitPath('learner-api'), 'utf8').match(/^User=(.+)$/m)?.[1] : undefined
@@ -151,16 +164,13 @@ export function serverSteps(flags: ServerFlags, release: string): Step[] {
   // The key is for the person installing (their hook reads it), whoever the server runs as; run as plain root, it stays whose it is.
   const owner = account(process.env.SUDO_USER ?? (existsSync(KEY_FILE) ? String(statSync(KEY_FILE).uid) : user))
   const wanted = settings(flags, envFile(SETTINGS), home)
-  const port = wanted.LEARNER_PORT!, base = `http://127.0.0.1:${port}`
+  const port = wanted.LEARNER_PORT!
   const target = `${OPT}/${version}`
-  const text = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : '')
   const units = UNITS.map((unit) => ({ unit, path: unitPath(unit), text: unitFile(unit, { user, home, port, version }) }))
   const databaseUrl = () => envFile(DB_ENV).DATABASE_URL
-  const healthy = async () => (await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json() as Promise<{ product?: string; ok?: boolean }>, () => undefined))
-  const beat = () => { try { return Date.parse(JSON.parse(readFileSync('/run/learner/runtime/learning-worker.json', 'utf8')).observedAt) } catch { return 0 } }
   const adminKey = () => envFile(KEY_FILE).LEARNER_API_KEY
 
-  const steps: Step[] = [
+  const core: Step[] = [
     {
       title: flags.databaseUrlFile ? `database: the one ${flags.databaseUrlFile} names, kept in ${DB_ENV}` : `database: Postgres role and database \`learner\`, its URL in ${DB_ENV}`,
       ok: async () => {
@@ -207,43 +217,30 @@ export function serverSteps(flags: ServerFlags, release: string): Step[] {
         // A unit reads its env files at its start: one started before their last change still runs on the old ones.
         const changed = Math.max(...[DB_ENV, SETTINGS].map((f) => Math.floor(statSync(f).mtimeMs / 1000)))
         return linked() === target && units.every((u) => text(u.path) === u.text && active(u.unit) && startedAt(u.unit) >= changed) &&
-          (await healthy())?.product === 'learner-server' && Date.now() - beat() < 60_000
+          (await healthy(port)) && Date.now() - beat() < 60_000
       },
       run: async () => {
-        const upgrade = linked() !== undefined && linked() !== target
-        if (!active('learner-api') && await healthy()) throw new Error(`another Learner already answers on ${base}: choose another --port`)
-        if (upgrade) await quiesce(databaseUrl()!)
-        try {
-          if (active('learner-worker')) await systemctl('stop', 'learner-worker')
-          const migrated = read([join(target, 'learner'), 'db', 'migrate'], { env: { DATABASE_URL: databaseUrl() }, cwd: target })
-          if (migrated.code !== 0) throw new Error(`the migration failed:\n${migrated.out}\n${migrated.err}`)
-          console.log(`           ${migrated.out.split('\n').at(-1)}`)
-          symlinkSync(target, `${CURRENT}.tmp`)
-          renameSync(`${CURRENT}.tmp`, CURRENT)
-        } catch (error) {
-          rmSync(`${CURRENT}.tmp`, { force: true })
-          if (upgrade) await systemctl('restart', ...UNITS) // the version that was running, as it was
-          throw error
-        }
+        signal?.throwIfAborted()
+        if (linked() !== undefined && linked() !== target) await quiesce(databaseUrl()!, signal)
+        if (active('learner-worker')) await systemctl('stop', 'learner-worker')
+        signal?.throwIfAborted()
+        const migrated = read(alone(join(target, 'learner'), 'db', 'migrate'), { env: { DATABASE_URL: databaseUrl() }, cwd: target })
+        if (migrated.code !== 0) throw new Error(`the migration failed:\n${migrated.out}\n${migrated.err}`)
+        console.log(`           ${migrated.out.split('\n').at(-1)}`)
+        link(target)
         for (const u of units) writeFileSync(u.path, u.text, { mode: 0o644 })
-        await systemctl('daemon-reload')
-        await systemctl('enable', '--quiet', ...UNITS)
-        await systemctl('reset-failed', ...UNITS)
-        await systemctl('restart', 'learner-api')
-        await until('learner-api', async () => (await healthy())?.product === 'learner-server')
-        const since = Date.now()
-        await systemctl('restart', 'learner-worker')
-        await until('learner-worker', () => beat() > since)
-        for (const old of readdirSync(OPT)) if (old !== version && versionIn(join(OPT, old)) === old) rmSync(join(OPT, old), { recursive: true }) // about 220 MB each
+        await startUnits(port, signal)
       },
     },
+  ]
+  const rest: Step[] = [
     {
       title: `the admin's key in ${KEY_FILE}, readable by ${owner.name}`,
       ok: async () => {
         const key = adminKey()
         if (!key || statSync(KEY_FILE).uid !== owner.uid) return false
         // An admin's RPC: refused for a key of a replaced database, or of someone who is no longer an admin.
-        return createLearnerClient({ baseUrl: base, apiKey: key })('getLearnerDesktopStatus' as RpcName, {}, { validate: false }).then(() => true, (e: unknown) => { if (e instanceof RpcError && e.status < 500) return false; throw e })
+        return createLearnerClient({ baseUrl: `http://127.0.0.1:${port}`, apiKey: key })('getLearnerDesktopStatus' as RpcName, {}, { validate: false }).then(() => true, (e: unknown) => { if (e instanceof RpcError && e.status < 500) return false; throw e })
       },
       run: async () => {
         await sh([join(target, 'install'), 'mint-api-key', wanted.LEARNER_ADMIN_EMAILS!.split(',')[0]!.toLowerCase(), '--out', KEY_FILE, '--force'])
@@ -254,7 +251,7 @@ export function serverSteps(flags: ServerFlags, release: string): Step[] {
   const remote = render({ port: Number(port), apiUrl: wanted.LEARNER_PUBLIC_API_URL, growthbook: false })
   if (remote.topology === 'remote') {
     const files = Object.fromEntries(Object.entries(remote.files).filter(([path]) => path.startsWith('nginx/')))
-    steps.push({
+    rest.push({
       title: `nginx files for ${wanted.LEARNER_PUBLIC_API_URL} in ${ETC}/nginx (for you to include)`,
       ok: () => Object.entries(files).every(([path, [content]]) => text(join(ETC, path)) === content),
       run: () => { for (const [path, [content, mode]] of Object.entries(files)) { mkdirSync(dirname(join(ETC, path)), { recursive: true }); writeFileSync(join(ETC, path), content, { mode }) } },
@@ -262,31 +259,111 @@ export function serverSteps(flags: ServerFlags, release: string): Step[] {
   }
   if (flags.gateKey) {
     const line = () => `proxy_set_header x-api-key "${adminKey()}";\n`
-    steps.push({
+    rest.push({
       title: `the admin's key for nginx's login gate in ${GATE_KEY} (root only)`,
       ok: () => text(GATE_KEY) === line(),
       run: () => { if (!existsSync('/etc/nginx')) throw new Error('nginx is not installed'); writeSecret(GATE_KEY, line()) },
     })
   }
-  return steps
+  return { core, rest }
 }
 
+const healthy = (port: string) => fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(3000) })
+  .then(async (r) => (await r.json() as { product?: string }).product === 'learner-server').catch(() => false)
+const beat = () => { try { return Date.parse(JSON.parse(readFileSync('/run/learner/runtime/learning-worker.json', 'utf8')).observedAt) } catch { return 0 } }
 const linked = () => { try { return readlinkSync(CURRENT) } catch { return undefined } }
-async function until(what: string, probe: () => boolean | Promise<boolean>, timeoutMs = 180_000) {
+function link(target: string) {
+  rmSync(`${CURRENT}.tmp`, { force: true })
+  symlinkSync(target, `${CURRENT}.tmp`)
+  renameSync(`${CURRENT}.tmp`, CURRENT)
+}
+/** Start the units as they are on disk, the API first, and return once both are healthy. */
+async function startUnits(port: string, signal?: AbortSignal) {
+  await systemctl('daemon-reload')
+  await systemctl('enable', '--quiet', ...UNITS)
+  await systemctl('reset-failed', ...UNITS)
+  signal?.throwIfAborted()
+  await systemctl('restart', 'learner-api')
+  await until('learner-api', () => healthy(port), signal)
+  const since = Date.now()
+  await systemctl('restart', 'learner-worker')
+  await until('learner-worker', () => beat() > since, signal)
+}
+
+const LOCK = '/run/learner-install.pid'
+/** One install at a time: one whose SSH connection dropped may still be finishing. */
+function lock() {
+  const pid = text(LOCK)
+  if (pid && text(`/proc/${pid}/cmdline`).includes('install')) throw new Error(`another install is still running here (process ${pid}): wait for it to end, then run this again`)
+  writeFileSync(LOCK, String(process.pid))
+  process.on('exit', () => rmSync(LOCK, { force: true }))
+}
+
+/** How many migrations the database holds; undefined when it cannot be asked. */
+async function migrations(url: string | undefined): Promise<number | undefined> {
+  if (!url) return undefined
+  const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 })
+  try {
+    await client.connect()
+    return Number((await client.query('SELECT count(*) FROM sql_migrations')).rows[0].count)
+  } catch { return undefined } finally { await client.end().catch(() => {}) }
+}
+
+/** Bring the server about. Until it is healthy, a failure or a signal puts back what ran before. */
+export async function applyServer(flags: ServerFlags, release: string): Promise<number> {
+  lock()
+  const files = [DB_ENV, SETTINGS, ...UNITS.map(unitPath)].map((path) => ({ path, content: text(path) }))
+  const old = linked(), port = unitPort(), releases = new Set(existsSync(OPT) ? readdirSync(OPT) : [])
+  const url = envFile(DB_ENV).DATABASE_URL, migrated = await migrations(url)
+  const version = versionIn(release)!
+
+  const restore = async () => {
+    const changed = files.filter((f) => text(f.path) !== f.content)
+    const dropNew = () => { for (const name of [version, `${version}.tmp`]) if (!releases.has(name) && old !== join(OPT, name)) rmSync(join(OPT, name), { recursive: true, force: true }) }
+    if (!old || !port) {
+      const units = UNITS.filter((unit) => existsSync(unitPath(unit)))
+      if (units.length) await systemctl('disable', '--quiet', '--now', ...units)
+      rmSync(CURRENT, { force: true }) // it never ran: the next run must not take it for a version to go back to
+      const left = [DB_ENV, SETTINGS, join(OPT, version), ...units.map(unitPath)].filter((path) => existsSync(path))
+      return `No Learner ran here before, so there is nothing to put back, and none runs now. Left in place: ${left.join(', ') || 'nothing'}${url || !envFile(DB_ENV).DATABASE_URL ? '' : ', and the database that db.env names'}. Running this again goes on from there.`
+    }
+    if (!changed.length && linked() === old && UNITS.every(active)) { dropNew(); return 'Nothing was changed: the server that ran before still runs.' }
+    console.log('           putting the old version and settings back')
+    for (const { path, content } of changed) {
+      if (!content) rmSync(path, { force: true })
+      else if (path.startsWith(ETC)) writeSecret(path, content)
+      else writeFileSync(path, content, { mode: 0o644 })
+    }
+    link(old)
+    const failed = await startUnits(port).then(() => undefined, (error: Error) => error.message)
+    const now = await migrations(url)
+    const schema = migrated === undefined || now === undefined ? 'Whether the database was migrated could not be read.'
+      : now > migrated ? `${now - migrated} migration(s) of ${version} were applied and stay: the database is newer than the version that runs now.` : 'The database was not migrated.'
+    if (failed) return `${versionIn(old) ?? old} and its settings are back, but it is NOT healthy: ${failed}. ${schema}`
+    dropNew()
+    return `${versionIn(old)} and its settings are back; its API and worker are healthy on port ${port}. ${schema}`
+  }
+
+  const done = await withUndo((signal) => runSteps(serverSteps(flags, release, signal).core, 'apply'), restore)
+  if (done) for (const name of readdirSync(OPT)) if (name !== version && versionIn(join(OPT, name)) === name) rmSync(join(OPT, name), { recursive: true }) // about 220 MB each
+  return done + await runSteps(serverSteps(flags, release).rest, 'apply')
+}
+
+async function until(what: string, probe: () => boolean | Promise<boolean>, signal?: AbortSignal, timeoutMs = 180_000) {
   for (const deadline = Date.now() + timeoutMs; !(await probe()); await Bun.sleep(500)) {
+    signal?.throwIfAborted()
     if (read(['systemctl', 'is-failed', '--quiet', what]).code === 0) throw new Error(`${what} does not start: journalctl -u ${what}`)
     if (Date.now() > deadline) throw new Error(`${what} is not healthy after ${timeoutMs / 1000} s: journalctl -u ${what}`)
   }
 }
 /** Before other code takes over: no run may be in flight, since it would resume on a changed workflow graph (scripts/deploy.ts does the same). */
-async function quiesce(connectionString: string) {
+async function quiesce(connectionString: string, signal?: AbortSignal) {
   if (!active('learner-worker')) return
   const { drain } = await import('../packages/functions/src/runtime/drain.js')
   await systemctl('stop', 'learner-api')
-  const result = await drain({ connectionString, bossSchema: 'learner_pikku_boss', timeoutMs: 300_000, log: console.log }).catch(async (error: unknown) => { await systemctl('restart', ...UNITS); throw error })
+  const result = await drain({ connectionString, bossSchema: 'learner_pikku_boss', timeoutMs: 300_000, log: console.log, signal })
   if (result.drained) return
-  await systemctl('restart', ...UNITS) // schedules every task again
-  throw new Error(`still busy after 300 s, so nothing was changed: ${[...result.left.runs.map((r) => `run ${r.runId} ${r.workflow}`), ...result.left.jobs.map((j) => `queue ${j.queue} x${j.count}`)].join(', ')}`)
+  throw new Error(`still busy after 300 s: ${[...result.left.runs.map((r) => `run ${r.runId} ${r.workflow}`), ...result.left.jobs.map((j) => `queue ${j.queue} x${j.count}`)].join(', ')}`)
 }
 
 /** What a person still has to do, given the settings as installed. */

@@ -49,3 +49,25 @@ export function read(cmd: string[], options: { env?: Record<string, string | und
     return { code: exitCode, out: stdout.toString().trim(), err: stderr.toString().trim() }
   } catch (error) { return { code: 127, out: '', err: (error as Error).message } } // no such program
 }
+
+/**
+ * Run `work`; if it fails, or SIGINT, SIGTERM or SIGHUP asks it to stop, run `undo` and report both. A signal only
+ * aborts `signal`: `work` stops at its next `throwIfAborted`, so it never runs beside `undo`. Signals do not stop `undo`.
+ */
+export async function withUndo<T>(work: (signal: AbortSignal) => Promise<T>, undo: () => Promise<string>): Promise<T> {
+  const stop = new AbortController(), names = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+  const onSignal = (name: NodeJS.Signals) => {
+    if (stop.signal.aborted) return
+    console.log(`           ${name}: stopping at the next safe point`)
+    stop.abort(new Error(`interrupted (${name})`))
+  }
+  for (const name of names) process.on(name, onSignal)
+  try {
+    const result = await work(stop.signal)
+    stop.signal.throwIfAborted()
+    return result
+  } catch (error) {
+    const outcome = await undo().catch((failed: unknown) => `Putting the old state back failed too: ${(failed as Error).message}`)
+    throw new Error(`${(error as Error).message}\n${outcome}`)
+  } finally { for (const name of names) process.off(name, onSignal) }
+}

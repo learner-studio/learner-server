@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { type AddressInfo, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { conflict } from './setup.js'
-import { parseEnv, settings, unitFile } from './server-install.js'
-import { runSteps } from './steps.js'
+import { parseEnv, portFree, settings, unitFile } from './server-install.js'
+import { runSteps, withUndo } from './steps.js'
 
 describe('setup: which answers work together', () => {
   const url = 'https://learner.example.org/learner-api', admin = 'ada@example.org'
@@ -27,6 +29,18 @@ describe('setup: which answers work together', () => {
     ['a Codex hook', { server: 'existing', 'server-url': url, hook: 'codex' }, 'linux', 'no installer yet'],
     ['no admin', { server: 'local' }, 'linux', '--admin-email'],
   ] as const)('refuses %s', (_, flags, platform, reason) => expect(conflict(flags, platform)).toContain(reason))
+})
+
+test('without a terminal and without --yes it shows the plan and does nothing', () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-home-'))
+  try {
+    const run = Bun.spawnSync(['bun', join(import.meta.dir, 'setup.ts'), '--server', 'existing', '--server-url', 'http://127.0.0.1:9', '--hook', 'claude'], { stdin: 'ignore', env: { ...process.env, HOME: home } })
+    expect(run.exitCode).toBe(1)
+    expect(run.stdout.toString()).toContain('  - hook: live feedback in Claude Code')
+    expect(run.stdout.toString()).not.toContain('doing')
+    expect(run.stderr.toString()).toContain('needs --yes')
+    expect(readdirSync(home).filter((name) => name !== '.bun')).toEqual([]) // .bun: Bun's own, at any start
+  } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
 describe('server install: settings and units', () => {
@@ -58,6 +72,18 @@ describe('server install: settings and units', () => {
     expect(unitFile('learner-worker', { ...o, user: 'root' })).toContain('LEARNER_LLM_CHILD_SCOPE=systemd-run')
   })
 
+  test('a port that another program holds is not free, on loopback or on every address', async () => {
+    for (const host of ['127.0.0.1', '0.0.0.0']) {
+      const other = createServer().listen(0, host)
+      await once(other, 'listening')
+      const { port } = other.address() as AddressInfo
+      expect(await portFree(port)).toBe(false)
+      other.close()
+      await once(other, 'close')
+      expect(await portFree(port)).toBe(true)
+    }
+  })
+
   test('parseEnv reads what systemd reads', () => expect(parseEnv('A=1\n# B=2\nC="x=y"\n')).toEqual({ A: '1', C: 'x=y' }))
 })
 
@@ -76,5 +102,28 @@ describe('steps', () => {
       expect(lines.map((l) => l.trim().split(/ {2,}| make/)[0])).toEqual(['MISSING', 'would do', 'doing', 'done', 'ok'])
       await expect(runSteps([{ ...step, ok: () => false }], 'apply', log)).rejects.toThrow('still not in place')
     } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+})
+
+describe('withUndo', () => {
+  test('success undoes nothing; a failure is undone, and both are reported', async () => {
+    let undone = 0
+    const undo = async () => { undone++; return 'the old one is back' }
+    expect(await withUndo(async () => 7, undo)).toBe(7)
+    expect(undone).toBe(0)
+    await expect(withUndo(async () => { throw new Error('no start') }, undo)).rejects.toThrow('no start\nthe old one is back')
+    await expect(withUndo(async () => { throw new Error('no start') }, async () => { throw new Error('disk full') })).rejects.toThrow('failed too: disk full')
+    expect(undone).toBe(1)
+  })
+
+  test.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)('%s stops the work first, then undoes it once, and cannot stop the undo', async (name) => {
+    const seen: string[] = []
+    const listeners = process.listenerCount(name)
+    await expect(withUndo(async (signal) => {
+      process.kill(process.pid, name)
+      for (;;) { await Bun.sleep(5); if (signal.aborted) seen.push('work stopped'); signal.throwIfAborted() }
+    }, async () => { process.kill(process.pid, name); await Bun.sleep(20); seen.push('undone'); return 'back' })).rejects.toThrow(`interrupted (${name})\nback`)
+    expect(seen).toEqual(['work stopped', 'undone'])
+    expect(process.listenerCount(name)).toBe(listeners)
   })
 })

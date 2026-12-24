@@ -172,9 +172,14 @@ function serverSteps(f: Flags, m: Machine, version: string): Step[] {
       return Bun.spawnSync(cmd, { stdio: ['inherit', 'inherit', 'inherit'] }).exitCode === 0 // sudo asks for its password
     },
     run: async () => {
-      await sh(m.on([...m.root, m.facts.installed ? installed : `${there}/install`, 'server', ...args], true)).catch(() => { throw new Error(`the server install on ${m.name} stopped (see above); a rerun goes on from there`) })
+      const held = () => {} // Ctrl-C is for the install, which puts the old version back: wait for that
+      process.on('SIGINT', held)
+      const code = await Bun.spawn(m.on([...m.root, m.facts.installed ? installed : `${there}/install`, 'server', ...args], true), { stdio: ['inherit', 'inherit', 'inherit'] }).exited
+      process.off('SIGINT', held)
+      if (code > 1 && f.server === 'ssh') throw new Error(`the connection to ${m.name} was lost. The install there finishes, or puts the old version back, by itself: wait a few minutes, then run this again`)
+      if (code !== 0) throw new Error(`the server install on ${m.name} stopped (see above)`)
       m.facts.installed = '1'
-      if (f.server === 'ssh') await sh(m.on(['rm', '-rf', dirname(there)]))
+      if (f.server === 'ssh') await sh(m.on(['sh', '-c', `rm -rf ${shellQuote(there)} ${shellQuote(`${there}.tmp`)}; rmdir ${shellQuote(dirname(there))} 2>/dev/null || true`]))
     },
   })
   return steps
@@ -299,8 +304,9 @@ async function main() {
   steps.unshift(dependencies)
   if (flags.desktop === 'local') console.log(DESKTOP_PAIRING)
 
-  if (mode === 'apply' && interactive) {
+  if (mode === 'apply' && !flags.yes) {
     console.log(`\nThe plan (a step that is already done is left alone):\n${steps.map((s) => `  - ${s.title}`).join('\n')}`)
+    if (!interactive) fail('nothing was done: without a terminal to confirm on, this needs --yes')
     if (!confirm('\nGo ahead?')) return
   }
   const pending = await runSteps(steps, mode)

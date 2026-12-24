@@ -36,7 +36,7 @@ async function busy(pool: Pool, bossSchema: string): Promise<Busy> {
 }
 
 /** Pause the schedules (again on every poll) until nothing is busy, or the timeout; then what is still busy. */
-export async function drain(opts: { connectionString: string; bossSchema: string; timeoutMs: number; pollMs?: number; log?: (line: string) => void }) {
+export async function drain(opts: { connectionString: string; bossSchema: string; timeoutMs: number; pollMs?: number; log?: (line: string) => void; signal?: AbortSignal }) {
   const log = opts.log ?? (() => {})
   // Its own small pg-boss client: no workers, no timekeeper, no supervisor, no migration; it only reads and unschedules.
   const boss = new PgBoss({ connectionString: opts.connectionString, schema: opts.bossSchema, max: 1, schedule: false, supervise: false, migrate: false, application_name: 'learner-drain' })
@@ -47,6 +47,7 @@ export async function drain(opts: { connectionString: string; bossSchema: string
     const deadline = Date.now() + opts.timeoutMs
     const paused = new Set<string>()
     for (;;) {
+      opts.signal?.throwIfAborted()
       for (const name of await pauseSchedules(boss)) paused.add(name)
       const left = await busy(pool, opts.bossSchema)
       if (left.runs.length === 0 && left.jobs.length === 0) return { drained: true, paused: [...paused], left }
