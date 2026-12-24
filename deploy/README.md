@@ -24,6 +24,7 @@ admitted).
 ```bash
 cd /root/learner
 bun run build:web:proxied                       # apps/web/dist-proxied, assets under /learner/
+install -d -m 755 /var/log/learner              # the units append their logs there, and systemd opens those first
 install -m 644 deploy/systemd/learner-api.service deploy/systemd/learner-worker.service /etc/systemd/system/
 systemctl daemon-reload
 

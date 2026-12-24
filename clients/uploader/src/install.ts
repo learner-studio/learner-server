@@ -54,7 +54,7 @@ export async function install(options: { serverUrl: string; clientId: string }) 
       run('systemctl', '--user', 'enable', 'learner-uploader')
       run('systemctl', '--user', 'restart', 'learner-uploader')
       // Without lingering, the service stops when this user logs out.
-      if (!succeeds('loginctl', 'enable-linger')) console.error('the uploader stops when you log out: `sudo loginctl enable-linger $USER` keeps it running')
+      if (!existsSync(`/var/lib/systemd/linger/${userInfo().username}`) && !succeeds('loginctl', 'enable-linger')) console.error('the uploader stops when you log out: `sudo loginctl enable-linger $USER` keeps it running')
     }
   }
 }

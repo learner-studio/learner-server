@@ -39,6 +39,7 @@ export async function buildRelease(target: Target): Promise<string> {
   // `bun install` with an unchanged lockfile skips `prepare`, so the generated tree is made here, never assumed.
   await sh(['bun', 'run', '--cwd', 'packages/functions', 'generate'], { cwd: ROOT })
   await sh(['bun', 'run', 'build:web'], { cwd: ROOT })
+  rmSync(join(ROOT, '.deploy/standalone'), { recursive: true, force: true }) // the build only adds: a deleted migration would still ship
   await sh(['bun', 'run', 'build:release'], { cwd: ROOT, env: { PIKKU_COMPILE_TARGET: target } })
   const dist = join(ROOT, '.deploy/standalone/learner-dist'), next = `${out}.next`
   rmSync(next, { recursive: true, force: true })
