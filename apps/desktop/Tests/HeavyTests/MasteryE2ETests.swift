@@ -4,14 +4,14 @@ import Testing
 @testable import LearnerDesktop
 import TestSupport
 
-// Mastery notifications end to end against a real learner-server: its pairing harness on ovh
+// Mastery notifications end to end against a real learner-server: the pinned commit's pairing harness
 // (scripts/pairing-server.ts --seed-mastery-gain: a throwaway learner on the TEST database
-// holding exactly one qualifying gain, removed with the device at teardown), through the same
-// `ssh -L 3019` tunnel as PairingE2ETests. The app's real code does everything: the pairing
+// holding exactly one qualifying gain, removed with the device at teardown), as
+// PairingE2ETests runs it. The app's real code does everything: the pairing
 // import, the feed job's run, the presenter and the real toast panel, Open, and the feedback
 // sent back. Nothing touches the installed app, its Keychain item or its defaults.
 //
-// Opt-in (LEARNER_HEAVY=1 LEARNER_MASTERY_E2E=1): it starts a server on ovh and shows a toast.
+// Opt-in (LEARNER_HEAVY=1 LEARNER_MASTERY_E2E=1 and LEARNER_SERVER_DIR): it starts a server and shows a toast.
 /// The real transport, keeping each reply: what the app itself sent and got back.
 private final class Recording: HTTPTransport, @unchecked Sendable {
     private let inner = URLSessionTransport()
@@ -43,7 +43,8 @@ private final class Recording: HTTPTransport, @unchecked Sendable {
 @MainActor
 @Suite("Mastery end to end (learner-server's pairing harness)", .tags(.heavy, .mastery), .quietLog, .serialized,
        .timeLimit(.minutes(3)),
-       .enabled(if: Live.heavy && Live.env["LEARNER_MASTERY_E2E"] == "1", "opt-in: set LEARNER_HEAVY=1 LEARNER_MASTERY_E2E=1"))
+       .enabled(if: Live.heavy && Live.env["LEARNER_MASTERY_E2E"] == "1" && PairingE2ETests.Harness.localServer != nil,
+                "opt-in: set LEARNER_HEAVY=1 LEARNER_MASTERY_E2E=1 and LEARNER_SERVER_DIR"))
 struct MasteryE2ETests {
     @Test func aSeededGainIsToastedOpenedAndItsFeedbackRecorded() throws {
         let harness = try PairingE2ETests.Harness(["--topology", "same-machine", "--seed-mastery-gain"])
@@ -52,8 +53,8 @@ struct MasteryE2ETests {
         let seeded = try #require(ready["seededGain"] as? [String: Any], "no seededGain in \(ready)")
         let runId = try #require(seeded["runId"] as? String)
         let conceptId = try #require(seeded["conceptId"] as? String)
-        let remoteFile = try #require(ready["pairingFile"] as? String)
-        let payload = try #require(harness.pairingFile(remoteFile), "could not read the pairing file")
+        let pairingPath = try #require(ready["pairingFile"] as? String)
+        let payload = try #require(harness.pairingFile(pairingPath), "could not read the pairing file")
 
         // Paired as the app pairs, into scratch defaults; the key kept in memory only.
         let local = TempDir("mastery-e2e")

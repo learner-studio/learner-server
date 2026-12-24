@@ -20,8 +20,7 @@ Durable follow-ups for Learner. Check an item off in the same commit that finish
       225-329 kB, workflow-orchestration (433k on the manual path) as 4 and workflow-durable-steps--checkpoint
       (717k) as 5, every part under 400,000 bytes.
 - [ ] Google OAuth client for human sign-in (`GOOGLE_OAUTH`, JSON `{"clientId","clientSecret"}`).
-- [ ] Cutover (separate approval): systemd units, nginx host, delta data re-copy, repoint Claude/Codex hooks,
-      carry the hook's `.off` markers to the new trace directory, stop the old learning worker.
+- [x] Cutover: the units in `deploy/systemd` run Learner from this checkout behind nginx (`deploy/README.md`).
 
 ## Engineering
 
@@ -30,9 +29,8 @@ Durable follow-ups for Learner. Check an item off in the same commit that finish
   - playwright 1.64.1 (was 1.62.1; latest 1.65.2), to match biztools, where 1.65 breaks the Camoufox tier.
   - sigma 3.0.3 (latest 4.0.6): v4 replaces the renderer options with a `styles`/`primitives` DSL (`defaultNodeColor`, `labelColor`, `zIndex` gone, settings nested, `animatedZoom` -> `zoomIn`). `SigmaGraphPane.tsx` needs a rewrite checked in a browser; no advisory against 3.0.3.
   - Bun is 1.4.5 since ALL-398.
-- [ ] `copy-learning-data.ts --reset` spends most of its time on `learning_vector_turn_experiments` (55 GB on disk, 7,180 rows of ~9.7 MB pass snapshots;
-      ~130 GB streamed as text, ~4 GB/min on 2026-10-22). Live Learning never reads them: copy the snapshots separately (or
-      on demand for exports) so a re-copy is ~15 min instead of ~55.
+- [x] The one-time data copy is over and its scripts are deleted (ALL-407; source at 4819cb5). They truncated Learner tables:
+      never run them from history against the live database.
 - [x] Three ported tests assumed `TMPDIR` is not `/var/tmp`; all were filesystem assumptions (inode reuse, readdir
       order, `os.tmpdir()` standing in for the /tmp tmpfs), now fixed. `bun run test` no longer pins `TMPDIR`.
 - [x] The opt-in exposure and consolidation-trigger suites run in disposable databases:
@@ -47,9 +45,5 @@ Durable follow-ups for Learner. Check an item off in the same commit that finish
       read it first.
 - [x] The Python runner tests import Hindsight, so `bun test` cannot run them: `bun run test:python` runs every
       `scripts/hindsight/*.test.py` under the Hindsight venv (`HINDSIGHT_INSTALL_ROOT` overrides the root).
-- [x] Historical step rows of terminal workflow runs were not copied, so exports of old runs have no steps. The
-      source has 452 playground steps. Folded into `copy-learning-data.ts` (`copiedSteps`: non-terminal runs plus
-      every `learningPlaygroundWorkflow` step); `verify-copy.ts` checks the step count. Lands with the phase-2 copy.
 - [x] Runtime parity: a keyless hindsight-bridge call is 401 in both runtimes (no credential = unauthenticated); a
       signed-in caller without a key stays 403. The gate checks it under both runtimes.
-- [x] Cutover must pick ONE runtime per environment. Moot since 2026-11-13: Pikku is the only runtime.

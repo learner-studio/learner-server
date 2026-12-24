@@ -2,9 +2,9 @@
 
 # Learner Desktop
 
-A macOS menu-bar app (Swift) that runs on the owner's Mac and feeds
-[learner-server](https://github.com/learner-studio/learner-server), which parses, dedupes and
-stores everything and hosts the Learner web app. The desktop app:
+A macOS menu-bar app (Swift) that runs on the owner's Mac and feeds learner-server, the server
+in this same repository ([README](../../README.md)), which parses, dedupes and stores everything
+and hosts the Learner web app. Run the commands below from `apps/desktop`. The desktop app:
 
 - **Coaches talk time on calls.** An on-device speech detector (Silero VAD on Core ML,
   `menu-bar-app/Speech.swift`, ~1 % of a core) hears the owner start talking on the
@@ -19,6 +19,10 @@ stores everything and hosts the Learner web app. The desktop app:
 - **Reports its health.** A heartbeat every 5 minutes, and a tray icon that turns red, with
   the reason, when anything is stuck: screenpipe, the server, the device key, an expired
   ai-vault login, the trial database, the CLI uploader.
+
+> The app came from its own repository, `learner-studio/learner-desktop`, now archived. This
+> repository has no macOS build yet (ALL-231): the workflow in `.github/` here does not run, and
+> the updater still looks for builds in the archived repository, so it finds no new ones.
 
 Codex CLI and Claude Code sessions are captured by learner-server's `clients/uploader`
 (learner-upload), not by this app (yet): it tails `~/.codex/sessions` and
@@ -41,12 +45,14 @@ Everything goes to learner-server over HTTPS as `POST ${LEARNER_API_URL}/rpc/<na
 `contract/desktop.ts` and `contract/contract.json` (see `contract/PINNED_COMMIT`).
 
 Learner Desktop and learner-server are always installed together, on one machine or two
-(learner-server `docs/specs/server-desktop-pairing.md`):
+([docs/specs/server-desktop-pairing.md](../../docs/specs/server-desktop-pairing.md)). The server
+now pairs by device authorization, which this app does not speak yet (ALL-231): it cannot pair
+with a current server, and runs on the key it already holds or one stored by hand ("Build and
+run"). What the app has today:
 
-- **Pairing payload.** The server's installer (same machine) or its operator (remote, with
-  `mint-api-key.ts --device <id> --pairing <file>`) leaves `{apiUrl, clientId, apiKey}`, mode
-  600, at `~/Library/Application Support/Learner/desktop-pairing.json` (`LEARNER_PAIRING_FILE`
-  overrides). At launch the app checks it, checks that `GET <apiUrl>/api/health` answers
+- **Pairing payload.** A file from an older server: `{apiUrl, clientId, apiKey}`, mode 600, at
+  `~/Library/Application Support/Learner/desktop-pairing.json` (`LEARNER_PAIRING_FILE` overrides).
+  At launch the app checks it, checks that `GET <apiUrl>/api/health` answers
   `product: learner-server, contract: 1`, puts the key in the Keychain (service
   `learner-server`, account the client id), pins the URL and client id, and deletes the file.
   A file it refuses stays put and is logged.
@@ -84,7 +90,7 @@ Status job (8 s) ──▶ one AppStatus ──▶ tray + menu          Heartbea
 Live trial rows are `metadata.measurement = "voiced"`: a turn is a run of voiced segments and
 its duration the summed voiced audio (median ~7.5 s). They also carry `gap_duration_sec`, the
 wall-clock span of the turn. Historical baseline rows on learner-server were measured
-differently; see the server repo.
+differently.
 
 ## Build and run
 
@@ -93,19 +99,17 @@ Requires macOS 14+, Xcode (Swift 6), screenpipe, and for chats the `ai-vault` CL
 ```bash
 security add-generic-password -s learner-server -a ben-mbp -w   # store the device key (prompts)
 scripts/fetch-voice-id.sh                                       # sherpa-onnx + Voice ID's model (pinned, SHA-checked; not in git)
-scripts/install-hooks.sh                                        # the secret scan on commit and push
-scripts/install-updater.sh                                      # new CI-tested builds of main install themselves (not mid-call)
-scripts/install-latest.sh                                       # or install main's newest green build now
-scripts/build-app.sh                                            # or: build and install from this checkout
+scripts/build-app.sh                                            # build and install from this checkout
 ```
 
 `build-app.sh` builds with `swift build -c release`, installs `~/Applications/Learner
 Desktop.app` and its LaunchAgent (`com.benpollack.learner-desktop`), then restarts it.
 `BUNDLE_ONLY=1 OUT_DIR=<dir>` builds and signs the bundle without installing it.
 `LEARNER_APP_BUNDLE=<.app>` installs a prebuilt bundle instead of compiling, re-signed with
-this Mac's identity; `scripts/install-latest.sh` uses it for CI's tested build. Changes
-reach `main` only through a pull request whose CI passed: see
-[docs/development-workflow.md](docs/development-workflow.md).
+this Mac's identity; `scripts/install-latest.sh` uses it for CI's tested build, once there is
+one again. Changes follow this repository's rules ([docs/checks.md](../../docs/checks.md)), whose
+CI does not build or test this app. [docs/development-workflow.md](docs/development-workflow.md)
+describes the archived repository's workflow.
 
 **Voice ID** (`menu-bar-app/VoiceID.swift`, tray 🎙 Voice ID) shows a small pill, "am I
 talking?", from the coach's own microphone frames: while Silero hears speech, a 1.5 s window is
@@ -158,8 +162,8 @@ The installed app answers the same (`".../Learner Desktop.app/Contents/MacOS/lea
 
 ## Tests
 
-All testing runs on a GitHub macOS runner, for every pull request (see "CI on a clean
-Mac" below); nothing runs on the owner's Mac by hook. The lanes still run anywhere by hand.
+No CI runs these tests today (see "CI on a clean Mac" below), and no hook does: run the
+lanes by hand on a Mac.
 Every lane prints its test environment: `runner` (`LEARNER_TEST_ENV=runner`, set by
 `scripts/ci.sh`) or `mac` (the owner's Mac, live data); tests read it as
 `TestEnvironment.current`.
@@ -173,7 +177,6 @@ scripts/test.sh light     # fixtures and stand-ins only; under 60 s
 scripts/test.sh medium    # real child processes, the built binary, local HTTP stand-ins; 60-180 s
 scripts/test.sh heavy     # the live machine (screenpipe, ai-vault, learner-server); read-only
 scripts/test.sh all
-scripts/install-hooks.sh  # pre-commit and pre-push: gitleaks only (no tests)
 ```
 
 - **Light** (`Tests/LightTests`) runs in parallel against fixtures, injected clocks and
@@ -197,15 +200,16 @@ scripts/install-hooks.sh  # pre-commit and pre-push: gitleaks only (no tests)
   and runs the audio benchmark: synthesized speech through screenpipe's speech-to-text
   endpoint into the coach, timing the 30 s warning (it checks that screenpipe stored none of
   it; any row left behind is tagged `learner-heavy-test` and fails the test;
-  `LEARNER_HEAVY_AUDIO=0` skips it; a push runs one speaking rate, `=full` both). The bundle's
+  `LEARNER_HEAVY_AUDIO=0` skips it; the default is one speaking rate, `=full` both). The bundle's
   microphone self-test is skipped during a meeting or on a Bluetooth input. Each suite
   skips, with the reason, when its dependency is missing. The live wristband test needs `LEARNER_HEAVY_PAVLOK=1`. About 3–4 minutes.
 
-**Pairing end to end** (`LEARNER_HEAVY=1 LEARNER_PAIRING_E2E=1`, in no hook): starts
-learner-server's own harness on `ovh` (its test database, a throwaway device its teardown
-revokes) behind one `ssh -L 3019` tunnel, and pairs with it through the app's real import,
-endpoints and heartbeat. The test key stays in memory. The remote-topology case also needs
-`127.0.0.1 learner-pairing.test` in `/etc/hosts`.
+**Pairing end to end** (`LEARNER_HEAVY=1 LEARNER_PAIRING_E2E=1 LEARNER_SERVER_DIR=<checkout>`, in
+no hook): runs the pairing harness of the server commit that `config/learner-server.ref` pins
+(its test database, a throwaway device its teardown revokes) and pairs with it through the
+app's real import, endpoints and heartbeat. The harness is gone from `main`, so the checkout
+must be at that commit; `scripts/ci.sh server` shows the setup it needs. The test key stays in
+memory. The remote-topology case also needs `127.0.0.1 learner-pairing.test` in `/etc/hosts`.
 
 **UI tests** (`UITests/`, XCUITest; `scripts/ui-test.sh`, needs XcodeGen and the app
 running) click the installed app's real menu-bar item: how long the menu takes to open
@@ -225,10 +229,11 @@ Nothing is recorded while they run. Do not run them during a call.
 
 ### CI on a clean Mac
 
-`.github/workflows/ci.yml` runs on every pull request into `main` and again on `main` after
-each merge, on a GitHub macOS runner (free for this public repo; the full Xcode toolchain,
-so `lldb`, the sanitizers and `xctrace` are there too). It calls `scripts/ci.sh`, one
-workflow step per phase, so the run's page shows each phase pass or fail as it happens:
+Not running: GitHub reads workflows only from the repository's root, so
+`apps/desktop/.github/workflows/ci.yml` is inert until this repository gets a macOS build
+(ALL-231). It was written for a GitHub macOS runner in the archived repository. It calls
+`scripts/ci.sh`, one workflow step per phase, so the run's page shows each phase pass or fail
+as it happens:
 
 1. Fetch Voice ID's model.
 2. Install two BlackHole loopback devices to act as microphones.
@@ -271,7 +276,6 @@ live machine skip by name on the runner:
 
 - screenpipe;
 - the ChatGPT session and ai-vault;
-- the ovh server harness;
 - the CLI sessions uploader;
 - the wristband.
 

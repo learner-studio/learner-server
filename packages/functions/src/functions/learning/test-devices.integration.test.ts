@@ -362,9 +362,12 @@ describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
     expect(await keysOf('td-mac')).toBe(1)
     const paired = await sessionOf(second.apiKey)
     expect(paired?.scopes).toEqual(['device'])
-    // The owner's dashboard counts the device's live keys (what e2e:desktop reads through the API).
+    // The owner's dashboard counts the device's live keys (what e2e:desktop reads through the API), not a disabled one.
     await beat(paired!, 'td-mac')
-    expect((await call(getLearnerDesktopStatus, services, {}, ctx())).devices.find((d) => d.clientId === 'td-mac')?.liveKeys).toBe(1)
+    const liveKeys = async () => (await call(getLearnerDesktopStatus, services, {}, ctx())).devices.find((d) => d.clientId === 'td-mac')?.liveKeys
+    expect(await liveKeys()).toBe(1)
+    await metaDbQuery(`UPDATE apikey SET enabled = false WHERE reference_id = $1`, [paired!.userId])
+    expect(await liveKeys()).toBe(0)
     expect(await sessionOf(first.key)).toBeUndefined()
     expect(logs.some((line) => line.includes(second.apiKey) || line.includes(token.access_token))).toBe(false)
     await removeDevice('td-mac')

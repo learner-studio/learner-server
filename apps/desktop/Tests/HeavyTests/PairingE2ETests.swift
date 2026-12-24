@@ -3,77 +3,68 @@ import Testing
 @testable import LearnerDesktop
 import TestSupport
 
-// Pairing end to end against a real learner-server: learner-server's own harness
-// (scripts/pairing-server.ts, on ovh, its TEST database and a throwaway device (gate-* or ci-*) that
-// its teardown revokes), reached through one `ssh -L 3019:127.0.0.1:3019 ovh` session.
+// Pairing end to end against a real learner-server: the pairing harness (scripts/pairing-server.ts)
+// of the server commit config/learner-server.ref pins, with its TEST database and a throwaway
+// device (gate-* or ci-*) that its teardown revokes. The harness is gone from main: the
+// server has since moved to device authorization, which this app does not speak yet (ALL-231).
 // The app's real code does everything: the pairing import (health check first), the
 // endpoints, and a heartbeat carrying the pairing report, after which the server must call
 // the pairing `ok`. The test key is held in memory only: never the real Keychain, never the
 // app's defaults; the pairing file's local copy is deleted as soon as it is imported.
 //
-// Opt-in (LEARNER_HEAVY=1 LEARNER_PAIRING_E2E=1): it starts a server on ovh. The remote
-// variant also needs `127.0.0.1 learner-pairing.test` in /etc/hosts (the owner's to add).
+// Opt-in (LEARNER_HEAVY=1 LEARNER_PAIRING_E2E=1, and LEARNER_SERVER_DIR naming a checkout of the
+// pinned commit; scripts/ci.sh's server phase sets all of it up). The remote variant also
+// needs `127.0.0.1 learner-pairing.test` in /etc/hosts (the owner's to add).
 @Suite("Pairing end to end (learner-server's pairing harness)", .tags(.heavy, .outbox), .quietLog, .serialized,
        .timeLimit(.minutes(3)),
-       .enabled(if: Live.heavy && Live.env["LEARNER_PAIRING_E2E"] == "1", "opt-in: set LEARNER_HEAVY=1 LEARNER_PAIRING_E2E=1"))
+       .enabled(if: Live.heavy && Live.env["LEARNER_PAIRING_E2E"] == "1" && Live.env["LEARNER_SERVER_DIR"] != nil,
+                "opt-in: set LEARNER_HEAVY=1 LEARNER_PAIRING_E2E=1 and LEARNER_SERVER_DIR"))
 struct PairingE2ETests {
     static let port = 3019
     static let remoteHost = "learner-pairing.test"
 
-    /// learner-server's own pairing harness (scripts/pairing-server.ts: its TEST database, a
-    /// throwaway device (`gate-` or `ci-`) it revokes at teardown), stopped through that teardown
-    /// (SIGTERM). Two places it runs:
-    ///   local  LEARNER_SERVER_DIR names a learner-server checkout on this machine (the
-    ///          GitHub runner: scripts/ci.sh's server phase installs Postgres, bun and the
-    ///          checkout, and exports TEST_DATABASE_URL/DATABASE_URL);
-    ///   ovh    otherwise, behind one `ssh -L` tunnel, as on the owner's Mac.
+    /// The pairing harness, run from the pinned learner-server checkout at LEARNER_SERVER_DIR (on the
+    /// runner, scripts/ci.sh's server phase installs Postgres, bun and the checkout, and exports
+    /// TEST_DATABASE_URL/DATABASE_URL). SIGTERM runs its teardown, which revokes the device.
     final class Harness: @unchecked Sendable {
         static let localServer = Live.env["LEARNER_SERVER_DIR"]
         let dir = "/tmp/learner-pairing-e2e-\(UUID().uuidString.prefix(8))"
-        let ssh = Process()
+        let process = Process()
         private let out = Pipe()
         private let lock = NSLock()
         private var text = ""
-        var local: Bool { Self.localServer != nil }
 
         init(_ topologyArgs: [String]) throws {
-            if let server = Self.localServer {
-                try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-                ssh.executableURL = URL(fileURLWithPath: Live.env["LEARNER_BUN"] ?? "/opt/homebrew/bin/bun")
-                ssh.arguments = ["scripts/pairing-server.ts", "--port", "\(PairingE2ETests.port)", "--pairing-dir", dir] + topologyArgs
-                ssh.currentDirectoryURL = URL(fileURLWithPath: server)
-                // The server's throwaway secrets (scripts/ci.sh's server phase) go to the
-                // harness alone: no test process carries them.
-                var env = ProcessInfo.processInfo.environment
-                if let path = Live.env["LEARNER_SERVER_SECRETS"], let text = try? String(contentsOfFile: path, encoding: .utf8) {
-                    for line in text.split(separator: "\n") {
-                        let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
-                        if parts.count == 2 { env[parts[0]] = parts[1] }
-                    }
+            let server = try #require(Self.localServer, "LEARNER_SERVER_DIR is not set")
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            process.executableURL = URL(fileURLWithPath: Live.env["LEARNER_BUN"] ?? "/opt/homebrew/bin/bun")
+            process.arguments = ["scripts/pairing-server.ts", "--port", "\(PairingE2ETests.port)", "--pairing-dir", dir] + topologyArgs
+            process.currentDirectoryURL = URL(fileURLWithPath: server)
+            // The server's throwaway secrets (scripts/ci.sh's server phase) go to the
+            // harness alone: no test process carries them.
+            var env = ProcessInfo.processInfo.environment
+            if let path = Live.env["LEARNER_SERVER_SECRETS"], let text = try? String(contentsOfFile: path, encoding: .utf8) {
+                for line in text.split(separator: "\n") {
+                    let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
+                    if parts.count == 2 { env[parts[0]] = parts[1] }
                 }
-                ssh.environment = env
-            } else {
-                let command = "mkdir -p \(dir) && cd /root/learner && exec bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env "
-                    + "scripts/pairing-server.ts --port \(PairingE2ETests.port) --pairing-dir \(dir) " + topologyArgs.joined(separator: " ")
-                ssh.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-                ssh.arguments = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ExitOnForwardFailure=yes",
-                                 "-L", "\(PairingE2ETests.port):127.0.0.1:\(PairingE2ETests.port)", "ovh", command]
             }
-            ssh.standardOutput = out
-            ssh.standardError = out
-            ssh.standardInput = FileHandle.nullDevice
+            process.environment = env
+            process.standardOutput = out
+            process.standardError = out
+            process.standardInput = FileHandle.nullDevice
             out.fileHandleForReading.readabilityHandler = { [weak self] h in
                 let chunk = String(decoding: h.availableData, as: UTF8.self)
                 self?.lock.withLock { self?.text += chunk }
             }
-            try ssh.run()
+            try process.run()
         }
 
         /// The harness's `{"event":"pairing-server",...}` line, once it is ready.
         /// 200 s: the harness itself waits up to 180 s for its API to answer.
         func ready(within seconds: TimeInterval = 200) -> [String: Any]? {
             let deadline = Date().addingTimeInterval(seconds)
-            while Date() < deadline, ssh.isRunning {
+            while Date() < deadline, process.isRunning {
                 let lines = lock.withLock { text }.split(separator: "\n")
                 for line in lines where line.contains("\"pairing-server\"") {
                     if let o = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] { return o }
@@ -85,51 +76,33 @@ struct PairingE2ETests {
 
         var output: String { lock.withLock { text } }
 
-        /// The pairing file, read into memory (over ssh when the harness is on ovh).
-        func pairingFile(_ path: String) -> Data? {
-            if local { return FileManager.default.contents(atPath: path) }
-            let r = ChildProcess.run("/usr/bin/ssh", ["-o", "BatchMode=yes", "ovh", "cat", path], timeout: 30)
-            return r.ok ? Data(r.output.utf8) : nil
-        }
+        /// The pairing file, read into memory.
+        func pairingFile(_ path: String) -> Data? { FileManager.default.contents(atPath: path) }
 
-        /// SIGTERM to the harness (its teardown revokes the device and checks nothing is
-        /// left), then the tunnel ends with it; the remote dir goes.
+        /// SIGTERM to the harness itself (the child, no shell): its teardown revokes the device
+        /// and checks nothing is left.
         func stop() {
-            if local {
-                // The harness itself is the child (no shell): SIGTERM runs its teardown.
-                if ssh.isRunning { ssh.terminate() }
-                let deadline = Date().addingTimeInterval(60)
-                while ssh.isRunning && Date() < deadline { usleep(200_000) }
-                var killed = false
-                if ssh.isRunning {
-                    killed = true
-                    kill(ssh.processIdentifier, SIGKILL)
-                    // The harness starts its API detached: a killed harness leaves it on the
-                    // port, and the next test would find "something already answers".
-                    let held = ChildProcess.run("/usr/sbin/lsof", ["-ti", "tcp:\(PairingE2ETests.port)"], timeout: 10)
-                    for pid in held.output.split(separator: "\n").compactMap({ Int32($0) }) { kill(pid, SIGKILL) }
-                }
-                try? FileManager.default.removeItem(atPath: dir)
-                // Its teardown revokes the device and checks nothing is left; a failure there
-                // would leave a live key behind, so it fails the test.
-                usleep(300_000)
-                let said = output
-                // It exits 130 after its signal-driven cleanup (pairing-server.ts); a failed revoke
-                // prints revoke-failed.
-                if killed || said.contains("revoke-failed") {
-                    Issue.record("the harness's teardown did not finish cleanly (killed: \(killed), exit \(ssh.isRunning ? -1 : ssh.terminationStatus)): \(said.suffix(600))")
-                }
-                return
-            }
-            // Bracketed, so the pattern does not match the remote shell running this very
-            // command (pkill would kill that shell first). One TERM; teardown takes ~5 s
-            // (revoke, check the old key gets 401, check the database, stop nginx and the API),
-            // and runs even mid-startup.
-            _ = ChildProcess.run("/usr/bin/ssh", ["-o", "BatchMode=yes", "ovh", "pkill -TERM -f '[p]airing-server.ts.*\(dir)'"], timeout: 30)
+            if process.isRunning { process.terminate() }
             let deadline = Date().addingTimeInterval(60)
-            while ssh.isRunning && Date() < deadline { usleep(200_000) }
-            if ssh.isRunning { ssh.terminate() }
-            _ = ChildProcess.run("/usr/bin/ssh", ["-o", "BatchMode=yes", "ovh", "rm -rf \(dir)"], timeout: 30)
+            while process.isRunning && Date() < deadline { usleep(200_000) }
+            var killed = false
+            if process.isRunning {
+                killed = true
+                kill(process.processIdentifier, SIGKILL)
+                // The harness starts its API detached: a killed harness leaves it on the
+                // port, and the next test would find "something already answers".
+                let held = ChildProcess.run("/usr/sbin/lsof", ["-ti", "tcp:\(PairingE2ETests.port)"], timeout: 10)
+                for pid in held.output.split(separator: "\n").compactMap({ Int32($0) }) { kill(pid, SIGKILL) }
+            }
+            try? FileManager.default.removeItem(atPath: dir)
+            // A teardown failure would leave a live key behind, so it fails the test.
+            usleep(300_000)
+            let said = output
+            // It exits 130 after its signal-driven cleanup (pairing-server.ts); a failed revoke
+            // prints revoke-failed.
+            if killed || said.contains("revoke-failed") {
+                Issue.record("the harness's teardown did not finish cleanly (killed: \(killed), exit \(process.isRunning ? -1 : process.terminationStatus)): \(said.suffix(600))")
+            }
         }
     }
 
@@ -144,8 +117,8 @@ struct PairingE2ETests {
         let harness = try Harness(topologyArgs)
         defer { harness.stop() }
         let ready = try #require(harness.ready(), "the harness did not start: \(harness.output.suffix(1500))")
-        let remotePairingFile = try #require(ready["pairingFile"] as? String)
-        let payload = try #require(harness.pairingFile(remotePairingFile), "could not read the pairing file")
+        let pairingPath = try #require(ready["pairingFile"] as? String)
+        let payload = try #require(harness.pairingFile(pairingPath), "could not read the pairing file")
 
         // The app's import, into scratch defaults; the key kept in memory, not the Keychain.
         let local = TempDir("pairing-e2e")
@@ -192,7 +165,6 @@ struct PairingE2ETests {
     /// report (pairing state ok). Runner only: on the owner's Mac this would re-pair the
     /// owner's real app with a throwaway server.
     @Test(.enabled(if: TestEnvironment.isRunner && Live.env["GITHUB_ACTIONS"] == "true", "GitHub runner only: it re-pairs the installed app"),
-          .enabled(if: Harness.localServer != nil, "needs the local harness (LEARNER_SERVER_DIR)"),
           .enabled(if: FileManager.default.isExecutableFile(atPath: PairingE2ETests.installedBinary), "no installed app"))
     func theInstalledAppPairsFromACodeAndTheServerSeesItsHeartbeat() throws {
         let harness = try Harness(["--topology", "same-machine"])
@@ -235,9 +207,9 @@ struct PairingE2ETests {
     /// The Claude Code hook, wired by the app's own job with learner-server's real installer
     /// and a real device key, into a scratch ~/.claude (never the machine's own): the
     /// installer's check passes against the server, and a prompt sent through the installed
-    /// hook command comes back carrying the live-feedback instructions. Needs the server
-    /// checkout on this machine (the runner), since the installer is run from it.
-    @Test(.enabled(if: Harness.localServer != nil, "needs the local harness (LEARNER_SERVER_DIR): the installer runs from that checkout"))
+    /// hook command comes back carrying the live-feedback instructions. The installer
+    /// is run from the server checkout.
+    @Test
     func theHookJobWiresClaudeCodeAndAPromptReachesTheServer() throws {
         let server = try #require(Harness.localServer)
         let harness = try Harness(["--topology", "same-machine"])

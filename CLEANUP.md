@@ -77,7 +77,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
    `packages/server/src/db/migrations`) instead of `db/postgres` + `pikku db migrate`.
    · Hurt: `pikku db check` flags the foreign ledger; `generate` writes where nothing applies it.
    · Gate: `pikku db check` errors on a migrations folder or ledger table it does not own.
-   · Status: runner removed in the ALL-41 step 2 commit (`pikku db migrate` via learner/scripts/migrate.ts). Since
+   · Status: runner removed in the ALL-41 step 2 commit (`pikku db migrate` via scripts/migrate.ts). Since
      2dc6a66 (review 1, H3) migrate.ts adopts an old-runner ledger into `sql_migrations` (each file's hash, one locked
      transaction) before `pikku db migrate`, so no database needs a commit-pinned `pikku db baseline`. That
      adoption is learner code off the Pikku path; it can go once no database with `learner_migrations` is left
@@ -141,7 +141,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Gate: in Pikku: warn (PKU) when an input schema holds a refinement, transform or nested default that the JSON
       Schema cannot carry, or run the Standard Schema validator when the schema is one.
     · Status: worked around in e98ee1e; no Pikku option exists (the runner never reads `funcConfig.input`), upstream
-      draft `learner/docs/upstream/pikku-zod-input-semantics.md`.
+      draft `docs/upstream/pikku-zod-input-semantics.md`.
 18. **A step's result is typed from its JSON Schema**, where a default makes the field optional, so a workflow that
     returns a step's result does not match its own zod output (3 workflows now `Output.parse(result)`).
     · Gate: in Pikku: type step outputs from the schema's output side.
@@ -166,7 +166,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Hurt: a second source for a fact the framework already holds (`wire.workflowStep`), invisible upstream.
     · Gate: none in Pikku; repo rule as #4.
     · Status: fixed in 8bcc867: `patches/@pikku%2Fcore@0.12.166.patch` (rpc-runner merges the parent
-      into an explicit wire), upstream draft `learner/docs/upstream/pikku-rpc-start-workflow-parent.md`; proof:
+      into an explicit wire), upstream draft `docs/upstream/pikku-rpc-start-workflow-parent.md`; proof:
       restart-recovery "names that step's run as its parent" fails without the patch. Fixed upstream in core 0.12.170:
       patch and draft removed (ALL-398).
 23. **Two `pikkuServerLifecycle` exports, and Pikku silently ran neither.** The sim test's worker hands its stubs in
@@ -228,17 +228,17 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Hurt: found by failure-handlers.test.ts (review 1, M3); only SIGKILL shows it, SIGTERM hands the step over.
     · Gate: in Pikku: recovery covers every non-settled run state, with a crash test per state.
     · Status: worked around in 64983f3: `patches/@pikku%2Fkysely@0.13.48.patch` takes `compensating` runs too;
-      upstream draft `learner/docs/upstream/pikku-recovery-compensating-runs.md`. Review 2 (N5): the stalled-child pass
+      upstream draft `docs/upstream/pikku-recovery-compensating-runs.md`. Review 2 (N5): the stalled-child pass
       (`findStalledRunIds`) now reconciles a `compensating` parent's settled child too (child-claim.test.ts).
       Still needed at kysely 0.13.51 and core 0.12.170: both re-cut in ALL-398, guarded by pikku-patches.test.ts.
-32. **Two generated trees.** `pikku all` writes the main package's `learner/packages/functions/.pikku` and also the
-    project root's `learner/.pikku`, and the committed scaffold (`packages/functions/src/scaffold`) imports the root
+32. **Two generated trees.** `pikku all` writes the main package's `packages/functions/.pikku` and also the
+    project root's `.pikku`, and the committed scaffold (`packages/functions/src/scaffold`) imports the root
     one. `pikku db migrate` without `-o` rewrites the root tree's db types from whatever database it migrated.
-    · Hurt: review 1 took `learner/.pikku` for a stray tree (L5); deleting it breaks typecheck. The deploy has to
+    · Hurt: review 1 took `.pikku` for a stray tree (L5); deleting it broke typecheck. The deploy had to
       clear both before an install.
     · Gate: in Pikku: one generated tree per project, and the scaffold imports the main package's.
-    · Status: stopgap (ALL-227). Every call runs through `learner/scripts/pikku.ts`, which adds
-      `-o packages/functions/.pikku`; the scaffold imports that tree, and codegen fails on anything in `learner/.pikku`
+    · Status: stopgap (ALL-227). Every call runs through `scripts/pikku.ts`, which adds
+      `-o packages/functions/.pikku`; the scaffold imports that tree, and codegen fails on anything in `.pikku`
       beyond what the CLI writes there regardless (`sdk/` and `db/` since 0.12.225). Delete it with Pikku's next release.
 33. **An index of learner's on Pikku's `workflow_runs`** (`0050_workflow_runs_parent_step_index.sql`), for the kysely
     patch's child adoption lookup (`adoptChildRun`, docs/upstream/pikku-workflow-fanout-double-child.md) by `wire::jsonb->>'parentStepId'`.
@@ -259,7 +259,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Status: fixed in learner: `createDatabase` (tests, scripts) opens the release's connection (`PikkuKysely`,
       postgres.js) and refuses a string bound as json/jsonb; raw SQL binds JSON as `$n::text::jsonb`, the query
       builder through `jsonbValue` (`@pikku/kysely-postgres`); both hold on either driver. Upstream draft
-      `learner/docs/upstream/pikku-two-postgres-drivers.md`.
+      `docs/upstream/pikku-two-postgres-drivers.md`.
 35. **Learner built the services the runtime already injects** (`services.ts`): its own `PgKyselyWorkflowService`,
     `PgKyselyWorkflowRunService` and lease service on the injected connection (identical to the runtime's, which
     were built, initialised and dropped), and pg-boss for `queueService` / `schedulerService` in place of the

@@ -1,6 +1,6 @@
 # Mastery notifications MVP: learner-server status
 
-Brief: [mastery-notifications.md](mastery-notifications.md). The channel of record for this repo's progress: the loop updates it every iteration.
+Brief: [mastery-notifications.md](mastery-notifications.md). A record of finished work, kept as written: the build loop has ended. The desktop's rows and the final J2 and J4 are in [the desktop status](../../apps/desktop/docs/mastery-notifications-status.md).
 
 States: todo / building / review / accepted / blocked. An AC is accepted only with evidence and a fresh-context adversarial review that found nothing.
 

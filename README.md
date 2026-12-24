@@ -157,6 +157,7 @@ bun scripts/install.ts --out ./install-out --api-url https://learner.example.org
 
 Then pair the desktop: it shows a short code, and an admin approves it in the
 web app at `<web>/device` (device authorization; no key is ever copied by hand).
+The macOS app in `apps/desktop` cannot do this yet (ALL-231).
 
 A remote install publishes no web UI or GrowthBook until you put them behind
 your own login (`LEARNER_WEB_URL`, `LEARNER_GROWTHBOOK_URL`); the spec,
