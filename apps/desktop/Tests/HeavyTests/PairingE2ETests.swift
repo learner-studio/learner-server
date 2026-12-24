@@ -17,7 +17,7 @@ import TestSupport
 // needs `127.0.0.1 learner-pairing.test` in /etc/hosts (the owner's to add).
 @Suite("Pairing end to end (learner-server's pairing harness)", .tags(.heavy, .outbox), .quietLog, .serialized,
        .timeLimit(.minutes(3)),
-       .enabled(if: Live.heavy && Live.env["LEARNER_PAIRING_E2E"] == "1" && Harness.localServer != nil,
+       .enabled(if: Live.heavy && Live.env["LEARNER_PAIRING_E2E"] == "1" && Live.env["LEARNER_SERVER_DIR"] != nil,
                 "opt-in: set LEARNER_HEAVY=1 LEARNER_PAIRING_E2E=1 and LEARNER_SERVER_DIR"))
 struct PairingE2ETests {
     static let port = 3019
