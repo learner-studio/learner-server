@@ -2,9 +2,7 @@
 
 From: Ben, through the coordinating session `session_01BysNdGEv3M6N8KVsvGP3vC` ("Mastery notification UI prototype"). Ben's instruction, verbatim: "send learner-desktop and learner-server agents this spec and coordinate with both of them. have learner-server go into a loop using the "/loop" command and make sure that it is building this and testing this until all of the acceptance criteria are accepted from the backend and front end and that it has been tested on the front end through the website and that there has been an adversarial review against the acceptance criteria. in parallel initiate a loop for the learner-desktop agent to build and iterate the same thing until it's done according to spec and they are in sync. minimal self-healing durable workflows, and adversarial reviews required." He wants a final status only when the work is done, live, tested live in both codebases, and both agents and the coordinator have given the okay.
 
-This file is the brief from now on. The loop re-reads it every iteration. Corrections from the coordinator are applied here. Status: [mastery-notifications-status.md](mastery-notifications-status.md).
-
-Roles: this repo (learner-server) owns S0–S8 and J1–J4. learner-desktop (session `session_01BysNdGNctLWCmFesdyuB2X`, on Ben's Mac) builds D1–D8 in parallel and pins this repo's contract.
+**Built; no loop runs from this brief any more.** It was written when the server and the desktop app were two repositories with an agent each. Both are in this repository now: the server in `packages/`, the app in `apps/desktop`. Results: [server](mastery-notifications-status.md) (S0–S8), [desktop](../../apps/desktop/docs/mastery-notifications-status.md) (D1–D8, J1–J4).
 
 ## Reference
 
@@ -35,7 +33,7 @@ The MVP plus one web piece: the progress strip on the Osmosis Map. Decisions alr
 
 ## Acceptance criteria
 
-Each AC is accepted only with evidence (commit SHA, test name and result, query output, or screenshot path) AND after a fresh-context adversarial reviewer failed to falsify it (see Loop rules).
+Each AC is accepted only with evidence (commit SHA, test name and result, query output, or screenshot path) AND after a fresh-context adversarial reviewer failed to falsify it.
 
 ### learner-server (S)
 
@@ -97,26 +95,3 @@ What is announced. The feed stays in completion order: `previous_best` and `had_
 The strip and the replay's evidence-week table are retrospective, so they use pure evidence order (`EVIDENCE_HISTORY`): the latest reading is the one on the newest evidence, and a gain is over the best reading on older evidence. `nowPercent` can therefore differ from the mean of the map's scores, which show the most recently graded reading.
 
 Not changed: the feed's output shape and cursor; `learningBaseline` (tracking pace is about collection, so it stays on grading time). GrowthBook's fact table still uses `completed_at` as its timestamp; it should move to `evidence_at` (status file).
-
-## Sync protocol
-
-- learner-server owns the contract. Land S1 to S4 contract changes first and push; record the commit SHA in the status file under "Contract".
-- learner-desktop reads the server status file each iteration (`git fetch` learner-studio/learner-server, or the GitHub API) and pins that SHA (D1). If the contract changes again, pin again.
-- Status files: learner-server `docs/specs/mastery-notifications-status.md`, learner-desktop `docs/mastery-notifications-status.md`. One row per AC: state (todo / building / review / accepted / blocked), evidence, last updated.
-- Tell the coordinator (send_message to `session_01BysNdGEv3M6N8KVsvGP3vC`, if you have that tool) on: contract pushed, a blocker, an AC accepted, done. The coordinator also reads the status file and transcript, so the status file is the channel of record.
-
-## Loop rules
-
-Start with the `loop` skill, self-paced (no interval). Keep it minimal, durable and self-healing:
-
-- **Durable:** all state lives in the status file and git, never only in context. Every iteration starts by re-reading the brief and the status file, so a restart, compaction or crash resumes where it left off.
-- **Self-healing:** a red check is the next task. Re-diagnose and fix; never skip or disable a test, never `--no-verify`. If the same failure survives three attempts, mark the AC blocked with the exact error and move to another AC.
-- Product code stays minimal and self-healing too: prefer computing on read over new background state; any job or workflow step must be idempotent and recover after a restart (repo rule: a step running when its process died runs again).
-- **Adversarial review is required:** before an AC goes to accepted, spawn a fresh subagent with only the AC text, the diff and the evidence, told to try to prove the AC is NOT met. Fix what it finds and repeat until it finds nothing. Record "reviewed: no findings" with the date in the status file.
-- Repo rules win on conventions: CLAUDE.md push rules, the pre-push hook, secrets never printed.
-- **Pacing:** while waiting on the other repo or a live check, wake every 20 to 30 minutes; otherwise continue immediately.
-- Stop the loop only when every AC in this section and J1 to J4 are accepted, then send "DONE" with the final status file to the coordinator.
-
-## Loop prompt
-
-> Mastery notifications MVP (learner-server, S0–S8 and J1–J4): read docs/specs/mastery-notifications.md and docs/specs/mastery-notifications-status.md. Pick the next AC that is not accepted (contract-first; S0 early). Build it, test it, run a fresh-context adversarial review that tries to prove the AC is not met, fix what it finds, update the status file with evidence, commit and push through the hooks. Check learner-desktop's docs/mastery-notifications-status.md for sync. Stop only when all S ACs and J1–J4 are accepted.
