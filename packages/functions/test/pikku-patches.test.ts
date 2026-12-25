@@ -9,7 +9,7 @@ import { ownTestDatabaseUrl } from '@learner/core/db/own-test-database.js'
 /**
  * What Learner needs from the framework's durable runs and once patched in itself (docs/upstream/PIKKU-HANDOFF.md
  * section 3). Cases marked PATCHED fail on the stock packages and need patches/; the others are upstream's own since
- * core 0.12.170 / kysely 0.13.51, and guard the next upgrade. Only the workflow service is built, on a database of this
+ * core 0.12.175 / kysely 0.13.54, and guard the next upgrade. Only the workflow service is built, on a database of this
  * file's own; no app service. A dispatch of the next pass (`resumeWorkflow`) and of a step (`queueStepWorker`) is
  * recorded, not run.
  */
@@ -114,8 +114,9 @@ describe.skipIf(!url)('durable runs (learner_claim_test_<checkout>)', () => {
     })
   })
 
-  test('PATCHED (kysely): a worker killed mid-unwind (a compensate step running, no lease): the compensating run is listed (#31)', async () => {
+  test('PATCHED (kysely): a worker killed mid-unwind (a compensate step running, its lease lapsed): the compensating run is listed (#31)', async () => {
     const parent = await row({ status: 'running', run: 'compensating', rpc: 'someFunction' })
+    await q(`UPDATE workflow_step SET lease_expires_at = $2 WHERE workflow_run_id = $1`, [parent, Date.now() - 1_000])
     expect(await recover()).toContain(parent)
   })
 
