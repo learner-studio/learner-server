@@ -158,7 +158,6 @@
     "@pikku/kysely": "0.13.57",
     "@pikku/kysely-postgres": "0.12.37",
     "@pikku/modelcontextprotocol": "0.12.22",
-    "@pikku/node-http-server": "0.12.24",
     "@pikku/openapi-parser": "0.12.28",
     "@pikku/openapi-to-zod-schema": "0.12.8",
     "@pikku/queue-pg-boss": "0.12.17",

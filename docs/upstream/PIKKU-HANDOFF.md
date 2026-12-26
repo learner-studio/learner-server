@@ -25,7 +25,6 @@ Bun 1.5.0 (the CLI refuses anything older since 0.12.232). The root `package.jso
 | `@pikku/kysely-postgres` | 0.12.37 |  |
 | `@pikku/deploy` | 0.12.30 |  |
 | `@pikku/deploy-cloudflare` | 0.12.27 |  |
-| `@pikku/node-http-server` | 0.12.24 |  |
 | `@pikku/skills` | 0.12.97 |  |
 
 Patches are applied through Bun's `patchedDependencies`:
