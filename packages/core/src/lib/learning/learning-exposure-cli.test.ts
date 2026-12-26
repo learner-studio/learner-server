@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import { join, sep } from "node:path";
 import { Database } from "bun:sqlite";
 
-import { isCliProjectionRevisionUpgrade, projectCliExposureRecord } from "./learning-exposure-cli.js";
+import { projectCliExposureRecord } from "./learning-exposure-cli.js";
 import { exposureIsVisible } from "../../services/learning-exposure-service.js";
 
 type JsonRecord = Record<string, unknown>;
@@ -32,16 +32,9 @@ const exposureContext = {
   originator: "codex-tui",
 };
 
-test('revision-aware projection identity supersedes legacy rows and remains stable on exact replay', () => {
+test('projection identity is stable on exact replay and distinct per source position', () => {
   const raw = { type: 'response_item', timestamp: '2026-09-06T00:00:00Z', payload: { type: 'message', role: 'assistant', id: 'projection-revision-regression', phase: 'final_answer', content: [{ type: 'output_text', text: 'Source bytes stay unchanged.' }] } }
   const current = projectCliExposureRecord('codex', raw, exposureContext)!
-  const c = current.correlation
-  const legacyBytes = Buffer.from(createHash('sha256').update(`${c.provider}\0${c.sourceId}\0${c.nativeDiscriminator}\0${c.payloadSha256}`).digest('hex').slice(0,32), 'hex')
-  legacyBytes[6] = (legacyBytes[6]! & 0x0f) | 0x50
-  legacyBytes[8] = (legacyBytes[8]! & 0x3f) | 0x80
-  const h = legacyBytes.toString('hex')
-  const legacyId = `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`
-  expect(current.observationId).not.toBe(legacyId)
   expect(current.correlation.cliProjectionRevision).toBe(2)
   expect(projectCliExposureRecord('codex', raw, exposureContext)).toEqual(current)
   expect(current.logicalMessageKey).toBe('codex:native-session:-:assistant:projection-revision-regression')
@@ -49,15 +42,6 @@ test('revision-aware projection identity supersedes legacy rows and remains stab
   expect(linked.logicalMessageKey).toBe(current.logicalMessageKey)
   expect(linked.observationId).not.toBe(current.observationId)
   expect(linked.parts).toEqual(current.parts)
-})
-
-test('projection cursor may rewind only for an explicit legacy-to-v2 upgrade', () => {
-  expect(isCliProjectionRevisionUpgrade(undefined)).toBe(true)
-  expect(isCliProjectionRevisionUpgrade(1)).toBe(true)
-  expect(isCliProjectionRevisionUpgrade(2)).toBe(false)
-  expect(isCliProjectionRevisionUpgrade(3)).toBe(false)
-  expect(isCliProjectionRevisionUpgrade(1, 1)).toBe(false)
-  expect(isCliProjectionRevisionUpgrade('invalid')).toBe(false)
 })
 
 const blocks = (value: unknown): JsonRecord[] =>

@@ -222,16 +222,13 @@ describePostgres("LearningExposureIngestService projection bookkeeping", () => {
     (
       await sql<{
         cursorOffset: string;
-        parserState: { cliProjectionRevision?: number };
-      }>`SELECT cursor_offset AS "cursorOffset",parser_state AS "parserState"
+      }>`SELECT cursor_offset AS "cursorOffset"
         FROM learning_exposure_projection_cursors WHERE source_id=${sourceId}::uuid`.execute(
         kysely,
       )
     ).rows[0];
 
-  test("records the revision-2 rewind of a pre-revision JSONL cursor", async () => {
-    // More lines than one projection window drains, so the rewound cursor lands
-    // BELOW the legacy cursor and only a revision bump can persist it.
+  test("a JSONL source longer than one window resumes from its cursor on the next sweep", async () => {
     const lines = Array.from(
       { length: 1500 },
       (_, index) =>
@@ -240,12 +237,6 @@ describePostgres("LearningExposureIngestService projection bookkeeping", () => {
     const bytes = Buffer.from(lines, "utf8");
     const source = await registerSource("codex", "jsonl", bytes.length);
     await commitVersion(source, bytes);
-    await sql`INSERT INTO learning_exposure_projection_cursors
-      (source_id,generation,cursor_offset,source_order,parser_state)
-      VALUES(${source.sourceId}::uuid,${source.generation},${bytes.length},1500,
-        ${JSON.stringify({ sessionId: "legacy-session" })}::text::jsonb)`.execute(
-      kysely,
-    );
     const spoolRoot = await emptySpool();
     const ingest = new LearningExposureIngestService(
       kysely,
@@ -255,18 +246,14 @@ describePostgres("LearningExposureIngestService projection bookkeeping", () => {
     );
     try {
       await ingest.ingestSpool(true);
-      const rewound = await cursorRow(source.sourceId);
-      expect(rewound?.parserState.cliProjectionRevision).toBe(2);
-      expect(Number(rewound?.cursorOffset)).toBeGreaterThan(0);
-      expect(Number(rewound?.cursorOffset)).toBeLessThan(bytes.length);
+      const first = await cursorRow(source.sourceId);
+      expect(Number(first?.cursorOffset)).toBeGreaterThan(0);
+      expect(Number(first?.cursorOffset)).toBeLessThan(bytes.length);
 
-      // The recorded revision persists, so the next sweep resumes instead of
-      // rewinding to byte 0 again.
       await ingest.ingestSpool(true);
       const resumed = await cursorRow(source.sourceId);
-      expect(resumed?.parserState.cliProjectionRevision).toBe(2);
       expect(Number(resumed?.cursorOffset)).toBeGreaterThan(
-        Number(rewound?.cursorOffset),
+        Number(first?.cursorOffset),
       );
     } finally {
       await rm(spoolRoot, { recursive: true, force: true });

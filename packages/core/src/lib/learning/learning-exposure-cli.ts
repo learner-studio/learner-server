@@ -10,10 +10,6 @@ import {
 type Provider = "codex" | "claude" | "antigravity";
 type JsonRecord = Record<string, unknown>;
 
-/** A rewind is only an upgrade from the legacy projection, never a downgrade. */
-export const isCliProjectionRevisionUpgrade = (previous: unknown, next: number = 2): boolean =>
-  next === 2 && (previous === undefined || previous === null || previous === 0 || previous === 1);
-
 export type CliExposureContext = {
   sourceId: string;
   versionId: string;
