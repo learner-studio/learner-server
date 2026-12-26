@@ -115,7 +115,7 @@ async function gate(runtime: string) {
     }
     const graph = await fetch(`${BASE}/api/learning/graph`, { headers: { 'x-api-key': KEY! } })
     check(graph.status === 200, `GET /api/learning/graph -> ${graph.status}`)
-    const spa = await fetch(`${BASE}/learning`)
+    const spa = await fetch(`${BASE}/learner`)
     check(spa.status === 200 && (await spa.text()).includes('<div id="root">'), `SPA fallback -> ${spa.status}`)
     pass('api', `health ok, ${catalog.catalog.length} catalog concepts, 401/404 as expected (RPC + machine route), ${webhookDetail}, REST + SPA served`)
 
