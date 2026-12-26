@@ -28,7 +28,7 @@ Durable follow-ups for Learner. Check an item off in the same commit that finish
   - typescript 5.9.3: TS 6 rejects `pikkuFunc` handlers that destructure optional fields under core 0.12.162 (seen in biztools: 69 sites); TS 7 also drops the compiler API.
   - playwright 1.64.1 (was 1.62.1; latest 1.65.2), to match biztools, where 1.65 breaks the Camoufox tier.
   - sigma 3.0.3 (latest 4.0.6): v4 replaces the renderer options with a `styles`/`primitives` DSL (`defaultNodeColor`, `labelColor`, `zIndex` gone, settings nested, `animatedZoom` -> `zoomIn`). `SigmaGraphPane.tsx` needs a rewrite checked in a browser; no advisory against 3.0.3.
-  - Bun is 1.4.5 since ALL-398.
+  - Bun is 1.5.0 since ALL-410 (Pikku CLI 0.12.232 and later refuse anything older).
 - [x] The one-time data copy is over and its scripts are deleted (ALL-407; source at 4819cb5). They truncated Learner tables:
       never run them from history against the live database.
 - [x] Three ported tests assumed `TMPDIR` is not `/var/tmp`; all were filesystem assumptions (inode reuse, readdir

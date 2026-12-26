@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { randomUUID } from 'node:crypto'
+import { addFunction } from '@pikku/core/function'
 import { rpcService } from '@pikku/core/rpc'
 import { pikkuState } from '@pikku/core/state'
 import { PgKyselyLeaseService, PgKyselyWorkflowService } from '@pikku/kysely-postgres'
@@ -9,7 +10,7 @@ import { ownTestDatabaseUrl } from '@learner/core/db/own-test-database.js'
 /**
  * What Learner needs from the framework's durable runs and once patched in itself (docs/upstream/PIKKU-HANDOFF.md
  * section 3). Cases marked PATCHED fail on the stock packages and need patches/; the others are upstream's own since
- * core 0.12.170 / kysely 0.13.51, and guard the next upgrade. Only the workflow service is built, on a database of this
+ * core 0.12.175 / kysely 0.13.54, and guard the next upgrade. Only the workflow service is built, on a database of this
  * file's own; no app service. A dispatch of the next pass (`resumeWorkflow`) and of a step (`queueStepWorker`) is
  * recorded, not run.
  */
@@ -114,8 +115,9 @@ describe.skipIf(!url)('durable runs (learner_claim_test_<checkout>)', () => {
     })
   })
 
-  test('PATCHED (kysely): a worker killed mid-unwind (a compensate step running, no lease): the compensating run is listed (#31)', async () => {
+  test('PATCHED (kysely): a worker killed mid-unwind (a compensate step running, its lease lapsed): the compensating run is listed (#31)', async () => {
     const parent = await row({ status: 'running', run: 'compensating', rpc: 'someFunction' })
+    await q(`UPDATE workflow_step SET lease_expires_at = $2 WHERE workflow_run_id = $1`, [parent, Date.now() - 1_000])
     expect(await recover()).toContain(parent)
   })
 
@@ -123,6 +125,32 @@ describe.skipIf(!url)('durable runs (learner_claim_test_<checkout>)', () => {
     const parent = await row({ status: 'failed', rpc: 'queuedFunction', error: 'boom' })
     expect(await recover()).toContain(parent)
     await expect(replay(parent, 'queuedFunction')).rejects.toThrow('boom')
+  })
+
+  // The archive and reactive dispatchers start runs for whichever learner has work, often from a step of another
+  // learner's run, so parent and child have different owners.
+  test('a step of a run started for another user reads that run\'s owner, never the starter, queued or inline', async () => {
+    const name = 'readCaller', starter = { userId: 'starter', scopes: [] }, seen: unknown[] = []
+    const services = { logger: { info() {}, warn() {}, error() {}, debug() {} }, config: {}, queueService: {}, workflowService: svc,
+      sessionStore: { get: async (userId: string) => ({ userId, scopes: [] }), set: async () => {}, clear: async () => {} } } as never
+    pikkuState(null, 'package', 'singletonServices', services)
+    pikkuState(null, 'rpc', 'meta')[name] = name as never
+    pikkuState(null, 'function', 'meta')[name] = { pikkuFuncId: name, sessionless: true, inputSchemaName: null, outputSchemaName: null } as never
+    addFunction(name, { func: async (_services: unknown, _data: unknown, wire: { session?: { userId: string }; getSession?: () => unknown; pikkuUserId?: string }) => {
+      seen.push([wire.session?.userId, ((await wire.getSession?.()) as { userId: string } | undefined)?.userId, wire.pikkuUserId])
+      return {}
+    } } as never)
+    const starterRpc = rpcService.getContextRPCService(services, { wireType: 'workflow', session: starter, getSession: () => starter, pikkuUserId: 'starter' } as never, false)
+    const parent = await row({ status: 'running' })
+    await q(`UPDATE workflow_runs SET wire = $2 WHERE workflow_run_id = $1`, [parent, JSON.stringify({ type: 'http', pikkuUserId: 'starter' })])
+    for (const path of ['queued', 'inline']) {
+      const run = await row({ status: path === 'queued' ? 'scheduled' : 'pending', rpc: name })
+      await q(`UPDATE workflow_runs SET wire = $2 WHERE workflow_run_id = $1`, [run, JSON.stringify({ type: 'scheduled', pikkuUserId: 'owner', parentRunId: parent })])
+      if (path === 'queued') await svc.executeWorkflowStep(run, STEP, name, {}, starterRpc)
+      else await svc.rpcStep(run, STEP, name, {}, starterRpc)
+      expect((await state(run)).status).toBe('succeeded')
+    }
+    expect(seen).toEqual([['owner', 'owner', 'owner'], ['owner', 'owner', 'owner']])
   })
 
   test('one pass of a run at a time: a second is turned away before it can renumber the first one\'s looped steps', async () => {

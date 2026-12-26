@@ -1,9 +1,9 @@
 diff --git a/dist/wirings/workflow/pikku-workflow-service.js b/dist/wirings/workflow/pikku-workflow-service.js
-index 3e46e5183ef0fc420cc2f6d4f803a3f25757e45f..a0c87289b2faae0498fef52e4618d71b3aa91534 100644
+index 9897d79..578f75b 100644
 --- a/dist/wirings/workflow/pikku-workflow-service.js
 +++ b/dist/wirings/workflow/pikku-workflow-service.js
-@@ -577,7 +577,14 @@ export class PikkuWorkflowService {
-             return;
+@@ -608,7 +608,14 @@ export class PikkuWorkflowService {
+         }
          if (run.status === 'compensating') {
              const host = createUnwindHost(this.compensationApi(rpcService));
 -            await this.withReplayUnderRunLease(runId, () => driveUnwind(host, runId));
@@ -18,7 +18,7 @@ index 3e46e5183ef0fc420cc2f6d4f803a3f25757e45f..a0c87289b2faae0498fef52e4618d71b
              return;
          }
          const resolved = resolveWorkflowMeta(run.workflow);
-@@ -760,9 +767,11 @@ export class PikkuWorkflowService {
+@@ -791,9 +798,11 @@ export class PikkuWorkflowService {
              if (leaseAttemptsExhausted(stepState))
                  throw failedStepError(stepState, stepName);
              if ((await this.stepTarget(runId, rpcName, stepName, internal?.graphNode)) === 'queue') {

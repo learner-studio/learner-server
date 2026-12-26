@@ -109,7 +109,7 @@ what differs, and a newer checkout upgrades the server.
 
 ## Running it from a checkout
 
-You need Bun 1.4+, Postgres 17 and the env files in `/etc/learner/` (database
+You need Bun 1.5+, Postgres 17 and the env files in `/etc/learner/` (database
 URLs, auth, providers; they are never committed).
 
 ```bash

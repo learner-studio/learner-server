@@ -1,15 +1,15 @@
 diff --git a/dist/src/kysely-workflow-service.js b/dist/src/kysely-workflow-service.js
-index 682bd94ef1f69a27cc9073d0e942e8440139887d..0b4e1928b12d7d1d203ea9a77add72b340c43429 100644
+index e5e003c..d9cc917 100644
 --- a/dist/src/kysely-workflow-service.js
 +++ b/dist/src/kysely-workflow-service.js
-@@ -673,7 +673,10 @@ export class KyselyWorkflowService extends PikkuWorkflowService {
+@@ -708,7 +708,10 @@ export class KyselyWorkflowService extends PikkuWorkflowService {
          const rows = await this.db
              .selectFrom('workflowRuns as r')
              .select('r.workflowRunId')
 -            .where('r.status', '=', 'running')
 +            // LEARNER PATCH (docs/upstream/pikku-recovery-compensating-runs.md): a `compensating` run idles the same
 +            // way. Its unwind works a compensate step inline under the run's lease, so a worker killed there leaves
-+            // the step `running` with no lease, and nothing else drives the run again.
++            // the step `running` with a lease that lapses, and nothing else drives the run again.
 +            .where('r.status', 'in', ['running', 'compensating'])
              .where(({ not, exists, selectFrom }) => not(exists(selectFrom('workflowStep as s')
              .select('s.workflowStepId')

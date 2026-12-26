@@ -1,4 +1,3 @@
-import { PgBoss } from 'pg-boss'
 import { Pool } from 'pg'
 import { STOPPED_WORKFLOW_STATUSES } from '@learner/core/lib/workflow/workflow-runs.js'
 
@@ -16,10 +15,12 @@ import { STOPPED_WORKFLOW_STATUSES } from '@learner/core/lib/workflow/workflow-r
  */
 export const RECURRING_TASK_PREFIX = 'pikku-recurring-scheduled-task_' // pg-boss-scheduler-service.js:8, not exported
 
-async function pauseSchedules(boss: PgBoss): Promise<string[]> {
-  const names = (await boss.getSchedules()).map((s) => s.name).filter((name) => name.startsWith(RECURRING_TASK_PREFIX))
-  for (const name of names) await boss.unschedule(name)
-  return names
+/**
+ * What `PgBoss.unschedule` runs for each of them, as SQL: a started pg-boss client refuses a queue schema older than its
+ * own ("requires migrations"), and an upgrade drains before anything migrates it (scripts/server-install.ts).
+ */
+async function pauseSchedules(pool: Pool, bossSchema: string): Promise<string[]> {
+  return (await pool.query(`DELETE FROM "${bossSchema}".schedule WHERE starts_with(name, $1) RETURNING name`, [RECURRING_TASK_PREFIX])).rows.map((s) => s.name)
 }
 
 type Busy = { runs: { runId: string; workflow: string; status: string; createdAt: Date }[]; jobs: { queue: string; count: number }[] }
@@ -38,17 +39,13 @@ async function busy(pool: Pool, bossSchema: string): Promise<Busy> {
 /** Pause the schedules (again on every poll) until nothing is busy, or the timeout; then what is still busy. */
 export async function drain(opts: { connectionString: string; bossSchema: string; timeoutMs: number; pollMs?: number; log?: (line: string) => void; signal?: AbortSignal }) {
   const log = opts.log ?? (() => {})
-  // Its own small pg-boss client: no workers, no timekeeper, no supervisor, no migration; it only reads and unschedules.
-  const boss = new PgBoss({ connectionString: opts.connectionString, schema: opts.bossSchema, max: 1, schedule: false, supervise: false, migrate: false, application_name: 'learner-drain' })
-  boss.on('error', (error) => log(`drain: pg-boss: ${(error as Error).message}`))
   const pool = new Pool({ connectionString: opts.connectionString, max: 1, application_name: 'learner-drain' })
   try {
-    await boss.start()
     const deadline = Date.now() + opts.timeoutMs
     const paused = new Set<string>()
     for (;;) {
       opts.signal?.throwIfAborted()
-      for (const name of await pauseSchedules(boss)) paused.add(name)
+      for (const name of await pauseSchedules(pool, opts.bossSchema)) paused.add(name)
       const left = await busy(pool, opts.bossSchema)
       if (left.runs.length === 0 && left.jobs.length === 0) return { drained: true, paused: [...paused], left }
       if (Date.now() >= deadline) return { drained: false, paused: [...paused], left }
@@ -56,7 +53,6 @@ export async function drain(opts: { connectionString: string; bossSchema: string
       await Bun.sleep(opts.pollMs ?? 2_000)
     }
   } finally {
-    await boss.stop({ graceful: false, close: true }).catch(() => {})
     await pool.end().catch(() => {})
   }
 }

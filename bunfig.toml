@@ -2,6 +2,41 @@
 linker = "hoisted"
 # 4-day rule (weekly-dependency-update policy): only resolve versions published >= 96h ago.
 minimumReleaseAge = 345600
+# Pikku's own packages are exempt (operator, 2026-12-25).
+minimumReleaseAgeExcludes = [
+  "@pikku/ai-vercel",
+  "@pikku/better-auth",
+  "@pikku/bun-server",
+  "@pikku/cli",
+  "@pikku/code-edit",
+  "@pikku/core",
+  "@pikku/deploy-cloudflare",
+  "@pikku/deploy-standalone",
+  "@pikku/deploy",
+  "@pikku/fetch",
+  "@pikku/harness",
+  "@pikku/inspector-go",
+  "@pikku/inspector-rs",
+  "@pikku/inspector",
+  "@pikku/jose",
+  "@pikku/knowledge",
+  "@pikku/kysely-mysql",
+  "@pikku/kysely-postgres",
+  "@pikku/kysely-sqlite",
+  "@pikku/kysely",
+  "@pikku/migrator-sql",
+  "@pikku/n8n-import",
+  "@pikku/node-http-server",
+  "@pikku/openapi-parser",
+  "@pikku/otel",
+  "@pikku/queue-nats",
+  "@pikku/queue-pg-boss",
+  "@pikku/schedule",
+  "@pikku/schema-cfworker",
+  "@pikku/skills",
+  "@pikku/test",
+  "@pikku/websocket",
+]
 
 [test]
 preload = ["./tests/preload.ts"]
