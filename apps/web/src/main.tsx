@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { createBrowserRouter, Navigate, RouterProvider, useLocation, useParams } from 'react-router-dom'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
 import { LearnerShell } from './components/shell'
@@ -11,13 +11,6 @@ import LearnerLiveFeedbackPage from './pages/LiveFeedback'
 
 // The Osmosis admin pages carry sigma, graphology and React Flow; they load on first visit.
 const page = (load: () => Promise<{ default: () => React.JSX.Element }>) => async () => ({ Component: (await load()).default })
-
-/** Old `/learning/<page>` links land on the same page under Osmosis, query intact. */
-function LegacyLearningRedirect() {
-  const rest = useParams()['*'] ?? ''
-  const { search } = useLocation()
-  return <Navigate to={`/learner/osmosis${rest ? `/${rest}` : ''}${search}`} replace />
-}
 
 const router = createBrowserRouter([
   { path: '/', element: <Navigate to="/learner" replace /> },
@@ -35,7 +28,6 @@ const router = createBrowserRouter([
       { path: 'device', lazy: page(() => import('./pages/ApproveDevice')) },
     ],
   },
-  { path: '/learning/*', element: <LegacyLearningRedirect /> },
   { path: '*', element: <Navigate to="/learner" replace /> },
 ])
 

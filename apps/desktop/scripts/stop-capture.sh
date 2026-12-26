@@ -106,8 +106,6 @@ done
 pkill -f "MacOS/learner-desktop" 2>/dev/null && info "killed leftover learner-desktop process"
 # A crashed or SIGKILLed app cannot stop its helpers; nothing else would.
 pkill -f "learner-watcher.js" 2>/dev/null && info "killed leftover watcher process"
-# The retired GrowthBook tunnel, left by an older version of the app.
-pkill -f "autossh.*3200:127.0.0.1:3200" 2>/dev/null && info "killed leftover autossh process"
 
 ########################################################################
 # 3. screenpipe — stop capture over the API; quit and escalate only if that fails

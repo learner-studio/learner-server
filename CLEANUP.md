@@ -77,11 +77,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
    `packages/server/src/db/migrations`) instead of `db/postgres` + `pikku db migrate`.
    · Hurt: `pikku db check` flags the foreign ledger; `generate` writes where nothing applies it.
    · Gate: `pikku db check` errors on a migrations folder or ledger table it does not own.
-   · Status: runner removed in the ALL-41 step 2 commit (`pikku db migrate` via scripts/migrate.ts). Since
-     2dc6a66 (review 1, H3) migrate.ts adopts an old-runner ledger into `sql_migrations` (each file's hash, one locked
-     transaction) before `pikku db migrate`, so no database needs a commit-pinned `pikku db baseline`. That
-     adoption is learner code off the Pikku path; it can go once no database with `learner_migrations` is left
-     (learner_sim, any dev clone).
+   · Status: runner removed in the ALL-41 step 2 commit (`pikku db migrate` via scripts/migrate.ts).
 9. **Hand-written auth tables** (`0003_auth.sql`) instead of Pikku's generated Better Auth migration.
    · Status: settled: `pikku db generate` (against a database migrated from db/postgres) reports "better-auth is
      already covered by existing migrations": the tables Pikku derives from `auth.ts`'s options are the ones 0003

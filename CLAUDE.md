@@ -142,10 +142,7 @@ web app, which the API serves (`LEARNER_WEB_DIST`): no source, no Pikku CLI or c
 ## Migrations
 
 `db/postgres` holds every migration; `bun run migrate` (`scripts/migrate.ts [--test|--sim]`,
-`pikku db migrate`) applies them and records them in `sql_migrations`. A database the old runner migrated
-(ledger `learner_migrations`, before ALL-41) adopts that ledger on its first `migrate`, in one transaction, and
-drops it; nothing to do by hand, at any commit (the release binary's `db migrate` does not adopt: no release
-database ever had the old runner).
+`pikku db migrate`) applies them and records them in `sql_migrations`.
 
 ## Rules
 

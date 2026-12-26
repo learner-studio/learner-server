@@ -185,10 +185,8 @@ private func indexes(_ calls: [String], _ needle: String) -> [Int] {
     @Test func stopKillsHelpersACrashedAppLeftBehind() throws {
         let calls = Jail().run(stopScript).calls
         let app = try #require(indexes(calls, "bootout gui/\(uid)/com.benpollack.learner-desktop").first)
-        for helper in ["learner-watcher.js", "autossh"] {
-            let k = try #require(indexes(calls, helper).first, "never cleaned up a leftover \(helper)")
-            #expect(app < k)
-        }
+        let k = try #require(indexes(calls, "learner-watcher.js").first, "never cleaned up a leftover watcher")
+        #expect(app < k)
     }
 
     @Test func persistDisablesExactlyWhatItBootsOut() {

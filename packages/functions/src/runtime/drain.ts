@@ -15,10 +15,7 @@ import { STOPPED_WORKFLOW_STATUSES } from '@learner/core/lib/workflow/workflow-r
  */
 export const RECURRING_TASK_PREFIX = 'pikku-recurring-scheduled-task_' // pg-boss-scheduler-service.js:8, not exported
 
-/**
- * What `PgBoss.unschedule` runs for each of them, as SQL: a started pg-boss client refuses a queue schema older than its
- * own ("requires migrations"), and an upgrade drains before anything migrates it (scripts/server-install.ts).
- */
+/** What `PgBoss.unschedule` runs for each of them. */
 async function pauseSchedules(pool: Pool, bossSchema: string): Promise<string[]> {
   return (await pool.query(`DELETE FROM "${bossSchema}".schedule WHERE starts_with(name, $1) RETURNING name`, [RECURRING_TASK_PREFIX])).rows.map((s) => s.name)
 }
