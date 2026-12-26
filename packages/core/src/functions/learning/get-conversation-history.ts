@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite'
 import { open, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, sep } from 'node:path'
@@ -700,10 +701,6 @@ export function parseAntigravityNativeRows(
 
 async function readGoogleTurns(conversationRoot: string, historyPath: string): Promise<{ turns: ConversationTurn[]; files: number; error: string | null }> {
   try {
-    // The previous host's schema scanner loads this module under Node, while the live
-    // function runs under Bun. Keep Bun's native SQLite driver behind the
-    // runtime boundary so schema generation can still inspect the Zod types.
-    const { Database } = await import('bun:sqlite')
     const readlineTurns = parseGoogleHistory(await readTail(historyPath))
     const entries = await readdir(conversationRoot, { withFileTypes: true }).catch(() => [])
     const databasePaths = entries

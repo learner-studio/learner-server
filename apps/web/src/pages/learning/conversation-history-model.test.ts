@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { conversationExchanges, type ConversationThread } from './conversation-history-model'
 
-const turn = (id: string, role: 'user' | 'assistant', timestamp: string, text = id, authorship: 'human' | 'agent' | 'system' | 'unknown' = role === 'user' ? 'human' : 'agent') => ({ id, role, authorship, authorshipEvidence: '', text, timestamp, model: null })
+const turn = (id: string, role: 'user' | 'assistant', timestamp: string, text = id, authorship: 'human' | 'agent' | 'system' | 'unknown' = role === 'user' ? 'human' : 'agent') => ({ id, exchangeId: id, role, authorship, authorshipEvidence: '', text, timestamp, model: null })
 const thread = (id: string, turns: ConversationThread['turns']): ConversationThread => ({ id, title: id, agent: 'Claude', provider: 'anthropic', location: 'local', latestAt: turns.at(-1)?.timestamp ?? '', models: [], workspacePath: null, folderSegments: [], turns })
 
 test('each user turn pairs with the assistant turn that answered it, oldest first across threads', () => {

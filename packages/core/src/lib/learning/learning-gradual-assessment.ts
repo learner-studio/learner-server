@@ -28,7 +28,7 @@ export const GradualAssessmentProposalSchema = z.object({
 
 /** What the model answers: no nodeVersion. The server owns concept identity and stamps it by conceptId, so a
  * transcription typo in a 64-character hash can never fail a paid call (25 did in the 2026-10-21 rounds). An echoed
- * version from an older prompt is accepted and ignored; staleness is checked at write time against stored content. */
+ * version is ignored (the prompt shows it); staleness is checked at write time against stored content. */
 const ModelProposalSchema = GradualAssessmentProposalSchema.omit({ nodeVersion: true })
 export const GradualAssessmentBatchSchema = z.object({ proposals: z.array(ModelProposalSchema.extend({ nodeVersion: z.string().optional() })) }).strict()
 export type GradualAssessmentProposal = z.infer<typeof GradualAssessmentProposalSchema>

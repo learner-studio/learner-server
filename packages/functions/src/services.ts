@@ -41,8 +41,7 @@ import type { SingletonServices } from './application-types.js'
 /**
  * Every service a Learner function can receive, built once per process.
  *
- * Construction order and configuration mirror the previous host's bootstrap
- * for the Learning services. The runtime injects the database, the workflow
+ * The runtime injects the database, the workflow
  * services and the logger; the platform module (platform-services.ts) the
  * queue, scheduler and cancellation on pg-boss. Environment is read here, in
  * config.ts and in the platform module only; services receive plain values.

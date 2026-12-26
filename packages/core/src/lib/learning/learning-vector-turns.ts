@@ -152,7 +152,7 @@ export function extendVectorCoverage(covered:Iterable<string>,parts:string[][],m
   return [...next].sort()
 }
 
-/** Estimates published before incremental grading recorded no coverage; they covered exactly their parts' evidence. */
+/** An estimate with no recorded coverage (a manual grading) covered exactly its parts' evidence. */
 export function publishedVectorCoverage(selection:{covered?:string[]}|undefined,partEvidence:Array<Array<Pick<VectorMessage,'id'|'sourceVersion'>>>) {
   return new Set(selection?.covered ?? partEvidence.flat().map(vectorCoverageKey))
 }

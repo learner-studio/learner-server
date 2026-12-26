@@ -50,7 +50,7 @@ describe('coverage is carried forward through the published estimate',()=>{
   test('an incremental estimate reports its recorded coverage',()=>{
     expect(publishedVectorCoverage({covered:['a@raw']},[messages])).toEqual(new Set(['a@raw']))
   })
-  test('a legacy estimate covers exactly the evidence its parts were graded on',()=>{
+  test('an estimate with no recorded coverage (a manual grading) covers exactly the evidence its parts were graded on',()=>{
     expect(publishedVectorCoverage(undefined,[messages.slice(0,2),messages.slice(2)])).toEqual(covering(messages))
   })
   test('live configuration is opt-in: experiments keep the full-window behaviour',()=>{
