@@ -112,9 +112,6 @@ export const getCurriculumGenerationRun = pikkuFunc({
   },
 })
 
-/** Exported even though it is empty: the previous host refused an inline schema at an
- * `input:` site (PKU489) and boots with a critical diagnostic, taking the whole
- * API down rather than skipping the one function. */
 export const ListCurriculumGenerationRunsInput = z.object({})
 
 export const ListCurriculumGenerationRunsOutput = z.object({ runs: z.array(RunView) })

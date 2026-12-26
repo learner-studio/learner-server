@@ -137,15 +137,8 @@ export const CurriculumOutline = z.object({
   scale: CurriculumScale,
   lanes: z.array(CurriculumOutlineLane).min(1),
   modules: z.array(CurriculumOutlineModule).min(1),
-  /**
-   * Defaulted, and the default is load-bearing back-compat rather than
-   * optionality. Outlines are stored as JSONB on the run row, so every outline
-   * written before 2026-09-11 lacks this key entirely; a required array would
-   * make re-approving or rebuilding any of those runs fail to parse — the run
-   * would die at a schema boundary for the crime of being old. An empty list
-   * reads correctly for them: that outline genuinely states no prerequisites.
-   */
-  moduleDependencies: z.array(CurriculumModuleDependency).default([]),
+  /** Empty when the outline states no prerequisites. */
+  moduleDependencies: z.array(CurriculumModuleDependency),
 })
 export type CurriculumOutline = z.infer<typeof CurriculumOutline>
 
