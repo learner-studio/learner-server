@@ -17,7 +17,7 @@ export const getLearningPlaygroundFixtures = pikkuFunc({
   },
 })
 
-// Still shared: its input trims `message` and has a superRefine, which Pikku's JSON-schema validation does not run.
+// Still shared: its input trims `message`, which Pikku's JSON-schema validation does not do.
 export const startLearningPlaygroundTurn = pikkuFunc({
   expose: true, scopes: ['admin'], input: LearningPlaygroundInput, output: LearningPlaygroundRunId,
   func: async ({ workflowRunService, locks }, raw, { session, rpc }) => {
@@ -69,12 +69,11 @@ export const getLearningPlaygroundTurn = pikkuFunc({
     add('turn_received', run.createdAt, { mode: input.mode, requestedContextMode: input.contextMode, provider: input.provider, fixtureId: input.fixtureId, scenario: input.scenario })
     if (lookupStep) add('learning_lookup_started', lookupStep.createdAt, { requestedContextMode: input.contextMode, source: actualContextMode, enforcement: lookup.success ? lookup.data.provenance.enforcement : 'adapter-before-response' })
     if (lookup.success && lookupStep) add('learning_lookup_result', lookupStep.succeededAt ?? lookupStep.updatedAt, { ...lookup.data, source: actualContextMode, requestedContextMode: input.contextMode, scenario: input.scenario })
-    if (responseStep) add('cli_started', responseStep.runningAt ?? responseStep.createdAt, { mode: input.mode, contextMode: input.contextMode, provider: input.provider, executed: input.mode === 'live', invocationNumber: lookup.success ? lookup.data.invocationCount + 1 : 1, contextInjected: lookup.success && Boolean(lookup.data.context), context: lookup.success ? lookup.data.context : '', prompt: lookup.success ? lookup.data.prompt : '' })
+    if (responseStep) add('cli_started', responseStep.runningAt ?? responseStep.createdAt, { mode: input.mode, contextMode: input.contextMode, provider: input.provider, executed: input.mode === 'live', contextInjected: lookup.success && Boolean(lookup.data.context), context: lookup.success ? lookup.data.context : '', prompt: lookup.success ? lookup.data.prompt : '' })
     if (result.success && responseStep) add(result.data.error ? 'cli_error' : 'assistant_response', responseStep.succeededAt ?? responseStep.updatedAt, result.data)
     if (normalizationStep) add('background_normalization_started', normalizationStep.runningAt ?? normalizationStep.createdAt, { provisionalOnly: true, masteryWrites: 0 })
     if (normalization.success && normalizationStep) add('background_normalization_completed', normalizationStep.succeededAt ?? normalizationStep.updatedAt, normalization.data)
     const failed = run.status === 'failed' || run.status === 'cancelled' || (result.success && Boolean(result.data.error))
-    const classificationMs = lookup.success ? lookup.data.classification.durationMs : 0
     const responseMs = result.success ? result.data.durationMs : 0
     const backgroundStatus = normalization.success ? 'completed' as const
       : normalizationStep?.status === 'failed' ? 'failed' as const
@@ -82,10 +81,10 @@ export const getLearningPlaygroundTurn = pikkuFunc({
     return LearningPlaygroundTurnOutput.parse({ runId, status: failed ? 'failed' as const : run.status === 'completed' ? 'completed' as const : 'running' as const,
       response: result.success ? result.data.response : null,
       error: result.success ? result.data.error : failed ? 'Playground workflow failed; inspect workflow history.' : null,
-      invocationCount: result.success ? result.data.invocationCount : lookup.success ? lookup.data.invocationCount : 0,
+      invocationCount: result.success ? result.data.invocationCount : 0,
       classification: lookup.success ? lookup.data.classification : null,
       provenance: lookup.success ? lookup.data.provenance : null,
-      timing: { classificationMs, responseMs, normalizationMs: normalization.success ? normalization.data.durationMs : 0, totalModelMs: classificationMs + responseMs },
+      timing: { responseMs, normalizationMs: normalization.success ? normalization.data.durationMs : 0, totalModelMs: responseMs },
       background: { status: backgroundStatus, provisionalOnly: true, masteryWrites: 0 }, events })
   },
 })

@@ -25,8 +25,8 @@ export function resolveRetrievalLookup(input: { fixtureId: string; foundationFir
     fixtureId: input.fixtureId, decision: error ? 'fail_open' : packets.length ? 'influence' : 'no_context',
     context: error || !packets.length ? '' : `${prefix}${JSON.stringify(packets)}`,
     matches: error ? [] : matches, reason: error ?? (packets.length ? 'Retrieved original messages overlap these cached review-only assessments.' : 'No source-backed cached assessment matches the retrieved messages.'),
-    faultInjected: false, enforcement: 'adapter-before-response', prompt: '', proposalPrompt: '', proposalSchema: null,
-    classification: { status: 'not_requested', conceptIds: error ? [] : matches.map(item => item.conceptId), error: null, durationMs: 0 },
-    provenance: { contextMode: 'retrieval', enforcement: 'retrieval-before-response', continuousAgent: false, proposalFormat: 'cached-assessment', target: 'current learner message', model: 'none', effort: 'not-applicable' }, invocationCount: 0,
+    faultInjected: false, enforcement: 'adapter-before-response', prompt: '',
+    classification: { status: 'not_requested', conceptIds: error ? [] : matches.map(item => item.conceptId) },
+    provenance: { contextMode: 'retrieval', enforcement: 'retrieval-before-response', continuousAgent: false, proposalFormat: 'cached-assessment', target: 'current learner message', model: 'none', effort: 'not-applicable' },
   }
 }

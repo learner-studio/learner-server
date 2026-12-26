@@ -30,7 +30,6 @@ describe('foundation-first retrieval policy', () => {
     expect(enabled.matches.map(c=>c.conceptId)).toEqual(['basic','advanced'])
     expect(enabled.context).toContain('Two concepts is a ceiling, not a quota')
     expect(enabled.context).toContain('at most one brief understanding probe')
-    expect(enabled.invocationCount).toBe(0)
     expect(resolveRetrievalLookup(input,[{messageId:'shared'}],[cache('z','shared'),cache('a','shared')]).matches.map(c=>c.conceptId)).toEqual(['a','z'])
   })
   test('ranks before top-five limit; excludes nonmatching and stale prerequisites', () => {
