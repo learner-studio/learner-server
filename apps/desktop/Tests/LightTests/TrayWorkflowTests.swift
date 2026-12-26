@@ -38,8 +38,7 @@ import TestSupport
             var s = AppStatus(capture: capture, outboxDepth: 3)
             s.problems = [Problem(source: "Export", text: "rate limited")]
             for (sent, version) in [(Date?.none, String?.none), (Date(), "0.3.0")] {
-                // With and without the pairing report (contract PairingReport).
-                let pairing = sent == nil ? nil : PairingLink(path: NSTemporaryDirectory() + "no-endpoints-\(UUID().uuidString).json")
+                let pairing = PairingLink(path: NSTemporaryDirectory() + "no-endpoints-\(UUID().uuidString).json")
                     .report(apiUrlInUse: "https://learner.example.test/learner-api", services: [("screenpipe", "http://localhost:3030")])
                 let body = TrayAppManager.heartbeat(s, appVersion: "1.0.0", screenpipeVersion: version, capturePhase: nil,
                                                     lastSentAt: sent, lastExport: sent, outboxStatus: "sent 3", pairing: pairing)

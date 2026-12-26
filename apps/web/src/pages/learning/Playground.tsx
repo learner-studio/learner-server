@@ -13,7 +13,7 @@ import { OsmosisNav } from './OsmosisNav'
 export const playgroundScenarios = ['influence', 'none', 'abstain', 'empty', 'malformed', 'timeout', 'service_error', 'cli_error'] as const
 type ChatMessage = { role: 'user' | 'assistant'; text: string }
 type Provider = 'codex' | 'claude' | 'agy'
-type ContextMode = 'fixture' | 'current_turn' | 'retrieval'
+type ContextMode = 'fixture' | 'retrieval'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -81,7 +81,6 @@ export default function LearningPlaygroundPage() {
   const contextOptions = [
     { value: 'retrieval', label: 'Local retrieval + cached assessment (MVP)' },
     { value: 'fixture', label: 'Frozen extraction (control)' },
-    ...(provider === 'codex' ? [{ value: 'current_turn', label: 'Legacy classifier (two calls)' }] : []),
   ]
   const turnError = start.error ? errorText(start.error) : turn.error ? errorText(turn.error) : turn.data?.error
 
@@ -107,10 +106,7 @@ export default function LearningPlaygroundPage() {
               <Select value={provider} disabled={busy} options={['codex', 'claude', 'agy'].map((value) => ({ value, label: value }))}
                 onChange={(event) => {
                   const value = event.target.value
-                  if (value === 'codex' || value === 'claude' || value === 'agy') {
-                    setProvider(value)
-                    if (value !== 'codex' && contextMode === 'current_turn') setContextMode('retrieval')
-                  }
+                  if (value === 'codex' || value === 'claude' || value === 'agy') setProvider(value)
                 }} />
             </Field>
             <Field label="Mode">
@@ -124,14 +120,13 @@ export default function LearningPlaygroundPage() {
           </div>
           <Field label="Context source">
             <Select value={contextMode} disabled={busy} options={contextOptions}
-              onChange={(event) => { const value = event.target.value; if (value === 'fixture' || value === 'current_turn' || value === 'retrieval') setContextMode(value) }} />
+              onChange={(event) => { const value = event.target.value; if (value === 'fixture' || value === 'retrieval') setContextMode(value) }} />
           </Field>
           {contextMode === 'retrieval' && <Alert>Adapter-enforced retrieval, not a native CLI hook. Live mode retrieves sources, injects a bounded packet and makes one response call. Assessment runs separately; no verified mastery is written.</Alert>}
           {mode === 'live' && contextMode === 'retrieval' && <p className="m-0 text-xs text-ink-soft">Claude: tools off. Codex: read-only, shell/delegation/web disabled. AGY: plan/sandbox restrictions, not a hard tools-off guarantee.</p>}
-          {contextMode === 'current_turn' && <Alert title="Two-phase POC · not a native CLI hook">Live mode uses two independent CLI invocations: propose 0–5 concept IDs, then answer with the validated Learning packet. Background normalization is deterministic and does not change mastery. Fixture mode simulates this flow without paid calls.</Alert>}
-          <p className="m-0 text-sm">{mode === 'fixture' ? 'Fixture simulation: synthetic assistant response; no provider CLI is called.' : `Live CLI: calls the selected provider using ${contextMode === 'retrieval' ? 'local retrieval and cached assessments' : contextMode === 'current_turn' ? 'the current message classification' : 'the chosen fixture'}.`}</p>
-          {mode === 'live' && <p className="m-0 text-xs text-ink-soft">{contextMode === 'retrieval' ? 'One response call; no classifier call. Missing or unavailable Learning context does not block chat. New messages are archived in the background.' : contextMode === 'current_turn' ? 'Current-turn POC: Codex runner, Luna / medium for both calls; shell/delegation/web disabled. The frozen fixture below is only a reusable example prompt.' : 'Live uses the stored fixture lookup; select an empty fixture for a none result. Claude: tools off. Codex: read-only, shell/delegation/web disabled. AGY: plan/sandbox restrictions, not a hard tools-off guarantee.'}</p>}
-          {selected && <p className="m-0 text-xs text-ink-soft">{mode === 'live' && contextMode === 'current_turn' ? 'Example prompt' : 'Source'} run {selected.runId} · case {selected.caseId} · {selected.matchCount} provisional matches</p>}
+          <p className="m-0 text-sm">{mode === 'fixture' ? 'Fixture simulation: synthetic assistant response; no provider CLI is called.' : `Live CLI: calls the selected provider using ${contextMode === 'retrieval' ? 'local retrieval and cached assessments' : 'the chosen fixture'}.`}</p>
+          {mode === 'live' && <p className="m-0 text-xs text-ink-soft">{contextMode === 'retrieval' ? 'One response call; no classifier call. Missing or unavailable Learning context does not block chat. New messages are archived in the background.' : 'Live uses the stored fixture lookup; select an empty fixture for a none result. Claude: tools off. Codex: read-only, shell/delegation/web disabled. AGY: plan/sandbox restrictions, not a hard tools-off guarantee.'}</p>}
+          {selected && <p className="m-0 text-xs text-ink-soft">Source run {selected.runId} · case {selected.caseId} · {selected.matchCount} provisional matches</p>}
           {fixtures.isLoading && <div className="flex items-center gap-2 text-sm"><Spinner />Loading frozen fixtures…</div>}
           {fixtures.error && <Alert tone="danger" title="Fixture load error">{errorText(fixtures.error)} <Button variant="ghost" size="sm" onClick={() => void fixtures.refetch()}>Retry fixtures</Button></Alert>}
           {!fixtures.isLoading && !fixtures.error && !selected && <Alert tone="warning">No frozen fixture available. Live retrieval does not require one; fixture simulation does.</Alert>}

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:tes
 import { randomUUID } from 'node:crypto'
 import { CamelCasePlugin, Kysely, PostgresDialect, sql } from 'kysely'
 import { Pool } from 'pg'
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import { LearningSemanticIndexService, VECTORLESS_ACCEPTED_REASON, VECTORLESS_REASON, VECTORLESS_WITH_CONTENT_REASON, isContentFree, vectorlessOperationChunks } from './learning-semantic-index-service.js'
 
 /**

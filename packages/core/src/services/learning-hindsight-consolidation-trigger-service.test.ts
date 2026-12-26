@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:tes
 import { CamelCasePlugin, Kysely, PostgresDialect, sql } from 'kysely'
 import { Pool } from 'pg'
 
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import { LearningHindsightConsolidationTriggerService, type CompletedFactProjection } from './learning-hindsight-consolidation-trigger-service.js'
 
 const databaseUrl = process.env.LEARNING_CONSOLIDATION_TRIGGER_TEST_DATABASE_URL

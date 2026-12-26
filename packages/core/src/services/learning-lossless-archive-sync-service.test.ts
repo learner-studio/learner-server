@@ -8,7 +8,7 @@ import { Database } from 'bun:sqlite'
 import { CamelCasePlugin, Kysely, PostgresDialect, sql } from 'kysely'
 import { Pool } from 'pg'
 
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import type { LosslessArchiveInventoryConfig } from '../lib/learning/lossless-archive-files.js'
 import { LearningLosslessArchiveService } from './learning-lossless-archive-service.js'
 import { LearningLosslessArchiveSyncService, losslessMatchExclusions, planLosslessArchiveSources } from './learning-lossless-archive-sync-service.js'

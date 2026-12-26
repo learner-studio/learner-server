@@ -498,7 +498,7 @@ async function main() {
     must(token.status === 200, `device/token -> ${token.status}`)
     const bearer = { authorization: `Bearer ${token.body.access_token}` }
     const refused: string[] = []
-    for (const [name, input] of [['getPairingEndpoints', { clientId: 'e2e-session' }], ['getLearnerDesktopStatus', {}], ['recordAppHeartbeat', { clientId: 'e2e-session', appVersion: 'e2e', captureState: 'off', outboxDepth: 0, detail: {} }]] as const) {
+    for (const [name, input] of [['getPairingEndpoints', { clientId: 'e2e-session' }], ['getLearnerDesktopStatus', {}], ['recordAppHeartbeat', { clientId: 'e2e-session', appVersion: 'e2e', captureState: 'stopped', outboxDepth: 0, detail: {}, pairing: { apiUrlInUse: BASE } }]] as const) {
       const r = await rpc(name, input, bearer)
       must(r.status === 401 || r.status === 403, `${name} with the device session -> ${r.status}`)
       refused.push(`${name} ${r.status}`)
@@ -719,8 +719,7 @@ async function main() {
     const code = await requestCode('e2e-probe-9', REMOTE)
     const blocked: string[] = []
     for (const [path, method] of [['/api/auth/get-session', 'GET'], [`/api/auth/device?user_code=${code.user_code}`, 'GET'], ['/api/auth/device/approve', 'POST'],
-      ['/api/auth/device/deny', 'POST'], ['/api/auth/sign-in/switch-virtual-user', 'POST'], ['/api/auth/sign-in/virtual-user', 'POST'], ['/api/auth/api-key/create', 'POST'],
-      ['/api/learning/graph', 'GET']] as const) {
+      ['/api/auth/device/deny', 'POST'], ['/api/auth/sign-in/switch-virtual-user', 'POST'], ['/api/auth/sign-in/virtual-user', 'POST'], ['/api/auth/api-key/create', 'POST'],] as const) {
       const viaNginx = await http(`${REMOTE}${path}`, { method, ...(method === 'POST' ? { body: {} } : {}) })
       must(viaNginx.status === 404 && typeof viaNginx.body === 'string' && viaNginx.body.includes('nginx'), `${method} ${path} through nginx -> ${viaNginx.status}`)
       blocked.push(path.split('?')[0]!)

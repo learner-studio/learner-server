@@ -18,8 +18,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('learner-desktop pairing (learne
   const endpoints = resolveEndpoints({ port: 3010, servesWeb: false, publicApiUrl: 'https://h.example.org/learner-api', growthbookUrl: 'https://gb.example.org', growthbookApiUrl: 'https://gb.example.org/api' })
   const services = { config: { endpoints } } as never
   const device = (clientId: string) => ({ userId: `u-${clientId}`, email: deviceEmail(clientId), scopes: ['device'] })
-  const beat = (pairing?: Report) => call(recordAppHeartbeat, services, heartbeatInput(pairing) as never, { session: device(ID) } as never)
-  const heartbeatInput = (pairing?: Report) => ({ clientId: ID, appVersion: '1.0', captureState: 'recording' as const, outboxDepth: 0, detail: {}, ...(pairing ? { pairing } : {}) })
+  const beat = (pairing: Report) => call(recordAppHeartbeat, services, heartbeatInput(pairing) as never, { session: device(ID) } as never)
+  const heartbeatInput = (pairing: Report) => ({ clientId: ID, appVersion: '1.0', captureState: 'recording' as const, outboxDepth: 0, detail: {}, pairing })
   const ask = (clientId = ID, session = device(ID)) => call(getPairingEndpoints, services, { clientId }, { session } as never)
   const clean = () => metaDbQuery(`DELETE FROM learner_desktop_devices WHERE client_id = ANY($1)`, [[ID, OTHER]])
   beforeEach(clean)
@@ -36,18 +36,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('learner-desktop pairing (learne
 
   test('a heartbeat echoes endpointsVersion; its report is stored and compared', async () => {
     const version = endpointsVersion(endpoints)
-    expect(await beat()).toMatchObject({ endpointsVersion: version })
-    expect((await ask()).device.pairingState).toBe('unknown')
-
     const report = { apiUrlInUse: 'https://h.example.org/learner-api', endpointsVersionHeld: null, hostname: 'mac', services: [{ name: 'screenpipe', url: 'http://localhost:3030' }] }
-    await beat(report)
+    expect(await beat(report)).toMatchObject({ endpointsVersion: version })
     const stale = await ask()
     expect(stale.device).toMatchObject({ pairingState: 'stale', lastPairing: report, lastPairingAt: expect.any(String) })
 
     await beat({ ...report, endpointsVersionHeld: version })
-    expect((await ask()).device.pairingState).toBe('ok')
-    // A later heartbeat without a report keeps the last one (older clients send none).
-    await beat()
     expect((await ask()).device.pairingState).toBe('ok')
 
     await beat({ ...report, apiUrlInUse: 'http://127.0.0.1:3010', endpointsVersionHeld: version })
@@ -56,11 +50,5 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('learner-desktop pairing (learne
 
   test('only the device itself may ask, and only about itself', async () => {
     await expect(Promise.resolve().then(() => ask(OTHER))).rejects.toBeInstanceOf(ForbiddenError)
-  })
-
-  test('a stored report that no longer parses is treated as none', async () => {
-    await beat()
-    await metaDbQuery(`UPDATE learner_desktop_devices SET pairing = '{"apiUrlInUse":"not a url"}'::jsonb, pairing_reported_at = now() WHERE client_id = $1`, [ID])
-    expect((await ask()).device).toEqual({ pairingState: 'unknown', lastPairing: null, lastPairingAt: null })
   })
 })

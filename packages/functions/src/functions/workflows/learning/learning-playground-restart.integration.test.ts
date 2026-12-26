@@ -23,7 +23,7 @@ describe.skipIf(!url)('playground response after a restart (learner_playground_t
     const requestId = `restart-${randomUUID()}`, userId = 'playground-restart-test', prompt = 'Say hello.'
     await q(`INSERT INTO learning_playground_response_attempts(request_id,user_id,input_hash,reserved_at) VALUES($1,$2,$3,now() - interval '1 hour')`,
       [requestId, userId, assessmentHash({ userId, provider: 'codex', prompt })])
-    return { mode: 'live', provider: 'codex', contextMode: 'retrieval', requestId, userId, scenario: 'normal', lookup: { prompt, invocationCount: 0, matches: [], decision: 'none' } }
+    return { mode: 'live', provider: 'codex', contextMode: 'retrieval', requestId, userId, scenario: 'normal', lookup: { prompt, matches: [], decision: 'none' } }
   }
   const run = (input: unknown) => respondLearningPlaygroundStep.func({} as never, input as never, {} as never)
   const withEnv = async <T>(env: Record<string, string>, f: () => Promise<T>) => {

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { sql, type Kysely } from 'kysely'
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import { LearningExposureObservation, QueryLearningExposureInput, QueryLearningExposureOutput, QueryLearningExposureExchangesOutput, type ExposureObservation } from '../lib/learning/learning-exposure-schemas.js'
 
 export const exposureIsVisible = (value: ExposureObservation): boolean => {

@@ -157,7 +157,7 @@ export const RecordAppHeartbeatInput = z.object({
   lastSentAt: IsoInstant.nullable().optional(),
   lastVaultExportAt: IsoInstant.nullable().optional(),
   detail: z.record(z.string(), z.unknown()).default({}),
-  pairing: PairingReport.optional(),
+  pairing: PairingReport,
 })
 export const RecordAppHeartbeatOutput = z.object({ serverTime: z.string(), endpointsVersion: z.string() })
 

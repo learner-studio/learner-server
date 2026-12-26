@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { CompleteAgyLearningTurnInput } from '@learner/contract'
 import { sql, type Kysely } from 'kysely'
 import type { z } from 'zod'
-import type { DB } from '../../types/db.types.js'
+import type { DB } from '../../db/db.types.js'
 
 /** One authenticated RPC and one same-UID worker replay share the same write. */
 export async function saveAgyCompletion(db: Kysely<DB>, input: z.infer<typeof CompleteAgyLearningTurnInput>) {

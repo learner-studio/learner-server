@@ -113,11 +113,10 @@ async function gate(runtime: string) {
       } finally { await ok('clearReadAiWebhook', {}) }
       webhookDetail = 'webhook 401 + test delivery'
     }
-    const graph = await fetch(`${BASE}/api/learning/graph`, { headers: { 'x-api-key': KEY! } })
-    check(graph.status === 200, `GET /api/learning/graph -> ${graph.status}`)
+    await ok('getLearningGraph', {})
     const spa = await fetch(`${BASE}/learner`)
     check(spa.status === 200 && (await spa.text()).includes('<div id="root">'), `SPA fallback -> ${spa.status}`)
-    pass('api', `health ok, ${catalog.catalog.length} catalog concepts, 401/404 as expected (RPC + machine route), ${webhookDetail}, REST + SPA served`)
+    pass('api', `health ok, ${catalog.catalog.length} catalog concepts, 401/404 as expected (RPC + machine route), ${webhookDetail}, SPA served`)
 
     // --- remote transcript upload: offset-addressed, replay-safe -------------
     const line = (n: number) => `${JSON.stringify({ type: 'user', n })}\n`

@@ -13,17 +13,12 @@ import { assertLearningLocalMvpEnabled } from '@learner/core/lib/runtime-flags.j
 import {
   LearningPlaygroundNormalizationInput,
   LearningPlaygroundNormalizationOutput,
-  LearningPlaygroundProposal,
   LearningPlaygroundWorkflowInput,
   LearningPlaygroundLookupOutput,
   LearningPlaygroundResponseInput,
   LearningPlaygroundResponseOutput,
-  PLAYGROUND_LIVE_EFFORT,
-  PLAYGROUND_LIVE_MODEL,
   playgroundPrompt,
-  playgroundProposalPrompt,
   readPlaygroundFixtures,
-  resolveCurrentTurnLookup,
   resolvePlaygroundLookup,
 } from '@learner/core/lib/learning/learning-playground.js'
 
@@ -49,38 +44,11 @@ export const lookupLearningPlaygroundStep = pikkuSessionlessFunc({
         return { ...lookup, prompt: playgroundPrompt({ ...input, lookup }) }
       }
     }
-    if (input.contextMode === 'current_turn' && input.mode === 'live') {
-      const proposalPrompt = playgroundProposalPrompt(input)
-      const proposalSchema = z.toJSONSchema(LearningPlaygroundProposal)
-      const started = Date.now()
-      try {
-        const result = await runCliAgent({
-          agent: AGENTS.CODEX,
-          model: PLAYGROUND_LIVE_MODEL,
-          reasoning: PLAYGROUND_LIVE_EFFORT,
-          prompt: proposalPrompt,
-          outputSchema: proposalSchema,
-          chatOnly: true,
-          timeoutSec: 90,
-          killMs: 90_000,
-          observer: createCliObserver({ userId: input.userId, label: `learning-playground:${input.requestId}:proposal` }),
-        })
-        const proposal = LearningPlaygroundProposal.parse(JSON.parse(String(result.stdout)))
-        const lookup = resolveCurrentTurnLookup(input, proposal, executionFrom(result))
-        return { ...lookup, proposalPrompt, proposalSchema, prompt: playgroundPrompt({ ...input, lookup }) }
-      } catch {
-        const lookup = resolveCurrentTurnLookup(input, null, undefined, 'Current-turn classification failed or timed out; continuing without Learning context.', Date.now() - started)
-        return { ...lookup, proposalPrompt, proposalSchema, prompt: playgroundPrompt({ ...input, lookup }) }
-      }
-    }
     try {
       const fixtures = await readPlaygroundFixtures()
       const fixture = fixtures.find((entry) => entry.fixtureId === input.fixtureId)
       if (!fixture) throw new Error('Unknown playground fixture')
       const lookup = resolvePlaygroundLookup(input, fixture.classification)
-      // Fixture simulation remains fixture-sourced even when the caller is
-      // exercising the current-turn UI selection. The requested mode must not
-      // rewrite where the classification actually came from.
       return { ...lookup, prompt: playgroundPrompt({ ...input, lookup }) }
     } catch {
       const lookup = resolvePlaygroundLookup(input, null)
@@ -107,16 +75,15 @@ export const respondLearningPlaygroundStep = pikkuSessionlessFunc({
       const started = Date.now()
       let responseReceipt: Receipt
       try {
-        const currentTurn = input.contextMode === 'current_turn'
-        const result = await runCliAgent({ agent: currentTurn ? AGENTS.CODEX : { codex: AGENTS.CODEX, claude: AGENTS.CLAUDE, agy: AGENTS.AGY }[provider], model: currentTurn ? PLAYGROUND_LIVE_MODEL : undefined, prompt: lookup.prompt, chatOnly: true, reasoning: currentTurn ? PLAYGROUND_LIVE_EFFORT : 'medium', timeoutSec: 90, killMs: 90_000,
+        const result = await runCliAgent({ agent: { codex: AGENTS.CODEX, claude: AGENTS.CLAUDE, agy: AGENTS.AGY }[provider], prompt: lookup.prompt, chatOnly: true, reasoning: 'medium', timeoutSec: 90, killMs: 90_000,
           observer: createCliObserver({ userId: input.userId, label: `learning-playground:${input.requestId}` }),
         })
         if (typeof result.stdout !== 'string' || !result.stdout.trim()) throw new Error('Empty CLI response')
-        responseReceipt = { mode, provider, response: String(result.stdout), outcome: 'response' as const, error: null, execution: executionFrom(result), invocationCount: lookup.invocationCount + 1, durationMs: Date.now() - started }
+        responseReceipt = { mode, provider, response: String(result.stdout), outcome: 'response' as const, error: null, execution: executionFrom(result), invocationCount: 1, durationMs: Date.now() - started }
       } catch {
         // Raw runner errors can contain stderr, paths, and auth material. The
         // shared runner retains operational telemetry; the browser gets a code.
-        responseReceipt = { mode, provider, response: null, outcome: 'provider_error' as const, error: 'Live CLI failed; inspect shared CLI telemetry for the provider failure.', invocationCount: lookup.invocationCount + 1, durationMs: Date.now() - started }
+        responseReceipt = { mode, provider, response: null, outcome: 'provider_error' as const, error: 'Live CLI failed; inspect shared CLI telemetry for the provider failure.', invocationCount: 1, durationMs: Date.now() - started }
       }
       return responseReceipt
     }

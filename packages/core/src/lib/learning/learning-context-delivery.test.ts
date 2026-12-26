@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
-import { learningContextParts, learningNativeHookOutput, learningCliPrompt } from './learning-context-delivery.js'
-import { liveCatalogContexts, liveFeedbackInlineControl } from './learning-live-hook.js'
+import { learningContextParts, learningNativeHookOutput, learningCliPrompt } from '@learner/contract/learning/learning-context-delivery.js'
+import { liveCatalogContexts, liveFeedbackInlineControl } from '@learner/contract/learning/learning-live-hook.js'
 import { LIVE_CATALOG, LIVE_CATALOG_VERSION } from './learning-live-catalog.js'
 import { LIVE_FEEDBACK_INSTRUCTIONS } from './learning-live-feedback.js'
 import { AGENTS } from '@learner/llm/lib/cli/cli-agents.js'

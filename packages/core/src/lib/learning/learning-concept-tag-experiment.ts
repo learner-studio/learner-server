@@ -3,8 +3,8 @@ export function tagCanonical(value:unknown):string {const normalize=(v:unknown):
 export const tagHash=(value:unknown)=>createHash('sha256').update(tagCanonical(value)).digest('hex')
 export type Concept={id:string;ref:string;title:string;domain:string}
 export type TagCase={id:string;text:string;context:Array<{role:'user'|'assistant';text:string}>;gold:string[]}
-export type TagArm='jev-mock'|'baseline-mock'|'jev-live'|'baseline-import'
-export type TagManifest={modelSelection?:import('@learner/llm/lib/llm/model-catalog.js').AppModelSelection;providerMode:'mock'|'live';synthetic:boolean;historical?:any;curriculumId:string;concepts:Concept[];cases:TagCase[];arms:TagArm[];name:string;code:Record<string,string>;threshold:number}
+export type TagArm='jev-mock'|'baseline-mock'|'jev-live'
+export type TagManifest={modelSelection?:import('@learner/llm/lib/llm/model-catalog.js').AppModelSelection;providerMode:'mock'|'live';synthetic:boolean;curriculumId:string;concepts:Concept[];cases:TagCase[];arms:TagArm[];name:string;code:Record<string,string>;threshold:number}
 export function scoreTags(gold:string[],predicted:string[],valid:boolean){
  const g=new Set(gold),p=new Set(valid?predicted:[])
  const tp=[...p].filter(id=>g.has(id)).length,fp=p.size-tp,fn=g.size-tp

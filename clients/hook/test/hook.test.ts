@@ -173,7 +173,7 @@ describe('AGY native output', () => {
 
     const alarm = 'Reactive grading alarm: Grading stuck.'
     const warned = await submit('How does a tree index work?', null, {
-      LEARNER_HOOK_TEST_BEGIN_RESPONSE: JSON.stringify({ catalogVersion: CATALOG.catalogVersion, catalog: null, instructions: 'Teach.', recentFeedback: [], alerts: [alarm] }),
+      LEARNER_HOOK_TEST_BEGIN_RESPONSE: JSON.stringify({ catalogVersion: CATALOG.catalogVersion, catalog: null, instructions: 'Teach.', recentFeedback: [], alerts: [alarm], alertKey: 'alarm:new' }),
     })
     assertNative(warned.output, 'LEARNING LIVE FEEDBACK')
     expect(warned.stderr).toContain(alarm)
@@ -208,14 +208,14 @@ describe('Codex provider', () => {
 })
 
 describe('operator alarms ride on the begin packet', () => {
-  const packet = (alerts?: string[], alertKey?: string) => JSON.stringify({ catalogVersion: CATALOG.catalogVersion, catalog: null, instructions: 'Teach.', recentFeedback: [], ...(alerts ? { alerts } : {}), ...(alertKey ? { alertKey } : {}) })
+  const packet = (alerts: string[] = [], alertKey: string | null = null) => JSON.stringify({ catalogVersion: CATALOG.catalogVersion, catalog: null, instructions: 'Teach.', recentFeedback: [], alerts, alertKey })
   test('an alert from the server is shown to the person as a system message; the model context is the same (review S2)', async () => {
     await withDir(async (dir) => {
       const quiet = await hook(dir, { prompt: 'why does the index help?' }, { env: { LEARNER_HOOK_TEST_BEGIN_RESPONSE: packet() } })
       expect(quiet.systemMessage).toBeUndefined()
       expect(quiet.hookSpecificOutput?.additionalContext).toContain('LEARNING LIVE FEEDBACK')
       const alarm = 'Reactive grading alarm (stall check at 2026-11-11T12:00:00.000Z): Grading stuck since X.'
-      const loud = await hook(dir, { prompt: 'why does the index help?' }, { env: { LEARNER_HOOK_TEST_BEGIN_RESPONSE: packet([alarm]) } })
+      const loud = await hook(dir, { prompt: 'why does the index help?' }, { env: { LEARNER_HOOK_TEST_BEGIN_RESPONSE: packet([alarm], 'alarm:new') } })
       expect(loud.systemMessage).toBe(`⚠ Learner: ${alarm}`)
       expect(loud.hookSpecificOutput?.additionalContext).not.toContain('Reactive grading')
       expect(loud.hookSpecificOutput?.additionalContext?.split('\n')[0]).toBe(quiet.hookSpecificOutput?.additionalContext?.split('\n')[0])
@@ -223,16 +223,13 @@ describe('operator alarms ride on the begin packet', () => {
   })
   test('an alarm state is shown once, not on every prompt; a new state is shown again (round-2 N-S3)', async () => {
     await withDir(async (dir) => {
-      const send = (alerts: string[], key?: string) => hook(dir, { prompt: 'why does the index help?' }, { env: { LEARNER_HOOK_TEST_BEGIN_RESPONSE: packet(alerts, key) } })
+      const send = (alerts: string[], key: string) => hook(dir, { prompt: 'why does the index help?' }, { env: { LEARNER_HOOK_TEST_BEGIN_RESPONSE: packet(alerts, key) } })
       const alarm = 'Reactive grading alarm (stall check at 2026-11-11T12:15:00.000Z, red since 2026-11-11T12:00:00.000Z): Grading stuck.'
       expect((await send([alarm], 'alarm:2026-11-11T12:00:00.000Z')).systemMessage).toBe(`⚠ Learner: ${alarm}`)
       const again = await send([alarm.replace('12:15', '12:30')], 'alarm:2026-11-11T12:00:00.000Z')
       expect(again.systemMessage).toBeUndefined()
       expect(again.hookSpecificOutput?.additionalContext).toContain('LEARNING LIVE FEEDBACK')
       expect((await send(['Reactive grading is unmonitored.'], 'alarm:2026-11-11T12:00:00.000Z|unmonitored:2026-11-11T12:30:00.000Z')).systemMessage).toBe('⚠ Learner: Reactive grading is unmonitored.')
-      // A packet with no key (an older server) shows every time.
-      expect((await send([alarm])).systemMessage).toBe(`⚠ Learner: ${alarm}`)
-      expect((await send([alarm])).systemMessage).toBe(`⚠ Learner: ${alarm}`)
     })
   })
   test('an unchanged alarm state is shown again once 24 h passed since it was last shown, then quiet again (round-3 R3-S2, H1)', async () => {

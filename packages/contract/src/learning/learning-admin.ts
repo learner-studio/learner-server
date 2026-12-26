@@ -154,7 +154,7 @@ export const PlaygroundProvider = z.enum(['codex', 'claude', 'agy'])
 export const PlaygroundScenario = z.enum(['influence', 'none', 'abstain', 'empty', 'malformed', 'timeout', 'service_error', 'cli_error'])
 export const StartLearningPlaygroundTurn = z.object({
   fixtureId: z.string().min(1).max(200), provider: PlaygroundProvider, mode: z.enum(['live', 'fixture']),
-  contextMode: z.enum(['fixture', 'current_turn', 'retrieval']).optional(), foundationFirst: z.boolean().optional(),
+  contextMode: z.enum(['fixture', 'retrieval']), foundationFirst: z.boolean().optional(),
   conversationId: z.string().uuid().optional(), scenario: PlaygroundScenario, message: z.string().trim().min(1).max(6000),
   history: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(6000) })).max(8).optional(),
   requestId: z.string().uuid(),

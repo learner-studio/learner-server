@@ -102,7 +102,7 @@ describe.skipIf(!migrated)('pairing and CI test devices (learner_test)', () => {
       (SELECT count(*)::int FROM learning_notification_feedback f JOIN learning_concept_assessment_runs r USING (run_id) WHERE r.user_id = $1) AS feedback,
       (SELECT count(*)::int FROM learning_concept_assessment_replicate_summaries s JOIN learning_concept_assessment_runs r USING (run_id) WHERE r.user_id = $1) AS summaries,
       (SELECT count(*)::int FROM learner_desktop_devices WHERE client_id = $2) AS devices`, [userId, clientId])).rows[0]!
-  const beat = (session: Session, clientId: string) => call(recordAppHeartbeat, services, { clientId, appVersion: 't', captureState: 'recording', outboxDepth: 0, detail: {} }, ctx(session))
+  const beat = (session: Session, clientId: string) => call(recordAppHeartbeat, services, { clientId, appVersion: 't', captureState: 'recording', outboxDepth: 0, detail: {}, pairing: { apiUrlInUse: 'http://127.0.0.1:3010', services: [] } }, ctx(session))
   const removeDevice = async (clientId: string) => {
     const userId = await userIdOf(clientId)
     await metaDbQuery(`DELETE FROM learner_desktop_devices WHERE client_id = $1`, [clientId])

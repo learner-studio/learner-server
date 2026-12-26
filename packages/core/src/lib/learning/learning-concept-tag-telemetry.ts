@@ -16,7 +16,6 @@ export function tagObservation(row:any,caseId:string,arm:string,r:any){
 const definitions=[['message_f1','NUMERIC',1],['exact_match','BOOLEAN',1],['valid_result','BOOLEAN',1],['no_match_spurious','BOOLEAN',1],['tp','NUMERIC',undefined],['fp','NUMERIC',undefined],['fn','NUMERIC',undefined],['service_latency_ms','NUMERIC',undefined],['queue_wait_ms','NUMERIC',undefined],['end_to_end_ms','NUMERIC',undefined]] as const
 export async function setupTagLangfuse(runId:string){
  const row=await tagRun(runId),m=row.manifest
- if(m.historical)return (await import('./learning-concept-tag-historical-telemetry.js')).setupHistorical(row)
  let dataset
  try{dataset=await api(`/api/public/v2/datasets/${encodeURIComponent(m.name)}`)}catch(e){if(!(e instanceof Error)||!e.message.endsWith('(404)'))throw e;dataset=await api('/api/public/v2/datasets','POST',{name:m.name,description:m.providerMode==='live'?'Real pinned Jev on synthetic messages. E2E only, no comparison.':'Synthetic messages and mock endpoint responses. No real provider benchmark.',metadata:{providerMode:m.providerMode,synthetic:true,manifestHash:tagHash(m)}})}
  if(dataset.metadata?.manifestHash!==tagHash(m))throw new Error('Dataset manifest mismatch')
@@ -38,10 +37,9 @@ export async function setupTagLangfuse(runId:string){
 export async function exportTagItem(runId:string,caseId:string,arm:TagArm){
  const row=await tagRun(runId,caseId,arm),item=row.items.find(i=>i.case_id===caseId&&i.arm===arm)
  if(!item?.receipt||!row.dataset_id)throw new Error('Receipt and dataset required before telemetry')
- if(row.manifest.historical)return (await import('./learning-concept-tag-historical-telemetry.js')).exportHistorical(row,caseId,arm)
  const p=tagObservation(row,caseId,arm,item.receipt),outboxIds:string[]=[]
- if(!['pending','queued','sent'].includes(item.export_state))return {traceId:p.ids.traceId,state:item.export_state,outboxIds}
- if(item.export_state!=='sent')outboxIds.push((await api('/api/public/otel/v1/traces','POST',p.payload)).id)
+ if(!['pending','queued'].includes(item.export_state))return {traceId:p.ids.traceId,state:item.export_state,outboxIds}
+ outboxIds.push((await api('/api/public/otel/v1/traces','POST',p.payload)).id)
  const c=row.manifest.cases.find(c=>c.id===caseId)!,r=item.receipt as TagReceipt
  const scores={...scoreTags(c.gold,r.ids,r.valid),service_latency_ms:r.latencyMs,queue_wait_ms:r.queueWaitMs,end_to_end_ms:r.endToEndMs}
  for(const [key,value]of Object.entries(scores))outboxIds.push((await api('/api/public/scores','POST',{id:tagHash([runId,caseId,arm,key]).slice(0,32),traceId:p.ids.traceId,observationId:p.ids.spanId,name:`concept_tags_v1.${key}`,value,dataType:definitions.find(d=>d[0]===key)![1],configId:row.score_configs[key],environment:'learning-dev',comment:row.manifest.providerMode==='live'?'Synthetic source, real Jev HTTP service latency. Not a benchmark.':'Synthetic fixture result. Measured mock-boundary latency, not model latency.'})).id)

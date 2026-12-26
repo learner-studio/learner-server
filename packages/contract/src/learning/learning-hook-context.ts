@@ -10,9 +10,9 @@ export const LearningHookContextOutput = z.object({
   datasetTag:z.literal('dev1'),experimentId:z.string().uuid().nullable(),foundationFirst:z.boolean(),
   policyRevision:z.enum(['foundation-first-v1','task-teaching-v2']),durationMs:z.number(),requestId:z.string().uuid(),
   /** Operator alarms, as on the live-feedback begin packet: a default install (liveFeedback off) gets them here (round-4 S5). */
-  alerts:z.array(z.string()).default([]),
+  alerts:z.array(z.string()),
   /** Identifies the alarm state: the hook shows an alert once per key, then every 24 h. */
-  alertKey:z.string().nullable().default(null),
+  alertKey:z.string().nullable(),
 })
 export function claudeLearningContext(value: unknown) {
   const result=LearningHookContextOutput.safeParse(value)

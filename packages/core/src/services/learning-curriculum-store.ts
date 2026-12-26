@@ -2,7 +2,7 @@ import type { Kysely } from 'kysely'
 import { jsonbValue } from '@pikku/kysely-postgres'
 import { z } from 'zod'
 
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import {
   LearningGraphSchema,
   LearningProvenanceSchema,

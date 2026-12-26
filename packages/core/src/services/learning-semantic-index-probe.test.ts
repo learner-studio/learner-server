@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { CamelCasePlugin, Kysely, PostgresDialect, sql } from 'kysely'
 import { Pool } from 'pg'
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import { LearningExposureObservation } from '../lib/learning/learning-exposure-schemas.js'
 import { canonicalSemanticMessage, LEARNING_SEMANTIC_BANK, semanticHash, tokenizeSemanticTexts } from '../lib/learning/learning-semantic-index.js'
 import { LearningLosslessArchiveService } from './learning-lossless-archive-service.js'

@@ -7,8 +7,8 @@ test('durable result is ready before remote telemetry; queued is not delivered',
  assert.equal(r.resultReady,true);assert.equal(r.telemetryState,'queued');assert.equal(r.auditState,'pending')
  assert.equal(tagReadiness(row(),[{state:'delivered',id:'o'}],['o']).telemetryState,'delivered')
 })
-test('missing exact outbox rows and partial journals cannot claim completion',()=>{
- const r=row();r.items[0].receipt={chunkJournal:true,complete:false}
+test('a missing receipt or outbox row cannot claim completion',()=>{
+ const r=row();r.items[0].receipt=null
  assert.equal(tagReadiness(r,[],['missing']).resultReady,false)
  assert.equal(tagReadiness(row(),[],['missing']).telemetryState,'pending')
  assert.equal(tagReadiness(row(),[{id:'o',state:'dead'}],['o']).telemetryState,'failed')

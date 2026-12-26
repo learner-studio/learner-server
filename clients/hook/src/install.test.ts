@@ -80,16 +80,15 @@ describe('install.ts', () => {
     try { await mkdir(join(dir, '.claude'), { recursive: true }); await body(dir) } finally { await rm(dir, { recursive: true, force: true }) }
   }
 
-  test('wires user-level settings, moves an old project-level install out, and is idempotent', () => withHome(async (dir) => {
-    const user = join(dir, '.claude/settings.json'); const local = join(dir, '.claude/settings.local.json')
+  test('wires user-level settings and is idempotent', () => withHome(async (dir) => {
+    const user = join(dir, '.claude/settings.json')
     await writeFile(user, JSON.stringify({ model: 'x', hooks: { PreToolUse: [FOREIGN] } }), { mode: 0o644 })
-    await writeFile(local, JSON.stringify({ outputStyle: 'Explanatory', ...withLearnerPermissions(withLearnerHooks({}, COMMAND), COMMAND) }))
     const secret = 'device-key-that-must-not-appear'
-    const first = await run(dir, ['--remove-from', local, '--server-url', 'https://learner.example/learner-api', '--key-command-json', JSON.stringify(['/bin/echo', secret])])
+    const first = await run(dir, ['--server-url', 'https://learner.example/learner-api', '--key-command-json', JSON.stringify(['/bin/echo', secret])])
     expect(first.stderr).toBe(''); expect(first.exit).toBe(0)
     expect(first.stdout).not.toContain(secret)
     const report = JSON.parse(first.stdout)
-    expect(report).toMatchObject({ installed: true, changed: true, removedFrom: [local] })
+    expect(report).toMatchObject({ installed: true, changed: true })
 
     const settings = await json(user)
     expect(settings.model).toBe('x'); expect(settings.hooks.PreToolUse).toEqual([FOREIGN])
@@ -99,7 +98,6 @@ describe('install.ts', () => {
     expect(report.command).toEndWith('clients/hook/src/index.ts')
     expect((await stat(user)).mode & 0o777).toBe(0o644)
     expect(await json(`${user}.bak-learner`)).toEqual({ model: 'x', hooks: { PreToolUse: [FOREIGN] } })
-    expect(await json(local)).toEqual({ outputStyle: 'Explanatory' })
 
     const config = await json(join(dir, '.claude/learning-hook.json'))
     expect(config).toEqual({ foundationFirst: true, timeoutMs: 2500, liveFeedback: true, serverUrl: 'https://learner.example/learner-api', keyCommand: ['/bin/echo', secret], submitCommand: `${report.command} --submit` })
@@ -107,8 +105,8 @@ describe('install.ts', () => {
     expect(await readFile(join(dir, '.claude/commands/learner-off.md'), 'utf8')).toContain('learner-toggle:off')
     expect((await stat(join(dir, '.claude/learner-hook-traces'))).mode & 0o777).toBe(0o700)
 
-    const second = await run(dir, ['--remove-from', local])
-    expect(JSON.parse(second.stdout)).toMatchObject({ installed: true, changed: false, removedFrom: [] })
+    const second = await run(dir, [])
+    expect(JSON.parse(second.stdout)).toMatchObject({ installed: true, changed: false })
     expect(await json(user)).toEqual(settings)
     expect(await json(join(dir, '.claude/learning-hook.json'))).toEqual(config) // a later run without flags keeps the connection
   }))

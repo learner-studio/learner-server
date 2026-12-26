@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { deriveLearningHookHealth, parseLearnerToggle, sessionFromTranscript } from './learning-hook-health.js'
+import { deriveLearningHookHealth, parseLearnerToggle, sessionFromTranscript } from '@learner/contract/learning/learning-hook-health.js'
 
 const now = new Date('2026-10-21T13:00:00Z')
 const at = (minutesAgo: number) => new Date(now.getTime() - minutesAgo * 60_000)

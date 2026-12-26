@@ -1,11 +1,9 @@
 import { z } from 'zod'
 import { LIVE_FEEDBACK_INSTRUCTIONS } from '@learner/contract/learning/learning-teaching-policy.js'
 import { LIVE, LIVE_CATALOG_VERSION, type LiveCatalog } from './learning-live-catalog.js'
-import { CLASSIFIER_V6_CATALOG, CLASSIFIER_V6_CATALOG_HASH } from './learning-classifier-v6.js'
-import { LearningHookContextOutput } from './learning-hook-context.js'
+import { LearningHookContextOutput } from '@learner/contract/learning/learning-hook-context.js'
 
 export { LIVE_CATALOG, LIVE_CATALOG_VERSION } from './learning-live-catalog.js'
-const legacyIds = new Set(CLASSIFIER_V6_CATALOG.map(item=>item.id))
 // The previous host's JSON-schema type generator emits an impossible index signature for
 // additionalProperties:false. Preserve strict runtime validation explicitly.
 function rejectExtraKeys(value:Record<string,unknown>,allowed:readonly string[],ctx:z.RefinementCtx) {
@@ -50,7 +48,7 @@ export const SubmitLearningTurnFeedbackInput=liveSchemas.SubmitLearningTurnFeedb
 export type BeginLearningFeedbackTurnInput=z.infer<typeof BeginLearningFeedbackTurnInput>
 export type SubmitLearningTurnFeedbackInput=z.infer<typeof SubmitLearningTurnFeedbackInput>
 export const RecentLiveFeedback=liveSchemas.RecentLiveFeedback
-export const BeginLearningFeedbackTurnOutput=z.object({turnId:z.string().uuid(),catalogVersion:z.string(),catalog:z.array(z.object({id:z.string(),title:z.string()})).nullable(),instructions:z.string(),recentFeedback:z.array(RecentLiveFeedback),alerts:z.array(z.string()).default([]),alertKey:z.string().nullable().default(null)})
+export const BeginLearningFeedbackTurnOutput=z.object({turnId:z.string().uuid(),catalogVersion:z.string(),catalog:z.array(z.object({id:z.string(),title:z.string()})).nullable(),instructions:z.string(),recentFeedback:z.array(RecentLiveFeedback),alerts:z.array(z.string()),alertKey:z.string().nullable()})
 export const SubmitLearningTurnFeedbackOutput=z.object({status:z.literal('provisional'),replayed:z.boolean(),guidance:LearningHookContextOutput})
 export type LiveFeedback=z.infer<typeof RecentLiveFeedback>
 export { LIVE_FEEDBACK_INSTRUCTIONS }
@@ -80,10 +78,6 @@ export function validateLiveFeedbackMessage(input:z.infer<typeof SubmitLearningT
   // JSON Schema transport validation cannot execute Zod refinements. Enforce
   // IDs, duplicates and evidence invariants here BEFORE the provisional write.
   schemasFor(catalog).SubmitLearningTurnFeedbackInput.parse(input)
-  // The legacy classifier catalog is a cutover allowance of the shipped catalog only.
-  const accepted=catalog===LIVE?[LIVE_CATALOG_VERSION,CLASSIFIER_V6_CATALOG_HASH]:[catalog.version]
-  if(input.catalogVersion!==storedVersion || !accepted.includes(storedVersion)) throw new Error('Concept catalog changed; initialize this turn again')
-  // Let an already initialized original-catalog turn finish during the additive cutover.
-  if(storedVersion===CLASSIFIER_V6_CATALOG_HASH && [...input.matches.map(match=>match.conceptId),...input.taughtConceptIds].some(id=>!legacyIds.has(id))) throw new Error('Concept was not in this turn catalog')
+  if(input.catalogVersion!==storedVersion || storedVersion!==catalog.version) throw new Error('Concept catalog changed; initialize this turn again')
   for(const match of input.matches) if(!message.includes(match.quote)) throw new Error('Evidence quote must occur verbatim in the current user message')
 }

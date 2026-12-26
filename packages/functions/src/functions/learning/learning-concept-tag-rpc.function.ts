@@ -2,7 +2,6 @@ import {enqueueTagPlan} from '@learner/core/lib/learning/learning-concept-tag-di
 import type {PikkuWorkflowService} from '@pikku/core/workflow'
 import {priorRun} from '../../runtime/start-once.js'
 import {readTagReadiness} from '@learner/core/lib/learning/learning-concept-tag-readiness.js'
-import {executeHistoricalItem} from '@learner/core/lib/learning/learning-concept-tag-historical-runtime.js'
 import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
 import {z} from 'zod'
 import {appModelSelectionSchema,resolveModelCapability} from '@learner/llm/lib/llm/model-catalog.js'
@@ -15,7 +14,7 @@ import {setupTagLangfuse,exportTagItem} from '@learner/core/lib/learning/learnin
 import {verifyTagLangfuse} from '@learner/core/lib/learning/learning-concept-tag-readback.js'
 export const ConceptTagRun=z.object({runId:z.string().uuid()})
 export const ConceptTagStart=ConceptTagRun.extend({curriculumId:z.string().min(1),providerMode:z.enum(['mock','live']),prepareOnly:z.boolean(),paidApproved:z.boolean().default(false),selection:appModelSelectionSchema.optional(),caseLimit:z.number().int().min(1).max(6).optional()})
-export const ConceptTagItem=ConceptTagRun.extend({caseId:z.string(),arm:z.enum(['jev-mock','baseline-mock','jev-live','baseline-import']),jobKey:z.string()})
+export const ConceptTagItem=ConceptTagRun.extend({caseId:z.string(),arm:z.enum(['jev-mock','baseline-mock','jev-live']),jobKey:z.string()})
 export const ConceptTagAny=z.record(z.string(),z.unknown())
 export const ConceptTagJobs=z.object({jobIds:z.array(z.string())})
 export const ConceptTagJob=z.object({jobId:z.string()})
@@ -56,7 +55,6 @@ export const cancelLearningConceptTagExperiment = pikkuFunc({expose:true,scopes:
 export const setupLearningConceptTagStep = pikkuSessionlessFunc({input:ConceptTagRun,output:ConceptTagAny,func:async({},data)=>setupTagLangfuse(data.runId)})
 export const executeLearningConceptTagStep = pikkuSessionlessFunc({input:ConceptTagItem,output:ConceptTagAny,func:async({typesafeDecision},data)=>{
  const row=await tagRun(data.runId,data.caseId,data.arm),c=row.manifest.cases.find(c=>c.id===data.caseId);if(!c)throw new Error('Unknown case')
- if(row.manifest.historical)return executeHistoricalItem(row,data.caseId,data.arm,typesafeDecision)
  if(row.manifest.providerMode==='live'){
  if(data.arm!=='jev-live'||row.manifest.arms.length!==1||row.manifest.cases.length>6)throw new Error('Live budget/arm mismatch')
  if(row.items.some(i=>i.receipt&&!i.receipt.valid))throw new Error('Live probe failed; stop future paid dispatch')
@@ -71,13 +69,13 @@ export const recoverLearningConceptTagExperiment = pikkuFunc({expose:true,scopes
  for(const i of before.items)await exportTagItem(data.runId,i.case_id,i.arm)
  await verifyTagLangfuse(data.runId)
  const after=await tagRun(data.runId)
- return {reservationsBefore:before.items.reduce((n,i)=>n+(i.receipt?.chunkJournal?i.receipt.chunks.length:Number(Boolean(i.reserved_at))),0),reservationsAfter:after.items.reduce((n,i)=>n+(i.receipt?.chunkJournal?i.receipt.chunks.length:Number(Boolean(i.reserved_at))),0),receiptHashBefore:tagHash(before.items.map(i=>i.receipt)),receiptHashAfter:tagHash(after.items.map(i=>i.receipt))}
+ return {reservationsBefore:before.items.filter(i=>i.reserved_at).length,reservationsAfter:after.items.filter(i=>i.reserved_at).length,receiptHashBefore:tagHash(before.items.map(i=>i.receipt)),receiptHashAfter:tagHash(after.items.map(i=>i.receipt))}
 }})
 export const enqueueLearningConceptTagStep = pikkuSessionlessFunc({input:ConceptTagRun,output:ConceptTagJobs,func:async({queueService,queueCancellationService,locks},data)=>{
  const row=await tagRun(data.runId)
  if(row.status==='cancelled')throw new Error('Cancelled')
  const jobIds=await enqueueTagPlan(row,job=>locks.withLock('concept-tag-enqueue',job.jobKey,async()=>{
- const old=await queueCancellationService.findByKey('learning.concept-tag',job.jobKey);if(old.length>1)throw new Error('Duplicate experiment job');if(!old.length)await q('UPDATE learning_concept_tag_items SET enqueued_at=COALESCE(enqueued_at,now()) WHERE run_id=$1 AND case_id=$2 AND arm=$3',[data.runId,job.caseId,job.arm]);return old[0]?.id??queueService.add('learning.concept-tag',job,{jobId:job.jobKey,attempts:1,group:{id:data.runId,tier:String(row.manifest.historical?.budget.concurrency??1)}})
+ const old=await queueCancellationService.findByKey('learning.concept-tag',job.jobKey);if(old.length>1)throw new Error('Duplicate experiment job');if(!old.length)await q('UPDATE learning_concept_tag_items SET enqueued_at=COALESCE(enqueued_at,now()) WHERE run_id=$1 AND case_id=$2 AND arm=$3',[data.runId,job.caseId,job.arm]);return old[0]?.id??queueService.add('learning.concept-tag',job,{jobId:job.jobKey,attempts:1,group:{id:data.runId,tier:'1'}})
  }))
  await q("UPDATE learning_concept_tag_experiments SET status='running' WHERE run_id=$1 AND status='prepared'",[data.runId]);return {jobIds}
 }})

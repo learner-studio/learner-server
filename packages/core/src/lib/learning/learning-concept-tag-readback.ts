@@ -7,9 +7,8 @@ import {tagIds,tagObservation,exportTagItem} from './learning-concept-tag-teleme
 export const tagScoreMatches=(got:any,traceId:string,spanId:string,configId:string,key:string,value:number)=>Boolean(got&&got.subject?.traceId===traceId&&got.subject?.kind==='observation'&&got.subject?.id===spanId&&got.configId===configId&&got.name===`concept_tags_v1.${key}`&&(typeof got.value==='number'||(got.dataType==='BOOLEAN'&&typeof got.value==='boolean'))&&Math.abs(Number(got.value)-value)<1e-8)
 export async function verifyTagLangfuse(runId:string){
  const row=await tagRun(runId),handles:any[]=[],arms:Record<string,unknown>={}
- if(row.manifest.historical)return (await import('./learning-concept-tag-historical-telemetry.js')).verifyHistorical(row)
  const pendingIds:string[]=[]
- for(const item of row.items)if(['pending','queued','sent'].includes(item.export_state))pendingIds.push(...(await exportTagItem(runId,item.case_id,item.arm)).outboxIds)
+ for(const item of row.items)if(['pending','queued'].includes(item.export_state))pendingIds.push(...(await exportTagItem(runId,item.case_id,item.arm)).outboxIds)
  if(pendingIds.length)await flushLangfuseWrites(pendingIds)
  const allScores:any[]=[],scoreCursors=new Set<string>();let scoreCursor:string|undefined
  do{const response=await api(`/api/public/v3/scores?limit=50&fields=core,details,subject,annotation${scoreCursor?`&cursor=${encodeURIComponent(scoreCursor)}`:''}`);allScores.push(...response.data);scoreCursor=response.meta?.cursor;if(scoreCursor&&scoreCursors.has(scoreCursor))throw new Error('Score cursor loop');if(scoreCursor)scoreCursors.add(scoreCursor)}while(scoreCursor)

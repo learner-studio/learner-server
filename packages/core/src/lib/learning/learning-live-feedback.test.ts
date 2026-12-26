@@ -1,5 +1,4 @@
 import { describe,it,expect } from 'bun:test'
-import { CLASSIFIER_V6_CATALOG,CLASSIFIER_V6_CATALOG_HASH } from './learning-classifier-v6.js'
 import { LIVE_CATALOG,LIVE_CATALOG_VERSION,SubmitLearningTurnFeedbackInput,BeginLearningFeedbackTurnInput,liveFeedbackPolicy,validateLiveFeedbackMessage } from './learning-live-feedback.js'
 import { projectRecentLiveFeedback } from './learning-feedback-history.js'
 const conceptId=LIVE_CATALOG[0]!.id
@@ -23,14 +22,9 @@ describe('live Learning feedback',()=>{
     for(const bad of [{...input,matches:[match,match]},{...input,matches:[{...match,relationship:'mention' as const}]},{...input,matches:[{...match,outcome:'partial' as const}]}])
       expect(()=>validateLiveFeedbackMessage(bad,'request')).toThrow()
   })
-  it('allows in-flight legacy turns without allowing new concepts under the old catalog',()=>{
-    const legacy={...input,catalogVersion:CLASSIFIER_V6_CATALOG_HASH,matches:[{...match,conceptId:CLASSIFIER_V6_CATALOG[0]!.id}]}
-    expect(()=>validateLiveFeedbackMessage(legacy,'request',CLASSIFIER_V6_CATALOG_HASH)).not.toThrow()
-    const oldIds=new Set(CLASSIFIER_V6_CATALOG.map(item=>item.id))
-    const added=LIVE_CATALOG.find(item=>!oldIds.has(item.id))!
-    expect(added).toBeDefined()
-    expect(()=>validateLiveFeedbackMessage({...legacy,taughtConceptIds:[added.id]},'request',CLASSIFIER_V6_CATALOG_HASH)).toThrow()
-    expect(()=>validateLiveFeedbackMessage(legacy,'request')).toThrow()
+  it('refuses a turn begun under another catalog version',()=>{
+    const other={...input,catalogVersion:'a'.repeat(64)}
+    expect(()=>validateLiveFeedbackMessage(other,'request',other.catalogVersion)).toThrow('Concept catalog changed')
   })
   it('rejects unknown fields at both input roots and nested matches',()=>{
     expect(BeginLearningFeedbackTurnInput.safeParse({sessionId:'test',turnId,message:'request',unexpected:true}).success).toBe(false)

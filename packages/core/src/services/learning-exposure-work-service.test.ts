@@ -9,7 +9,7 @@ import {
 import { CamelCasePlugin, Kysely, PostgresDialect, sql } from "kysely";
 import { Pool } from "pg";
 
-import type { DB } from "../types/db.types.js";
+import type { DB } from "../db/db.types.js";
 import { LearningExposureWorkService } from "./learning-exposure-work-service.js";
 
 const integrationUrl = process.env.LEARNING_EXPOSURE_TEST_DATABASE_URL;

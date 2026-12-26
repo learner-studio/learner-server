@@ -55,7 +55,7 @@ origin, not the client API URL, and on the dev box they differ.
 
 ## Desktop → server
 
-`recordAppHeartbeat` input gains optional `pairing: { apiUrlInUse,
+`recordAppHeartbeat` input carries `pairing: { apiUrlInUse,
 endpointsVersionHeld, hostname, services: [{ name, url }] }`, stored on the
 device row (`services` are display-only; the server never calls them).
 `pairingState`: `ok` (apiUrlInUse is the advertised API URL and the version

@@ -116,10 +116,10 @@ describe('access over real HTTP, through the registered middleware', () => {
     expect(await rpc('getLearningPolicy', 'u-admin')).toBe(500)
   })
 
-  test('declared routes: the route rules, no expose needed; confined credentials refused', async () => {
-    expect(await request('GET', '/api/learning/graph')).toBe(401)
-    expect(admitted(await request('GET', '/api/learning/graph', 'u-app'))).toBe(true)
-    expect(await request('GET', '/api/learning/graph', 'u-td')).toBe(403)
+  test('the machine route refuses no session, a session without a machine key and a confined credential', async () => {
+    const route = '/api/internal/hindsight/v1/chat/completions'
+    expect(await request('POST', route)).toBe(401)
+    for (const user of ['u-app', 'u-td']) expect([user, admitted(await request('POST', route, user))]).toEqual([user, false])
   })
 
   test('the health route and Pikku\'s own /api/auth routes are open to every credential, confined ones included', async () => {

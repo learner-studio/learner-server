@@ -4,12 +4,12 @@ import { hostname } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { sql, type Kysely } from 'kysely'
 import { Database } from 'bun:sqlite'
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import { captureOpaqueFile } from '../lib/learning/lossless-archive-files.js'
 import { LearningExposureObservation } from '../lib/learning/learning-exposure-schemas.js'
 import { LearningLosslessArchiveService } from './learning-lossless-archive-service.js'
 import { LearningExposureService } from './learning-exposure-service.js'
-import { isCliProjectionRevisionUpgrade, projectCliExposureRecord, verifiedAgyExchange } from '../lib/learning/learning-exposure-cli.js'
+import { projectCliExposureRecord, verifiedAgyExchange } from '../lib/learning/learning-exposure-cli.js'
 import { LearningExposureWorkService } from './learning-exposure-work-service.js'
 import { drainOpenClawTranscriptHistory } from '../openclaw/learning-archive/history.js'
 import { LearningArchiveSpool } from '../openclaw/learning-archive/spool.js'
@@ -343,21 +343,12 @@ export class LearningExposureIngestService {
         await work.fenced(claim, async (trx) => new LearningExposureService(trx).markImported(`cli-v2:${version.versionId}`, version.versionId, 'projection-version-over-64MiB-limit'))
         gaps += 1; continue
       }
-      const previous = await sql<{ cursorOffset: string; sourceOrder: string; parserState: { sessionId?: string; originator?: string; codexTurnId?: string; cliProjectionRevision?: number; sqliteVersionId?: string } }>`
+      const previous = await sql<{ cursorOffset: string; sourceOrder: string; parserState: { sessionId?: string; originator?: string; codexTurnId?: string; sqliteVersionId?: string } }>`
         SELECT cursor_offset AS "cursorOffset",source_order AS "sourceOrder",parser_state AS "parserState"
         FROM learning_exposure_projection_cursors WHERE source_id=${version.sourceId}::uuid AND generation=${version.generation}`.execute(this.kysely)
       let offset = Number(previous.rows[0]?.cursorOffset ?? 0)
       let order = Number(previous.rows[0]?.sourceOrder ?? 0)
       let state = previous.rows[0]?.parserState ?? {}
-      const previousProjectionRevision = state.cliProjectionRevision === undefined ? null : String(state.cliProjectionRevision)
-      const projectionRevisionUpgrade = version.fileKind === 'jsonl' && isCliProjectionRevisionUpgrade(state.cliProjectionRevision)
-      // Revision 2 carries the exact enclosing native Codex turn_context into
-      // assistant records. Replay the immutable archived version from byte 0;
-      // old projection rows remain as provenance and query ranking prefers v2.
-      if (version.fileKind === 'jsonl' && state.cliProjectionRevision !== 2) {
-        if (!projectionRevisionUpgrade) throw new Error('Unsupported CLI projection revision; refusing a cursor downgrade')
-        offset = 0; order = 0; state = { cliProjectionRevision: 2 }
-      }
       // Verify the whole immutable version once, then decode bounded windows.
       // Large transcript files need not be loaded into memory or refused.
       if (claim.cursor.versionId !== version.versionId) await this.archive.verifyVersion(version.versionId)
@@ -426,7 +417,7 @@ export class LearningExposureIngestService {
         if (record && typeof record === 'object' && 'type' in record && record.type === 'turn_context' && 'payload' in record) {
           const payload = record.payload
           if (payload && typeof payload === 'object' && 'turn_id' in payload && typeof payload.turn_id === 'string') {
-            state = { ...state, codexTurnId: payload.turn_id, cliProjectionRevision: 2 }
+            state = { ...state, codexTurnId: payload.turn_id }
           }
         }
         const observation = projectCliExposureRecord(version.provider === 'codex' ? 'codex' : 'claude', record, {
@@ -447,8 +438,6 @@ export class LearningExposureIngestService {
         ON CONFLICT(source_id,generation) DO UPDATE SET cursor_offset=EXCLUDED.cursor_offset,source_order=EXCLUDED.source_order,
           parser_state=EXCLUDED.parser_state,updated_at=NOW()
         WHERE learning_exposure_projection_cursors.cursor_offset<=EXCLUDED.cursor_offset
-          OR (${projectionRevisionUpgrade} AND EXCLUDED.parser_state->>'cliProjectionRevision'='2'
-            AND learning_exposure_projection_cursors.parser_state->>'cliProjectionRevision' IS NOT DISTINCT FROM ${previousProjectionRevision})
           OR (${version.fileKind}='sqlite' AND learning_exposure_projection_cursors.parser_state->>'sqliteVersionId'
             IS DISTINCT FROM EXCLUDED.parser_state->>'sqliteVersionId')`.execute(trx)
       if (completed) await new LearningExposureService(trx).markImported(`cli-v2:${version.versionId}`, version.versionId,
