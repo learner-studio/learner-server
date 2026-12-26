@@ -230,7 +230,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Status: worked around in 64983f3: `patches/@pikku%2Fkysely@0.13.48.patch` takes `compensating` runs too;
       upstream draft `docs/upstream/pikku-recovery-compensating-runs.md`. Review 2 (N5): the stalled-child pass
       (`findStalledRunIds`) now reconciles a `compensating` parent's settled child too (child-claim.test.ts).
-      Still needed at kysely 0.13.51 and core 0.12.170: both re-cut in ALL-398, guarded by pikku-patches.test.ts.
+      Still needed at kysely 0.13.57 and core 0.12.179: both re-cut in ALL-410, guarded by pikku-patches.test.ts.
 32. **Two generated trees.** `pikku all` writes the main package's `packages/functions/.pikku` and also the
     project root's `.pikku`, and the committed scaffold (`packages/functions/src/scaffold`) imports the root
     one. `pikku db migrate` without `-o` rewrites the root tree's db types from whatever database it migrated.

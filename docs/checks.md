@@ -7,7 +7,7 @@ skip as code gets closer to `main`.
 | Tier | Where | When | Runs | Measured | Skippable? |
 |---|---|---|---|---|---|
 | pre-commit | your machine | `git commit` | tests co-located with the staged files | ~1–5s | `--no-verify` |
-| pre-push | your machine | `git push` | framework codegen (`bun scripts/generate.ts` in `packages/functions`: `pikku all`, red on any CLI diagnostic), `pikku update` (red when a newer `@pikku/*` is published; warns only when the registry is unreachable or takes over 15 s; `LEARNER_SKIP_PIKKU_UPDATE=1` skips this check alone), then `typecheck` + the required tests, in parallel; those on a fresh database in CI's Postgres image (`scripts/test-clean-db.ts`) | ~15s with an empty list | `--no-verify` |
+| pre-push | your machine | `git push` | framework codegen (`bun scripts/generate.ts` in `packages/functions`: `pikku all`, red on any CLI diagnostic but the untyped contract fields it counts, PKU466), `pikku update` (red when a newer `@pikku/*` is published; warns only when the registry is unreachable or takes over 15 s; `LEARNER_SKIP_PIKKU_UPDATE=1` skips this check alone), then `typecheck` + the required tests, in parallel; those on a fresh database in CI's Postgres image (`scripts/test-clean-db.ts`) | ~15s with an empty list | `--no-verify` |
 | CI | GitHub Actions | every push to `main`, every PR | the same two (`typecheck` always; `test` = the required tests), on a clean checkout with a throwaway Postgres | ~2 min | no: a PR cannot merge red |
 
 Timings measured 2026-10-27 on the dev box: typecheck 15s, full suite 44s

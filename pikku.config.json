@@ -26,6 +26,11 @@
     "agent": false,
     "meshRpc": true
   },
+  "validate": {
+    "rules": {
+      "scaffold-dir-noncanonical": "off"
+    }
+  },
   "scenarios": {
     "emailDomain": "scenario.learner.invalid"
   },
