@@ -627,32 +627,13 @@ export async function createStagedSqliteSnapshot(
       const stagingIdentity = identityFromStat(stagedDetails)
       if (stored.path !== target.path || stored.stagingKey !== options.stagingKey
         || stored.rawLength !== stagedDetails.size || !/^[0-9a-f]{64}$/.test(stored.rawSha256)
-        || (stored.stagingIdentity && (!sameIdentity(stored.stagingIdentity, stagingIdentity)
-          || stored.stagingIdentity.size !== stagingIdentity.size
-          || stored.stagingIdentity.mtimeNs !== stagingIdentity.mtimeNs
-          || stored.stagingIdentity.ctimeNs !== stagingIdentity.ctimeNs))) {
+        || !sameIdentity(stored.stagingIdentity, stagingIdentity)
+        || stored.stagingIdentity.size !== stagingIdentity.size
+        || stored.stagingIdentity.mtimeNs !== stagingIdentity.mtimeNs
+        || stored.stagingIdentity.ctimeNs !== stagingIdentity.ctimeNs) {
         throw new Error('SQLite staging metadata does not match the staged file identity')
       }
       if (!sameIdentity(stored.source, source)) throw new Error('SQLite staging snapshot belongs to a different source identity')
-      if (!stored.stagingIdentity) {
-        // Descriptors written before stagingIdentity was added can be upgraded
-        // without replacing their snapshot. The full digest is deliberately
-        // recomputed first: length alone cannot establish that the bytes still
-        // match the already-persisted writing manifest.
-        if (await sha256File(target.path) !== stored.rawSha256) {
-          throw new Error('Legacy SQLite staging descriptor digest does not match the staged file')
-        }
-        const upgraded = { ...stored, stagingIdentity }
-        const upgradePath = `${target.metadataPath}.${randomUUID()}.partial`
-        try {
-          await writeFile(upgradePath, `${JSON.stringify(upgraded)}\n`, { flag: 'wx', mode: 0o600 })
-          await rename(upgradePath, target.metadataPath)
-        } catch (error) {
-          await unlink(upgradePath).catch(() => {})
-          throw error
-        }
-        return { ...upgraded, reused: true }
-      }
       return { ...stored, reused: true }
     }
   }

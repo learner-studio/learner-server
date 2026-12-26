@@ -260,13 +260,6 @@ describePostgres('LearningLosslessArchiveSyncService production capture path', (
         FROM learning_archive_versions v WHERE version_id=${pendingVersionId}::uuid`.execute(kysely)
     expect(writing.rows[0]).toMatchObject({ status: 'writing', chunks: '1' })
 
-    // Reproduce the live pre-upgrade descriptor: its snapshot digest and the
-    // writing manifest are valid, but stagingIdentity was not yet serialized.
-    const descriptorPath = join(stagingRoot, `${sqliteSource.rows[0]!.sourceId}-${sqliteSource.rows[0]!.generation}-active.json`)
-    const legacyDescriptor = JSON.parse(await readFile(descriptorPath, 'utf8')) as Record<string, unknown>
-    delete legacyDescriptor.stagingIdentity
-    await writeFile(descriptorPath, `${JSON.stringify(legacyDescriptor)}\n`, { mode: 0o600 })
-
     const orphanClaim = await archive.claimSource({
       sourceId: sqliteSource.rows[0]!.sourceId, generation: sqliteSource.rows[0]!.generation,
       ownerId: orphanRunId, leaseMs: 120_000,
@@ -297,8 +290,6 @@ describePostgres('LearningLosslessArchiveSyncService production capture path', (
     await recoverySync.captureBatch(recoveryRunId).catch((error: unknown) => {
       if (!(error instanceof Error) || !error.message.includes('bounded durable retry')) throw error
     })
-    const upgradedDescriptor = JSON.parse(await readFile(descriptorPath, 'utf8')) as Record<string, unknown>
-    expect(upgradedDescriptor.stagingIdentity).toMatchObject({ size: expect.any(Number), deviceId: expect.any(String), inodeId: expect.any(String) })
     const recovered = await completeRun(recoveryRunId)
     expect(recovered.versionIds).toContain(pendingVersionId)
     const sealed = await sql<{ status: string }>`SELECT manifest_status AS status FROM learning_archive_versions
