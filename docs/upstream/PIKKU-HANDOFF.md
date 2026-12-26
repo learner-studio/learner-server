@@ -1,6 +1,6 @@
 # Learner → Pikku: open issues, workarounds and patches
 
-As of 2026-12-25 (ALL-410, Pikku CLI 0.12.233 and core 0.12.175). Sections 5 and 6 were written against 0.12.221 and
+As of 2026-12-26 (ALL-410, Pikku CLI 0.12.237 and core 0.12.179). Sections 5 and 6 were written against 0.12.221 and
 0.12.166; unless an item says so, it was not re-checked on the new versions. Every item below is a place where Learner had to step off the Pikku path, because Pikku
 has a bug, lacks an option, or behaves differently from its docs. Each item gives what happens, how Learner works
 around it, and what the fix in Pikku would be, so the workaround can be deleted.
@@ -10,30 +10,30 @@ The upstream drafts (`docs/upstream/pikku-*.md` in the Learner repo) are folded 
 
 ## 1. Versions
 
-Bun 1.5.0 (the CLI refuses anything older since 0.12.233). The root `package.json` pins these:
+Bun 1.5.0 (the CLI refuses anything older since 0.12.232). The root `package.json` pins these:
 
 | Package | Version | Patched |
 |---|---|---|
-| `@pikku/cli` | 0.12.233 |  |
-| `@pikku/core` | 0.12.175 | yes |
-| `@pikku/kysely` | 0.13.54 | yes |
-| `@pikku/inspector` | 0.12.135 |  |
-| `@pikku/inspector-go` | 0.12.30 |  |
-| `@pikku/better-auth` | 0.12.72 |  |
-| `@pikku/bun-server` | 0.12.20 |  |
+| `@pikku/cli` | 0.12.237 |  |
+| `@pikku/core` | 0.12.179 | yes |
+| `@pikku/kysely` | 0.13.57 | yes |
+| `@pikku/inspector` | 0.12.138 |  |
+| `@pikku/inspector-go` | 0.12.32 |  |
+| `@pikku/better-auth` | 0.12.73 |  |
+| `@pikku/bun-server` | 0.12.21 |  |
 | `@pikku/queue-pg-boss` | 0.12.17 |  |
-| `@pikku/kysely-postgres` | 0.12.36 |  |
-| `@pikku/deploy` | 0.12.29 |  |
+| `@pikku/kysely-postgres` | 0.12.37 |  |
+| `@pikku/deploy` | 0.12.30 |  |
 | `@pikku/deploy-cloudflare` | 0.12.27 |  |
-| `@pikku/node-http-server` | 0.12.23 |  |
-| `@pikku/skills` | 0.12.93 |  |
+| `@pikku/node-http-server` | 0.12.24 |  |
+| `@pikku/skills` | 0.12.97 |  |
 
 Patches are applied through Bun's `patchedDependencies`:
 
 ```json
 {
-  "@pikku/core@0.12.175": "patches/@pikku%2Fcore@0.12.175.patch",
-  "@pikku/kysely@0.13.54": "patches/@pikku%2Fkysely@0.13.54.patch"
+  "@pikku/core@0.12.179": "patches/@pikku%2Fcore@0.12.179.patch",
+  "@pikku/kysely@0.13.57": "patches/@pikku%2Fkysely@0.13.57.patch"
 }
 ```
 
@@ -46,7 +46,8 @@ Learner's `pikku.config.json`, for context:
   "packageMappings": { "packages/functions": "@learner/functions" },
   "ignoreFiles": ["**/*.test.ts", "**/*.spec.ts", "**/*.fixture.ts", "**/node_modules/**", "**/dist/**"],
   "backends": { "api": { "filter": {} } },
-  "scaffold": { "pikkuDir": "packages/functions/src/scaffold", "rpc": true, "scenarios": false, "workflow": false, "agent": false, "meshRpc": true }
+  "scaffold": { "pikkuDir": "packages/functions/src/scaffold", "rpc": true, "scenarios": false, "workflow": false, "agent": false, "meshRpc": true },
+  "validate": { "rules": { "scaffold-dir-noncanonical": "off" } }
 }
 ```
 
@@ -92,7 +93,7 @@ Suggested priority for Pikku:
 
 Both apply to the published `dist/` JS of the version named. Each is described in section 4.
 
-### 3.1 `patches/@pikku%2Fcore@0.12.175.patch`
+### 3.1 `patches/@pikku%2Fcore@0.12.179.patch`
 
 ```diff
 diff --git a/dist/wirings/workflow/pikku-workflow-service.js b/dist/wirings/workflow/pikku-workflow-service.js
@@ -132,14 +133,14 @@ index 9897d79..578f75b 100644
          if (stepState.status === 'scheduled') {
 ```
 
-### 3.2 `patches/@pikku%2Fkysely@0.13.54.patch`
+### 3.2 `patches/@pikku%2Fkysely@0.13.57.patch`
 
 ```diff
 diff --git a/dist/src/kysely-workflow-service.js b/dist/src/kysely-workflow-service.js
-index cd55e5f..3941b9a 100644
+index e5e003c..d9cc917 100644
 --- a/dist/src/kysely-workflow-service.js
 +++ b/dist/src/kysely-workflow-service.js
-@@ -713,7 +713,10 @@ export class KyselyWorkflowService extends PikkuWorkflowService {
+@@ -708,7 +708,10 @@ export class KyselyWorkflowService extends PikkuWorkflowService {
          const rows = await this.db
              .selectFrom('workflowRuns as r')
              .select('r.workflowRunId')

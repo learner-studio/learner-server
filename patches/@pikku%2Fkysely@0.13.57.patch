@@ -1,8 +1,8 @@
 diff --git a/dist/src/kysely-workflow-service.js b/dist/src/kysely-workflow-service.js
-index cd55e5f..3941b9a 100644
+index e5e003c..d9cc917 100644
 --- a/dist/src/kysely-workflow-service.js
 +++ b/dist/src/kysely-workflow-service.js
-@@ -713,7 +713,10 @@ export class KyselyWorkflowService extends PikkuWorkflowService {
+@@ -708,7 +708,10 @@ export class KyselyWorkflowService extends PikkuWorkflowService {
          const rows = await this.db
              .selectFrom('workflowRuns as r')
              .select('r.workflowRunId')

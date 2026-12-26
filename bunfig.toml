@@ -28,6 +28,7 @@ minimumReleaseAgeExcludes = [
   "@pikku/n8n-import",
   "@pikku/node-http-server",
   "@pikku/openapi-parser",
+  "@pikku/otel",
   "@pikku/queue-nats",
   "@pikku/queue-pg-boss",
   "@pikku/schedule",

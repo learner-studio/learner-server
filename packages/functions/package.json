@@ -12,17 +12,18 @@
     "./pikku/*": "./.pikku/*/index.ts",
     "./src/*": "./src/*",
     "./test/scenarios/*": "./test/scenarios/*",
+    "./*.js": "./src/*.ts",
     "./*": "./src/*"
   },
   "dependencies": {
     "@better-auth/api-key": "1.7.29",
-    "@pikku/better-auth": "0.12.72",
-    "@pikku/bun-server": "0.12.20",
-    "@pikku/core": "0.12.175",
-    "@pikku/kysely": "0.13.54",
-    "@pikku/kysely-postgres": "0.12.36",
+    "@pikku/better-auth": "0.12.73",
+    "@pikku/bun-server": "0.12.21",
+    "@pikku/core": "0.12.179",
+    "@pikku/kysely": "0.13.57",
+    "@pikku/kysely-postgres": "0.12.37",
     "@pikku/queue-pg-boss": "0.12.17",
-    "@pikku/schema-cfworker": "0.12.11",
+    "@pikku/schema-cfworker": "0.12.12",
     "better-auth": "1.7.29",
     "kysely": "0.29.10",
     "pg": "8.23.1",
@@ -33,10 +34,10 @@
     "@learner/llm": "workspace:*"
   },
   "devDependencies": {
-    "@pikku/cli": "0.12.233",
-    "@pikku/inspector": "0.12.135",
-    "@pikku/inspector-go": "0.12.30",
-    "@pikku/test": "0.12.6"
+    "@pikku/cli": "0.12.237",
+    "@pikku/inspector": "0.12.138",
+    "@pikku/inspector-go": "0.12.32",
+    "@pikku/test": "0.12.9"
   },
   "scripts": {
     "prepare": "bun scripts/generate.ts",

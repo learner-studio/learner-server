@@ -1,7 +1,7 @@
 # Draft: a worker killed mid-unwind leaves the run `compensating` for good
 
-Not filed. Patches: `patches/@pikku%2Fkysely@0.13.54.patch` (`findStalledRunIds`) and
-the first hunk of `patches/@pikku%2Fcore@0.12.175.patch` (`runWorkflowJobInner`).
+Not filed. Patches: `patches/@pikku%2Fkysely@0.13.57.patch` (`findStalledRunIds`) and
+the first hunk of `patches/@pikku%2Fcore@0.12.179.patch` (`runWorkflowJobInner`).
 
 ## What happens
 
