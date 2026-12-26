@@ -110,13 +110,10 @@ const REASONING_LEVELS = Object.freeze([
   'ultra',
 ]);
 
-function normalizeReasoning(value: any, fallback: any = 'medium'): any {
-  if (value === true) return 'high';
-  if (value === false || value === null || value === undefined) return fallback;
+function normalizeReasoning(value: string | null | undefined, fallback = 'medium'): string {
+  if (value == null) return fallback;
   const normalized = String(value).toLowerCase().trim();
   if (REASONING_LEVELS.includes(normalized)) return normalized;
-  // `on` is shorthand for `high` from older call-sites.
-  if (normalized === 'on') return 'high';
   return fallback;
 }
 

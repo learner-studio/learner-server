@@ -7,16 +7,7 @@
  * `variables` (VariablesService) once, pushes it into the lib via
  * configureLLM(), and then delegates every call.
  *
- * Why this exists: lib/llm-service previously read config through a module-load
- * side-effect (importing ./env-loader and calling loadEnvFiles()), which broke the previous host's
- * Zod schema generator — the generator executes a module to introspect its
- * schema, and any step importing the extractor → llm-service chain failed
- * codegen at that require. Moving config to injection means consumers stop
- * importing the lib at module top; only services.ts loads this wrapper, and it
- * does so at runtime, never inside a step's schema-gen import chain.
- *
- * Importing the lib here is therefore safe — this file is loaded only by
- * services.ts at runtime.
+ * Only services.ts loads this wrapper, at runtime.
  */
 import type { VariablesService } from '@learner/core/runtime/types.js'
 

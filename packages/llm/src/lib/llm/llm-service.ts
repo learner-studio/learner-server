@@ -12,7 +12,7 @@ export interface LLMErrorTypeMap {
 export interface LLMCallOptions {
 	model?: string;
 	timeout?: number;
-	thinking?: boolean | string | null;
+	effort?: string | null;
 	webSearch?: boolean;
 	onProgress?: (msg: string) => void;
 	backend?: string;
@@ -273,7 +273,7 @@ function _getCliMapping(model: any, backend: any, reasoningLevel: any = DEFAULT_
  */
 async function _spawnCLI(prompt: any, options: any = {}, backend: any) {
   const { resolveAgent, normalizeReasoning, runCliAgent } = await import('../cli/cli-agents.js');
-  const { model = DEFAULT_MODEL, timeout = 60, webSearch, thinking, sessionId, killMs, structuredOutput, outputSchema, signal, chatOnly, inferenceLimits } = options;
+  const { model = DEFAULT_MODEL, timeout = 60, webSearch, effort, sessionId, killMs, structuredOutput, outputSchema, signal, chatOnly, inferenceLimits } = options;
 
   const agent = resolveAgent(backend);
   if (!agent) {
@@ -291,8 +291,8 @@ async function _spawnCLI(prompt: any, options: any = {}, backend: any) {
   assertCliCanUseOutputSchema(agent.id, outputSchema);
 
   // Alias routing: 'opus' → claude model slug, 'gpt-5.*' → codex model slug.
-  const mapping = _getCliMapping(model, agent.id, thinking);
-  const canonicalReasoning = normalizeReasoning(mapping.reasoning || thinking);
+  const mapping = _getCliMapping(model, agent.id, effort);
+  const canonicalReasoning = normalizeReasoning(mapping.reasoning || effort);
 
   const startTime = Date.now();
   const reasoningLabel = canonicalReasoning ? `, reasoning: ${canonicalReasoning}` : '';
@@ -540,25 +540,10 @@ const REASONING_TO_CLAUDE_CLI = {
   ultra: 'max'
 };
 
-/**
- * Normalize various legacy reasoning/thinking values to our canonical levels.
- * Accepts booleans, strings like 'on'/'off'/'high'/'medium'/etc., and
- * null/undefined (falls back to the project default).
- *
- * Legacy values seen in the codebase:
- *   - `thinking: 'off'`     → 'off'
- *   - `thinking: 'on'`      → default (medium)
- *   - `thinking: 'high'`    → 'high' (explicit override preserved)
- *   - `thinking: 'xhigh'`   → 'xhigh' (synthesis/analysis callsites)
- *   - `thinking: true`      → default
- *   - `thinking: false`     → 'off'
- */
-function normalizeReasoning(value: any) {
+/** One of our canonical reasoning levels; the project default for an absent or unknown value. */
+function normalizeReasoning(value: string | null | undefined) {
   if (value == null) return DEFAULT_REASONING;
-  if (value === false) return 'off';
-  if (value === true) return DEFAULT_REASONING;
   const s = String(value).toLowerCase().trim();
-  if (s === 'on' || s === 'default' || s === '') return DEFAULT_REASONING;
   if (REASONING_LEVELS.includes(s)) return s;
   // Unknown string — fall back to default rather than silently disabling.
   return DEFAULT_REASONING;
@@ -743,7 +728,7 @@ function extractorCallOptions(options: any = {}) {
     killMs: Math.max(Number(options.killMs) || 0, (timeout + 15) * 1000),
     backend: extractorBackend(),
     model: MODELS.EXTRACTOR,
-    thinking: extractorReasoning(),
+    effort: extractorReasoning(),
     // An extraction prompt carries a crawled page — untrusted text — and reads facts off it.
     // The CLI backends default to an agentic toolset (shell, sub-agents, web search), which an
     // extraction has no use for: RAPS run 5 (2026-09-14) measured a talk window spending its
@@ -784,7 +769,7 @@ function curriculumAuthoringCallOptions(options: any = {}) {
     killMs: Math.max(Number(options.killMs) || 0, (timeout + 15) * 1000),
     backend: cfg('CURRICULUM_LLM_BACKEND') || 'codex',
     model: MODELS.CURRICULUM_AUTHORING,
-    thinking: cfg('CURRICULUM_REASONING') || 'high',
+    effort: cfg('CURRICULUM_REASONING') || 'high',
   };
 }
 
@@ -794,7 +779,7 @@ function personaConsolidationCallOptions(options: any = {}) {
     ...options,
     backend: 'codex',
     model: MODELS.PERSONA_CONSOLIDATION,
-    thinking: 'off',
+    effort: 'off',
   };
 }
 
@@ -824,7 +809,7 @@ function qualityInvestigationCallOptions(options: any = {}) {
     policy: 'quality-investigation',
     backend: cfg('QUALITY_INVESTIGATION_BACKEND') || 'codex',
     model: cfg('QUALITY_INVESTIGATION_MODEL') || 'gpt-5.6-sol',
-    thinking: cfg('QUALITY_INVESTIGATION_REASONING') || 'medium',
+    effort: cfg('QUALITY_INVESTIGATION_REASONING') || 'medium',
     webSearch: true,
     killMs: Math.max(Number(options.killMs) || 0, (timeout + 15) * 1000),
     timeout,
@@ -900,8 +885,7 @@ export function structuredOutputRetryDecision(
  * @param {Function} params.parseFn - Must throw on parse/validation failure
  * @param {string} params.label
  * @param {Object} params.callOptions
- * @param {string} [params.callOptions.effort] - Canonical CLI effort. This is
- *   an explicit alias for the legacy `thinking` field and takes precedence.
+ * @param {string} [params.callOptions.effort] - Reasoning level, as callLLM takes it.
  * @param {Function} [params.onProgress]
  * @param {number} [params.maxParseRetries] - Default 1 (one retry)
  * @param {string} [params.retryPromptSuffix] - Additional instruction for retry
@@ -936,7 +920,6 @@ async function callLLMWithStructuredOutput({
   const traceId = createLLMTraceId(label);
   const requestedCallOptions = {
     ...callOptions,
-    ...(callOptions.effort ? { thinking: callOptions.effort } : {}),
     ...(outputSchema === undefined ? {} : { outputSchema }),
   };
   const requestedModel = requestedCallOptions?.model || DEFAULT_MODEL;
@@ -948,7 +931,7 @@ async function callLLMWithStructuredOutput({
     : requestedModel === MODELS.EXTRACTOR && !requestedCallOptions.backend
       ? extractorCallOptions(requestedCallOptions)
       : requestedModel === MODELS.INTELLIGENCE
-        ? { thinking: INTELLIGENCE_DEFAULT_REASONING, ...requestedCallOptions, model: MODELS.INTELLIGENCE }
+        ? { effort: INTELLIGENCE_DEFAULT_REASONING, ...requestedCallOptions, model: MODELS.INTELLIGENCE }
         : requestedCallOptions;
   const model = effectiveCallOptions?.model || DEFAULT_MODEL;
   const timeout = effectiveCallOptions?.timeout || 60;
@@ -958,7 +941,7 @@ async function callLLMWithStructuredOutput({
         : cfg('LLM_BACKEND') === 'claude-code' ? 'claude-code'
           : shouldUseAdminCLI() ? adminCliBackend()
             : getLLMProvider());
-  const requestedThinking = effectiveCallOptions?.thinking || DEFAULT_REASONING;
+  const requestedThinking = effectiveCallOptions?.effort || DEFAULT_REASONING;
   const thinking = ['codex', 'claude', 'agy', 'gemini'].includes(backend)
     ? _getCliMapping(model, backend === 'gemini' ? 'agy' : backend, requestedThinking).reasoning
     : normalizeReasoning(requestedThinking);
@@ -983,7 +966,7 @@ async function callLLMWithStructuredOutput({
       : `${prompt}\n\n${retryPromptSuffix}${repairContext}`;
     trace('info', `${label} attempt ${attempt}/${totalAttempts}`, { timeout });
     try {
-      // Keep AGY's legacy boolean envelope only when the caller did not supply
+      // Keep AGY's boolean envelope only when the caller did not supply
       // an explicit schema. Explicit schemas travel unchanged to every CLI
       // backend that advertises native enforcement.
       const response = await callLLM(retryPrompt, {
@@ -1101,7 +1084,7 @@ export function assertCliCanWebSearch(agentId: string, webSearch: unknown): void
 }
 
 /**
- * Backends supporting the legacy boolean structuredOutput envelope. Codex's
+ * Backends supporting the boolean structuredOutput envelope. Codex's
  * explicit outputSchema is separate and does not change boolean semantics.
  */
 const STRUCTURED_OUTPUT_CAPABLE_CLI: ReadonlySet<string> = new Set(['agy']);
@@ -1135,7 +1118,7 @@ export function assertCliCanUseOutputSchema(agentId: string, outputSchema: unkno
  * no idea a schema was ever requested.
  *
  * This guards the DIRECT `callLLM` path. `callLLMWithStructuredOutput` already
- * sends the legacy flag only to agy. Codex callers can separately provide an
+ * sends the flag only to agy. Codex callers can separately provide an
  * outputSchema object for native enforcement; parseFn still validates semantics.
  */
 export function assertCliCanStructureOutput(agentId: string, structuredOutput: unknown): void {
@@ -1274,7 +1257,7 @@ async function makeOpenRouterRequest(prompt: any, options: any = {}) {
   const {
     model = DEFAULT_MODEL,
     timeout = 60,
-    thinking,
+    effort,
     reasoningMaxTokens,  // optional numeric budget override (rare)
     plugins = [],
     webSearch = false,
@@ -1318,20 +1301,19 @@ async function makeOpenRouterRequest(prompt: any, options: any = {}) {
   //   - Explicit numeric budget via `reasoningMaxTokens`: send `{ max_tokens }`.
   //
   // Default is DEFAULT_REASONING ('medium'). Callsites override via
-  // `thinking: 'off'|'low'|'high'|'xhigh'|…` and the env var
+  // `effort: 'off'|'low'|'high'|'xhigh'|…` and the env var
   // LLM_DEFAULT_REASONING tunes the project default.
   //
   // Note: 'xhigh' and 'max' collapse to OpenRouter `effort: 'high'` (the
   // ceiling OpenRouter exposes). The Claude Code CLI path honors xhigh/max
   // natively via `--effort` — see _spawnCLI.
-  const reasoningLevel = normalizeReasoning(thinking);
+  const reasoningLevel = normalizeReasoning(effort);
   if (reasoningLevel !== 'off') {
     if (Number.isFinite(reasoningMaxTokens) && reasoningMaxTokens > 0) {
       // Explicit numeric budget — rare, caller opted in.
       requestBody.reasoning = { max_tokens: Math.floor(reasoningMaxTokens) };
     } else {
-      const effort = (REASONING_TO_OPENROUTER_EFFORT as any)[reasoningLevel] || 'medium';
-      requestBody.reasoning = { effort };
+      requestBody.reasoning = { effort: (REASONING_TO_OPENROUTER_EFFORT as any)[reasoningLevel] || 'medium' };
     }
   }
   
@@ -1475,13 +1457,10 @@ async function makeOpenRouterRequest(prompt: any, options: any = {}) {
  * @param {Object} options - Configuration options
  * @param {string} options.model - Model to use (default: MODELS.INTELLIGENCE)
  * @param {number} options.timeout - Timeout in seconds (default: 60)
- * @param {string} [options.thinking] - Reasoning level: off|minimal|low|medium|high|xhigh|max.
- * @param {string} [options.effort] - Preferred name for CLI reasoning effort;
- *   when present it takes precedence over the legacy `thinking` option.
+ * @param {string} [options.effort] - Reasoning level: off|minimal|low|medium|high|xhigh|max|ultra.
  *   Defaults to DEFAULT_REASONING ('medium'). Controlled by the call site, NOT
  *   by which API key (server default or per-user) authenticates the request —
- *   key controls auth/billing, call site controls model + reasoning. Legacy
- *   values ('on', true/false) are normalized via normalizeReasoning(). Note:
+ *   key controls auth/billing, call site controls model + reasoning. Note:
  *   'xhigh'/'max' collapse to OpenRouter `effort: 'high'` (the ceiling
  *   OpenRouter exposes) but pass through natively on the Claude CLI.
  * @param {Array<Object>} [options.plugins] - OpenRouter plugin list
@@ -1494,7 +1473,7 @@ async function makeOpenRouterRequest(prompt: any, options: any = {}) {
  * // Default: Codex + medium reasoning.
  * const response = await callLLM('Classify these URLs...');
  * // Explicit high reasoning for harder problems.
- * const analysis = await callLLM('Complex analysis...', { model: MODELS.INTELLIGENCE, timeout: 120, thinking: 'high' });
+ * const analysis = await callLLM('Complex analysis...', { model: MODELS.INTELLIGENCE, timeout: 120, effort: 'high' });
  */
 // Map an OpenRouter model slug (e.g. 'anthropic/claude-opus-4.6') to a
 // claude-code provider alias. The provider drives the Claude subscription, which
@@ -1511,7 +1490,7 @@ function _claudeCodeAlias(model: string): 'opus' | 'sonnet' | 'haiku' {
 // credits). Returns the SAME shape as the OpenRouter/CLI paths: a string, or the
 // {content,...} envelope when returnMetadata is set.
 async function callClaudeCodeSdk(prompt: any, options: any = {}) {
-  const { model = DEFAULT_MODEL, timeout = 60, returnMetadata = false, webSearch, thinking, sessionId, backend, structuredOutput, killMs } = options;
+  const { model = DEFAULT_MODEL, timeout = 60, returnMetadata = false, webSearch, effort, sessionId, backend, structuredOutput, killMs } = options;
   // Web search is NOT wired through the ai-sdk provider call below —
   // `generateText` runs with no tools, so a webSearch request served here would
   // silently answer from parametric memory (the fail-open bug). Honour it by
@@ -1527,7 +1506,7 @@ async function callClaudeCodeSdk(prompt: any, options: any = {}) {
     // then ignored is the same class of lie as a dropped webSearch flag.
     // 'claude' remains the DEFAULT because it is the subscription-auth path this
     // branch exists to serve.
-    const text = await callAdminCLI(prompt, { model, timeout, webSearch, thinking, sessionId, backend: backend || 'claude', structuredOutput, killMs });
+    const text = await callAdminCLI(prompt, { model, timeout, webSearch, effort, sessionId, backend: backend || 'claude', structuredOutput, killMs });
     if (!returnMetadata) return text;
     return { content: text, model, id: null, usage: null, annotations: [] };
   }
@@ -1562,13 +1541,12 @@ async function callLLM(prompt: any, options: any = {}) {
     }
     assertCliCanUseOutputSchema(String(options.backend), options.outputSchema);
   }
-  const { model = DEFAULT_MODEL, timeout = 60, webSearch, thinking: legacyThinking, effort, sessionId, backend, structuredOutput, killMs } = options;
-  const thinking = effort ?? legacyThinking;
+  const { model = DEFAULT_MODEL, timeout = 60, webSearch, effort, sessionId, backend, structuredOutput, killMs } = options;
 
   if (options.policy === 'quality-investigation') return callAdminCLI(prompt, qualityInvestigationCallOptions(options));
   if (model === MODELS.INTELLIGENCE) {
     return callAdminCLI(prompt, {
-      thinking: INTELLIGENCE_DEFAULT_REASONING,
+      effort: INTELLIGENCE_DEFAULT_REASONING,
       ...options,
       model: MODELS.INTELLIGENCE,
       backend: backend || 'codex',
@@ -1576,7 +1554,7 @@ async function callLLM(prompt: any, options: any = {}) {
   }
   // The extractor policy is authoritative for extractor calls, but it is keyed
   // on the MODEL STRING, so any caller that merely happens to choose
-  // `gpt-5.4-mini` was silently handed extraction's backend and `thinking:
+  // `gpt-5.4-mini` was silently handed extraction's backend and `effort:
   // 'off'` — their own choice discarded. That matters now that a user-facing
   // selector can name that model: a briefing set to "GPT-5.4 Mini / high" would
   // have run at low effort with no indication. An explicit call-site backend
@@ -1590,7 +1568,7 @@ async function callLLM(prompt: any, options: any = {}) {
   // dropping `onUsage` (cost telemetry), `signal` (cancellation) and `policy`
   // for every explicit-backend caller.
   if (backend) {
-    return callAdminCLI(prompt, { ...options, model, timeout, webSearch, thinking, sessionId, backend, structuredOutput, killMs });
+    return callAdminCLI(prompt, { ...options, model, timeout, webSearch, effort, sessionId, backend, structuredOutput, killMs });
   }
 
   // Subscription backend: when LLM_BACKEND=claude-code, every call goes through
@@ -1608,7 +1586,7 @@ async function callLLM(prompt: any, options: any = {}) {
   // in _spawnCLI). That way admin users get real web search without
   // paying OpenRouter credits.
   //
-  // `thinking` is also forwarded so the CLI path gets `--effort <level>`
+  // `effort` is also forwarded so the CLI path gets `--effort <level>`
   // at spawn time. Previously this option was dropped here, meaning admin
   // users silently got the CLI's default effort while non-admin users got
   // real extended thinking via OpenRouter `reasoning.effort`.
@@ -1623,7 +1601,7 @@ async function callLLM(prompt: any, options: any = {}) {
     // which uses `options.backend || ADMIN_CLI_BACKEND`. Omitted → unchanged.
     const effectiveBackend = backend || adminCliBackend();
     console.log(`[LLM] Admin bypass active — routing to ${effectiveBackend} CLI (model: ${model}${tag})`);
-    return callAdminCLI(prompt, { model, timeout, webSearch, thinking, sessionId, backend, structuredOutput, killMs });
+    return callAdminCLI(prompt, { model, timeout, webSearch, effort, sessionId, backend, structuredOutput, killMs });
   }
 
   // COM-4: Thread the user's OpenRouter key (if any) from AsyncLocalStorage
