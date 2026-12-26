@@ -106,11 +106,6 @@ enum Schema {
         #expect(f.stub.seen[0].eventIds.count == 3)
     }
 
-    @Test func legacyTimestampsGainAnOffset() {
-        #expect(HabitEventLogger.isoWithOffset("2026-01-05 10:00:00") == "2026-01-05T10:00:00Z")
-        #expect(HabitEventLogger.isoWithOffset("2026-01-05T10:00:00+01:00") == "2026-01-05T10:00:00+01:00")
-    }
-
     @Test func theParsersContractChecksAgreeWithTheSchema() {
         let doc = ConversationDocument(documentId: "ai-vault:chatgpt:x", source: "chatgpt", title: nil, occurredAt: "2025-01-01T10:00:00Z",
                                        messages: [ConversationMessage(role: "user", text: "hi", at: "2025-01-01T10:00:01.5+01:00")], metadata: [:])

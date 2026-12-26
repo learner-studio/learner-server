@@ -279,7 +279,7 @@ final class HabitEventLogger: @unchecked Sendable {
                     "sessionId": text(1) ?? "",
                     "callApp": text(2) as Any? ?? NSNull(),
                     "callCategory": text(3) as Any? ?? NSNull(),
-                    "timestamp": HabitEventLogger.isoWithOffset(text(4) ?? ""),
+                    "timestamp": text(4) ?? "",
                     "habitType": text(5) ?? "",
                     "treatmentArm": text(6) as Any? ?? NSNull(),
                     "turnDurationSec": seconds(7),
@@ -296,16 +296,6 @@ final class HabitEventLogger: @unchecked Sendable {
             sqlite3_finalize(stmt)
         }
         return events
-    }
-
-    /// Legacy rows hold "YYYY-MM-DD HH:MM:SS" (UTC); the contract wants ISO-8601 with an offset.
-    static func isoWithOffset(_ raw: String) -> String {
-        if ISO8601DateFormatter().date(from: raw) != nil { return raw }
-        let legacy = DateFormatter()
-        legacy.locale = Locale(identifier: "en_US_POSIX")
-        legacy.timeZone = TimeZone(identifier: "UTC")
-        legacy.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return legacy.date(from: raw).map { ISO8601DateFormatter().string(from: $0) } ?? raw
     }
 
     /// False when the rows could not be updated; the caller must not treat them as sent.
