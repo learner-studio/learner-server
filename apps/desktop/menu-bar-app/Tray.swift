@@ -341,7 +341,7 @@ final class TrayAppManager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// recordAppHeartbeat input (contract/desktop.ts, RecordAppHeartbeatInput), from a status
     /// snapshot. Pure, so the light lane checks it against the contract.
     nonisolated static func heartbeat(_ s: AppStatus, appVersion: String, screenpipeVersion: String?, capturePhase: String?,
-                          lastSentAt: Date?, lastExport: Date?, outboxStatus: String, pairing: [String: Any]? = nil,
+                          lastSentAt: Date?, lastExport: Date?, outboxStatus: String, pairing: [String: Any],
                           clientId: String = LearnerAPI.clientId) -> [String: Any] {
         let captureState: String
         switch s.capture {
@@ -361,7 +361,8 @@ final class TrayAppManager: NSObject, NSApplicationDelegate, NSMenuDelegate {
             "detail": ["capture": StatusProbe.describe(s.capture), "outboxStatus": outboxStatus,
                        "problems": s.problems.map { "\($0.source): \($0.text)" },
                        "capturePhase": capturePhase as Any? ?? NSNull()],
-        ].merging(pairing.map { ["pairing": $0] } ?? [:]) { a, _ in a }
+            "pairing": pairing,
+        ]
     }
 
     // MARK: - screenpipe sign-in flag

@@ -113,16 +113,14 @@ export const recordAppHeartbeat = pikkuFunc({
   func: async ({ config }, raw, { session }) => {
     const h = parseInput(RecordAppHeartbeatInput, raw)
     assertDeviceClient(session, h.clientId)
-    // A heartbeat without a pairing report keeps the last one (older clients send none).
     await metaDbQuery(
       `INSERT INTO learner_desktop_devices (client_id, user_id, app_version, screenpipe_version, capture_state, outbox_depth, last_sent_at, last_vault_export_at, detail, last_heartbeat_at, pairing, pairing_reported_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::jsonb, now(), $10::text::jsonb, CASE WHEN $10::text::jsonb IS NULL THEN NULL ELSE now() END)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::jsonb, now(), $10::text::jsonb, now())
        ON CONFLICT (client_id) DO UPDATE SET user_id = $2, app_version = $3, screenpipe_version = $4, capture_state = $5, outbox_depth = $6,
          last_sent_at = $7, last_vault_export_at = $8, detail = $9::text::jsonb, last_heartbeat_at = now(),
-         pairing = COALESCE($10::text::jsonb, learner_desktop_devices.pairing),
-         pairing_reported_at = CASE WHEN $10::text::jsonb IS NULL THEN learner_desktop_devices.pairing_reported_at ELSE now() END`,
+         pairing = $10::text::jsonb, pairing_reported_at = now()`,
       [h.clientId, session.userId, h.appVersion, h.screenpipeVersion ?? null, h.captureState, h.outboxDepth, h.lastSentAt ?? null,
-        h.lastVaultExportAt ?? null, JSON.stringify(h.detail), h.pairing ? JSON.stringify(h.pairing) : null],
+        h.lastVaultExportAt ?? null, JSON.stringify(h.detail), JSON.stringify(h.pairing)],
     )
     return { serverTime: new Date().toISOString(), endpointsVersion: endpointsVersion(config.endpoints) }
   },
@@ -136,8 +134,7 @@ export const getPairingEndpoints = pikkuFunc({
     const endpoints = config.endpoints
     const row = (await metaDbQuery<{ pairing: unknown; pairing_reported_at: Date | null }>(
       `SELECT pairing, pairing_reported_at FROM learner_desktop_devices WHERE client_id = $1`, [clientId])).rows[0]
-    // A stored report that no longer parses (an older shape) counts as none.
-    const report = row?.pairing ? PairingReport.safeParse(row.pairing).data ?? null : null
+    const report = row?.pairing ? PairingReport.parse(row.pairing) : null
     return {
       topology: endpoints.topology, contract: PAIRING_CONTRACT, serverVersion: SERVER_VERSION, endpointsVersion: endpointsVersion(endpoints),
       api: apiUrls(endpoints), web: endpoints.web, growthbook: endpoints.growthbook,
