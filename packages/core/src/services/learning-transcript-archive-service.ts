@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { sql, type Kysely } from 'kysely'
 
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import {
   parseAnthropicRecord,
   parseGoogleNativeRow,

@@ -29,7 +29,7 @@ const ConceptMatch = z.object({
   reason: z.string(), remainingGap: z.string().optional(),
 })
 const PromptRevision = z.literal('task-teaching-v2')
-const OutcomeVersion = z.enum(['v1', 'v1.2', 'v1.3', 'v1.4'])
+const OutcomeVersion = z.literal('v1.4')
 
 export const BeginLearningFeedbackTurnWire = z.object({
   sessionId: z.string(), turnId: z.string().uuid(), message: z.string(), foundationFirst: z.boolean().optional(), catalogVersion: z.string().optional(),
@@ -45,7 +45,7 @@ export const SubmitLearningTurnFeedbackWire = z.object({
 export const SubmitLearningTurnFeedbackResult = z.object({ status: z.literal('provisional'), replayed: z.boolean(), guidance: LearningHookContextOutput })
 export const LearningFeedbackTraceWire = z.object({
   sessionId: z.string(), turnId: z.string().uuid(), phase: z.enum(['injection', 'submission']), promptRevision: PromptRevision,
-  outcomeVersion: OutcomeVersion.optional(), catalogVersion: z.string(), promptHash: z.string(), injectedPrompt: z.string(), message: z.string(),
+  outcomeVersion: OutcomeVersion, catalogVersion: z.string(), promptHash: z.string(), injectedPrompt: z.string(), message: z.string(),
   feedback: z.unknown().optional(), guidance: z.unknown().optional(),
 })
 export const LearningFeedbackCatalog = z.object({ catalogVersion: z.string(), catalog: z.array(CatalogEntry) })

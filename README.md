@@ -129,8 +129,7 @@ bun clients/hook/src/install.ts --uninstall
 ```
 
 - It writes the hook into the **user-level** `~/.claude/settings.json`. A hook in a
-  project's `settings.local.json` runs only for sessions started in that folder;
-  `--remove-from <file>` takes an older install out of such a file.
+  project's `settings.local.json` runs only for sessions started in that folder.
 - It leaves every other hook and setting alone, and running it again changes nothing.
 - It also allows the hook's two commands (`… --submit*`, `… --catalog*`) in
   `permissions.allow`, so a reply never waits on an approval prompt to send its feedback.

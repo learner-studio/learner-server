@@ -1,7 +1,7 @@
 import { describe,expect,test } from 'bun:test'
-import { liveFeedbackContext,LearningFeedbackBeginPacket } from './learning-live-hook.js'
+import { liveFeedbackContext,LearningFeedbackBeginPacket } from '@learner/contract/learning/learning-live-hook.js'
 
-const packet={turnId:'11111111-1111-4111-8111-111111111111',catalogVersion:'catalog-v1',catalog:[{id:'http',title:'HTTP'}],instructions:'Record provisional evidence.',recentFeedback:[]}
+const packet={turnId:'11111111-1111-4111-8111-111111111111',catalogVersion:'catalog-v1',catalog:[{id:'http',title:'HTTP'}],instructions:'Record provisional evidence.',recentFeedback:[],alerts:[],alertKey:null}
 describe('live Learning hook context',()=>{
   test('initial packet supplies catalog, evidence safeguards and submission identity',()=>{
     const output=liveFeedbackContext(packet,'session-a')

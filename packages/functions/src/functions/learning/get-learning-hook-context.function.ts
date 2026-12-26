@@ -5,7 +5,7 @@ import { isHeldOut } from '@learner/core/lib/learning/learning-concept-holdout.j
 import { readReactiveGradingAlerts, withGradingAlerts } from '@learner/core/lib/learning/learning-reactive-health.js'
 
 import { hookLearnerFor } from './mastery-notifications.function.js'
-import { LearningHookContextInput, LearningHookContextOutput } from '@learner/core/lib/learning/learning-hook-context.js'
+import { LearningHookContextInput, LearningHookContextOutput } from '@learner/contract/learning/learning-hook-context.js'
 import { parseInput } from '../../lib/parse-input.js'
 
 /** Lookup only: no classifier, responder, consolidation or mastery writes. */

@@ -12,7 +12,6 @@ import { Config, learner, paths } from './config.js'
  *   install.ts --uninstall             remove it
  *   install.ts --provider agy          use ~/.gemini/config/hooks.json for Antigravity CLI
  *
- *   --remove-from <settings file>      also take the hook out of that file (an older, project-level install)
  *   --server-url <url>                 the Learner server, when it is not on this machine
  *   --key-command-json '["argv",...]'  how to print the API key (e.g. the Mac's /usr/bin/security lookup)
  *   --key-file <path>                  or a file holding LEARNER_API_KEY=...
@@ -114,7 +113,6 @@ const TOGGLES = {
 }
 
 const flag = (name: string) => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] }
-const flags = (name: string) => process.argv.flatMap((arg, at) => (arg === name && process.argv[at + 1] ? [process.argv[at + 1]!] : []))
 
 /** Does the server answer this machine's key? Never throws, never carries the key. */
 async function serverStatus(): Promise<{ server: string; catalogPartsNeeded?: number }> {
@@ -213,12 +211,7 @@ export async function main() {
   await mkdir(join(claudeDir, 'commands'), { recursive: true })
   for (const [name, text] of Object.entries(TOGGLES)) await writeFile(join(claudeDir, 'commands', name), text, { flag: 'wx' }).catch(() => undefined)
   const wroteSettings = await writeJson(settingsPath, withLearnerPermissions(withLearnerHooks(settings ?? {}, command, parts), command), settings, 0o644)
-  const removedFrom: string[] = []
-  for (const other of flags('--remove-from')) {
-    const old = (await readJson(other)) as Settings | undefined
-    if (old && other !== settingsPath && (await writeJson(other, withoutLearnerPermissions(withoutLearnerHooks(old)), old))) removedFrom.push(other)
-  }
-  process.stdout.write(JSON.stringify({ installed: true, settings: settingsPath, changed: wroteSettings || wroteConfig, removedFrom, command }) + '\n')
+  process.stdout.write(JSON.stringify({ installed: true, settings: settingsPath, changed: wroteSettings || wroteConfig, command }) + '\n')
 }
 
 if (import.meta.main) {

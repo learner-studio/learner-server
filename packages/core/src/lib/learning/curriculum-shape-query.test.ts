@@ -3,7 +3,7 @@ import { jsonbValue } from '@pikku/kysely-postgres'
 import type { Kysely } from 'kysely'
 
 import { getKysely } from '../../db.js'
-import type { DB } from '../../types/db.types.js'
+import type { DB } from '../../db/db.types.js'
 import { measureStoredCurriculumShape, readCurriculumShape } from './curriculum-shape-query.js'
 
 const SEED_ID = 'computer-science'

@@ -5,7 +5,7 @@ import { hookLearnerFor } from './mastery-notifications.function.js'
 import {
   RecordLearningHookHealthInput, RecordLearningHookHealthOutput, LearningHookHealth,
   deriveLearningHookHealth, sessionFromTranscript,
-} from '@learner/core/lib/learning/learning-hook-health.js'
+} from '@learner/contract/learning/learning-hook-health.js'
 
 export const recordLearningHookHealth = pikkuFunc({
   title: 'Record a native Learning hook toggle or failure from a CLI session', expose: true,

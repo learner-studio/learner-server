@@ -10,7 +10,7 @@ import {
   type CapturedArchiveBytes,
   type CapturedArchiveChunk,
 } from "./learning-lossless-archive-service.js";
-import type { DB } from "../types/db.types.js";
+import type { DB } from "../db/db.types.js";
 
 const digest = (bytes: Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");

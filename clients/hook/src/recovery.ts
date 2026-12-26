@@ -29,7 +29,7 @@ export async function deferLearningTurn(path: string, raw: unknown, catalog: Cat
   return LearningFeedbackBeginPacket.parse({
     turnId: input.turnId, catalogVersion: catalog.catalogVersion,
     catalog: input.catalogVersion === catalog.catalogVersion ? null : catalog.catalog,
-    instructions: LIVE_FEEDBACK_INSTRUCTIONS, recentFeedback: [],
+    instructions: LIVE_FEEDBACK_INSTRUCTIONS, recentFeedback: [], alerts: [], alertKey: null,
   })
 }
 

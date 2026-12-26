@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 
-import type { DB } from "../types/db.types.js";
+import type { DB } from "../db/db.types.js";
 
 export type LearningExposureWorkClaim = {
   key: string;

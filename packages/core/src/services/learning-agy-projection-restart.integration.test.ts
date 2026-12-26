@@ -9,7 +9,7 @@ import { Pool } from "pg";
 import { ownTestDatabaseUrl } from "../db/own-test-database.js";
 import { replayLocalAgyCompletions, saveAgyCompletion } from "../lib/learning/learning-agy-completion.js";
 import { captureSqliteLogicalSnapshot } from "../lib/learning/lossless-archive-files.js";
-import type { DB } from "../types/db.types.js";
+import type { DB } from "../db/db.types.js";
 import { LearningExposureIngestService } from "./learning-exposure-ingest-service.js";
 import { LearningExposureService } from "./learning-exposure-service.js";
 import { LearningLosslessArchiveService } from "./learning-lossless-archive-service.js";

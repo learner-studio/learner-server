@@ -1,7 +1,7 @@
 import { describe,expect,test } from 'bun:test'
-import { claudeLearningContext,LearningHookContextInput } from './learning-hook-context.js'
+import { claudeLearningContext,LearningHookContextInput } from '@learner/contract/learning/learning-hook-context.js'
 const packet={decision:'influence',context:'Review-only evidence',conceptIds:['a'],datasetTag:'dev1',experimentId:crypto.randomUUID(),
-  foundationFirst:true,policyRevision:'foundation-first-v1',durationMs:20,requestId:crypto.randomUUID()}
+  foundationFirst:true,policyRevision:'foundation-first-v1',durationMs:20,requestId:crypto.randomUUID(),alerts:[],alertKey:null}
 describe('Claude Learning hook output',()=>{
   test('passes only model context in the documented hook envelope',()=>{
     expect(claudeLearningContext(packet)).toEqual({hookSpecificOutput:{hookEventName:'UserPromptSubmit',additionalContext:packet.context}})

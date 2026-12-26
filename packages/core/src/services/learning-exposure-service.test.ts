@@ -16,7 +16,7 @@ import { CamelCasePlugin, Kysely, PostgresDialect, sql } from "kysely";
 import { Pool } from "pg";
 
 import type { ExposureObservation } from "../lib/learning/learning-exposure-schemas.js";
-import type { DB } from "../types/db.types.js";
+import type { DB } from "../db/db.types.js";
 import {
   LearningLosslessArchiveService,
   type CapturedArchiveBytes,

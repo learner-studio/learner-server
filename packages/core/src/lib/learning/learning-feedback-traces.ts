@@ -8,7 +8,7 @@ import { PREREQUISITE_EXPERIMENT_LABEL } from './learning-prerequisite-selection
 export const LearningFeedbackTraceInput=z.object({
   sessionId:z.string().min(1).max(200),turnId:z.string().uuid(),phase:z.enum(['injection','submission']),
   promptRevision:z.literal('task-teaching-v2'),catalogVersion:z.string().regex(/^[a-f0-9]{64}$/),
-  outcomeVersion:z.enum(['v1','v1.2','v1.3','v1.4']).optional(),
+  outcomeVersion:z.literal('v1.4'),
   promptHash:z.string().regex(/^[a-f0-9]{64}$/),injectedPrompt:z.string().min(1).max(200000),
   message:z.string().min(1).max(100000),feedback:z.unknown().optional(),guidance:z.unknown().optional(),
 }).catchall(z.unknown()).superRefine((value,ctx)=>{
@@ -19,7 +19,7 @@ export const LearningFeedbackTraceInput=z.object({
 })
 export const LearningFeedbackTraceOutput=z.object({traceId:z.string().uuid(),state:z.enum(['pending','queued','sending','exported','uncertain'])})
 export const LearningFeedbackTraceId=z.object({traceId:z.string().uuid()})
-export const LearningFeedbackTraceStatus=z.object({traceId:z.string().uuid(),state:z.enum(['pending','queued','sending','exported','uncertain']),sessionId:z.string(),turnId:z.string().uuid(),phase:z.enum(['injection','submission']),promptHash:z.string(),promptRevision:z.string(),outcomeVersion:z.enum(['v1','v1.2','v1.3','v1.4']).optional(),catalogVersion:z.string(),createdAt:z.string(),exportedAt:z.string().nullable()})
+export const LearningFeedbackTraceStatus=z.object({traceId:z.string().uuid(),state:z.enum(['pending','queued','sending','exported','uncertain']),sessionId:z.string(),turnId:z.string().uuid(),phase:z.enum(['injection','submission']),promptHash:z.string(),promptRevision:z.string(),outcomeVersion:z.literal('v1.4'),catalogVersion:z.string(),createdAt:z.string(),exportedAt:z.string().nullable()})
 export const LearningFeedbackTraceIds=z.object({traceIds:z.array(z.string().uuid())})
 export const LearningFeedbackTraceEmpty=z.object({})
 export const LearningFeedbackTraceDrainOutput=z.object({processed:z.number().int()})
@@ -53,8 +53,8 @@ export async function recordFeedbackTrace(userId:string,input:TraceInput) {
 export function feedbackTraceBatch(id:string,userId:string,payload:TraceInput,createdAt:string):LangfuseBatch {
   return {taskId:id,fence:1,revision:1,traceId:id,totals:{generations:0,inputTokens:0,outputTokens:0},events:[{
     id,type:'trace-create',timestamp:createdAt,body:{id,name:`learning-feedback-${payload.phase}`,timestamp:createdAt,sessionId:payload.sessionId,userId,
-      version:payload.promptRevision,environment:'learning-dev',tags:[...(payload.outcomeVersion==='v1.4'?[PREREQUISITE_EXPERIMENT_LABEL]:[]),'learning','live-feedback',payload.promptRevision,payload.phase,...(payload.outcomeVersion?[payload.outcomeVersion,`learning-outcomes-${payload.outcomeVersion}`]:[]),...(/^(probe|e2e)-trace:/.test(payload.sessionId)?['test-fixture']:[])],
-      metadata:{turnId:payload.turnId,catalogVersion:payload.catalogVersion,promptHash:payload.promptHash,...(payload.outcomeVersion?{outcomeVersion:payload.outcomeVersion,outcomeUnit:'sessionId+turnId',deliveryRevision:'inline-parts-v1'}:{}),coverage:'hook-feedback-io-only',deliveryQuality:payload.phase==='injection'?'prepared-before-native-ack':'service-response-observed',nativeAssistantResponseIncluded:false,modelUsage:'not-observed',timingQuality:'unknown'},
+      version:payload.promptRevision,environment:'learning-dev',tags:[PREREQUISITE_EXPERIMENT_LABEL,'learning','live-feedback',payload.promptRevision,payload.phase,payload.outcomeVersion,`learning-outcomes-${payload.outcomeVersion}`,...(/^(probe|e2e)-trace:/.test(payload.sessionId)?['test-fixture']:[])],
+      metadata:{turnId:payload.turnId,catalogVersion:payload.catalogVersion,promptHash:payload.promptHash,outcomeVersion:payload.outcomeVersion,outcomeUnit:'sessionId+turnId',deliveryRevision:'inline-parts-v1',coverage:'hook-feedback-io-only',deliveryQuality:payload.phase==='injection'?'prepared-before-native-ack':'service-response-observed',nativeAssistantResponseIncluded:false,modelUsage:'not-observed',timingQuality:'unknown'},
       input:{message:payload.message,injectedPrompt:payload.injectedPrompt},output:payload.phase==='submission'?{feedback:payload.feedback,guidance:payload.guidance}:undefined,
     },
   }]}

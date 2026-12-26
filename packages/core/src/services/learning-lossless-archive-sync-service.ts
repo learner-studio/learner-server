@@ -4,7 +4,7 @@ import { hostname } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { sql, type Kysely } from 'kysely'
 import { z } from 'zod'
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import {
   captureOpaqueFile, captureOpaqueRange, createStagedSqliteSnapshot, inventoryApprovedRoots,
   removeStagedSqliteSnapshot, restoreCapturedChunks, verifyOpaquePrefix,

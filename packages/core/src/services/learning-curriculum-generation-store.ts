@@ -1,6 +1,6 @@
 import type { Kysely } from 'kysely'
 import { jsonbValue } from '@pikku/kysely-postgres'
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import type { CurriculumRows } from '../lib/learning/curriculum-writer.js'
 // CurriculumOutline is imported as a VALUE, not a type: the read path parses
 // stored jsonb through the schema rather than casting to it. See readOutline.

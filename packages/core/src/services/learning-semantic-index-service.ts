@@ -1,5 +1,5 @@
 import { sql, type Kysely } from 'kysely'
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import { LearningExposureService, canonicalIndexManifestQuery } from './learning-exposure-service.js'
 import { LearningExposureObservation } from '../lib/learning/learning-exposure-schemas.js'
 import { verifyHindsightArchiveOnlyConfig } from '../lib/learning/transcript-archive.js'

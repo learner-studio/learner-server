@@ -4,7 +4,7 @@ import { gunzipSync } from "node:zlib";
 
 import { sql, type Kysely, type Transaction } from "kysely";
 
-import type { DB } from "../types/db.types.js";
+import type { DB } from "../db/db.types.js";
 
 const MAX_CHUNK_BYTES = 4 * 1024 * 1024;
 const DEFAULT_RESTORE_LIMIT = 64 * 1024 * 1024;

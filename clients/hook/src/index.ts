@@ -68,7 +68,7 @@ const warn = (text: string, output?: Record<string, unknown>) => operatorMessage
 const catalogAckPath = (sessionId: string) => `${traceDir}/${sessionId}.catalog.json`
 const traceSnapshotPath = (sessionId: string, turnId: string) => `${traceDir}/${sessionId}.${turnId}.prompt.json`
 const deferredTurnPath = (sessionId: string, turnId: string) => `${traceDir}/${sessionId}.${turnId}.begin.json`
-const TraceSnapshot = z.object({ sessionId: z.string(), turnId: z.string().uuid(), promptRevision: z.literal('task-teaching-v2'), outcomeVersion: z.enum(['v1', 'v1.2', 'v1.3', 'v1.4']).optional(), catalogVersion: z.string(), promptHash: z.string(), injectedPrompt: z.string(), message: z.string() })
+const TraceSnapshot = z.object({ sessionId: z.string(), turnId: z.string().uuid(), promptRevision: z.literal('task-teaching-v2'), outcomeVersion: z.literal('v1.4'), catalogVersion: z.string(), promptHash: z.string(), injectedPrompt: z.string(), message: z.string() })
 
 async function recordObservedTrace(snapshot: z.infer<typeof TraceSnapshot>, phase: 'injection' | 'submission', extra: { feedback?: unknown; guidance?: unknown } = {}, defer = false) {
   try {
@@ -298,23 +298,20 @@ const AlertState = z.object({ shown: z.record(z.string(), z.string()) })
  * each state with a part of `alertKey` (kind + when it began, parts joined by `|`).
  * When each part was last shown is kept beside the traces for every session on this
  * machine, so a red episode ending does not re-show a reminder shown minutes before
- * it (round-5 nit N2). The alerts are shown when any part is new or 24 h old. A packet
- * without a key (an older server) shows its alerts every time, as before.
+ * it (round-5 nit N2). The alerts are shown when any part is new or 24 h old.
  */
 async function alertToShow(packet: { alerts: string[]; alertKey: string | null }) {
-  if (!packet.alerts.length) return null
-  if (packet.alertKey) {
-    const now = Date.now()
-    const shown = await readFile(alertStatePath(), 'utf8').then((value) => AlertState.parse(JSON.parse(value)).shown).catch((): Record<string, string> => ({}))
-    const parts = packet.alertKey.split('|')
-    if (parts.every((part) => shown[part] !== undefined && now - Date.parse(shown[part]!) < ALERT_REMIND_MS)) return null
-    const kept = Object.fromEntries(Object.entries(shown).filter(([, at]) => now - Date.parse(at) < ALERT_FORGET_MS))
-    for (const part of parts) kept[part] = new Date(now).toISOString()
-    try {
-      await mkdir(traceDir, { recursive: true, mode: 0o700 })
-      await writeFile(alertStatePath(), JSON.stringify({ shown: kept }), { mode: 0o600 })
-    } catch { /* Showing it again later is the safe failure. */ }
-  }
+  if (!packet.alertKey) return null
+  const now = Date.now()
+  const shown = await readFile(alertStatePath(), 'utf8').then((value) => AlertState.parse(JSON.parse(value)).shown).catch((): Record<string, string> => ({}))
+  const parts = packet.alertKey.split('|')
+  if (parts.every((part) => shown[part] !== undefined && now - Date.parse(shown[part]!) < ALERT_REMIND_MS)) return null
+  const kept = Object.fromEntries(Object.entries(shown).filter(([, at]) => now - Date.parse(at) < ALERT_FORGET_MS))
+  for (const part of parts) kept[part] = new Date(now).toISOString()
+  try {
+    await mkdir(traceDir, { recursive: true, mode: 0o700 })
+    await writeFile(alertStatePath(), JSON.stringify({ shown: kept }), { mode: 0o600 })
+  } catch { /* Showing it again later is the safe failure. */ }
   return packet.alerts.join(' ')
 }
 

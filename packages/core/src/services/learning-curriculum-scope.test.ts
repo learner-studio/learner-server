@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler, type CompiledQuery } from 'kysely'
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import { COMPUTER_SCIENCE } from '../functions/learning/computer-science-seed.js'
 import { LearningCurriculumStore } from './learning-curriculum-store.js'
 

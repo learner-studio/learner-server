@@ -131,14 +131,12 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "alerts": {
-            "default": [],
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "alertKey": {
-            "default": null,
             "type": [
               "string",
               "null"
@@ -278,14 +276,12 @@
             }
           },
           "alerts": {
-            "default": [],
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "alertKey": {
-            "default": null,
             "type": [
               "string",
               "null"
@@ -506,14 +502,12 @@
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
               "alerts": {
-                "default": [],
                 "type": "array",
                 "items": {
                   "type": "string"
                 }
               },
               "alertKey": {
-                "default": null,
                 "type": [
                   "string",
                   "null"
@@ -571,12 +565,7 @@
           },
           "outcomeVersion": {
             "type": "string",
-            "enum": [
-              "v1",
-              "v1.2",
-              "v1.3",
-              "v1.4"
-            ]
+            "const": "v1.4"
           },
           "catalogVersion": {
             "type": "string"
@@ -598,6 +587,7 @@
           "turnId",
           "phase",
           "promptRevision",
+          "outcomeVersion",
           "catalogVersion",
           "promptHash",
           "injectedPrompt",
@@ -4831,7 +4821,6 @@
             "type": "string",
             "enum": [
               "fixture",
-              "current_turn",
               "retrieval"
             ]
           },
@@ -4895,6 +4884,7 @@
           "fixtureId",
           "provider",
           "mode",
+          "contextMode",
           "scenario",
           "message",
           "requestId"
@@ -6245,7 +6235,8 @@
           "clientId",
           "appVersion",
           "captureState",
-          "outboxDepth"
+          "outboxDepth",
+          "pairing"
         ]
       },
       "output": {

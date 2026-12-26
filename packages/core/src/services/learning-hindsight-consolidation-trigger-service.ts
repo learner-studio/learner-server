@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { sql, type Kysely } from 'kysely'
 
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import {
   HINDSIGHT_REALTIME_CONSOLIDATION_POLL_INTERVAL_MS,
   type HindsightRealtimeConsolidationConfig,

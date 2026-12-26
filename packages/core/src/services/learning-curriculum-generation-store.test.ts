@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import type { Kysely } from 'kysely'
 
 import { getKysely } from '../db.js'
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import { buildCurriculumRows, type CurriculumWriteRequest } from '../lib/learning/curriculum-writer.js'
 import type { CurriculumSourceRef } from '../lib/learning/curriculum-generation-types.js'
 import { LearningCurriculumGenerationStore } from './learning-curriculum-generation-store.js'

@@ -1,6 +1,6 @@
 import type { Kysely } from 'kysely'
 
-import type { DB } from '../../types/db.types.js'
+import type { DB } from '../../db/db.types.js'
 import {
   compareCurriculumShapes,
   measureCurriculumShape,

@@ -8,7 +8,7 @@ import { gzipSync } from "node:zlib";
 import { CamelCasePlugin, Kysely, PostgresDialect, sql } from "kysely";
 import { Pool } from "pg";
 
-import type { DB } from "../types/db.types.js";
+import type { DB } from "../db/db.types.js";
 import {
   LearningLosslessArchiveService,
   type ArchiveClaim,

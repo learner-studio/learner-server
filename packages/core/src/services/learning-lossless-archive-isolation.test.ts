@@ -10,7 +10,7 @@ const LEARNER = join(import.meta.dir, '../../../..')
 import { CamelCasePlugin, Kysely, PostgresDialect } from 'kysely'
 import { Pool } from 'pg'
 
-import type { DB } from '../types/db.types.js'
+import type { DB } from '../db/db.types.js'
 import { LearningLosslessArchiveService } from './learning-lossless-archive-service.js'
 
 const privilegeTest = process.env.LOSSLESS_ARCHIVE_RUN_PRIVILEGE_TESTS === '1' ? test : test.skip
