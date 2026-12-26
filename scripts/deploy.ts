@@ -19,10 +19,8 @@
 //    schedules everything again) and start the API: the system is back as it was, and the deploy exits 1.
 //    LEARNER_DEPLOY_DRAIN_SECONDS=0 skips the drain (an urgent fix that must not wait for a long run).
 // 2. Stop both units (the worker's SIGTERM hands in-flight steps over, restart-safe), so their watchers never run the
-//    new source on the old node_modules. Then: fast-forward pull, clear the git-ignored generated trees (packages/functions/.pikku:
-//    a CLI change can leave it stale; .pikku: an older checkout wrote a full tree there, which codegen now
-//    refuses), `bun install --frozen-lockfile` and codegen (explicit: an install with nothing to change skips `prepare`) and `bun run migrate` (scripts/migrate.ts: `pikku db migrate`, adopting an
-//    old-runner ledger first). Then
+//    new source on the old node_modules. Then: fast-forward pull, clear the git-ignored packages/functions/.pikku (a CLI
+//    change can leave it stale), `bun install --frozen-lockfile` and codegen (explicit: an install with nothing to change skips `prepare`) and `bun run migrate` (scripts/migrate.ts). Then
 //    start the API (`pikku dev`, which runs codegen itself) and, once it is healthy, the worker (`pikku dev
 //    --serveOnly`, which only reads .pikku, so it never loads a file the API is still writing); the worker's start
 //    schedules every task again.
@@ -47,7 +45,7 @@ const run = (cmd: string[]) => { say(`deploy: ${cmd.join(' ')} (output in ${LOG}
 const sh = (cmd: string[]) => { const code = run(cmd); if (code !== 0) throw new Error(`${cmd.join(' ')} exited ${code}`) }
 /** Install, then codegen explicitly: `bun install` skips the functions package's `prepare` when the lockfile brings no change, and the tree was just cleared. */
 const install = () => {
-  for (const tree of ['.pikku', 'packages/functions/.pikku']) rmSync(join(ROOT, tree), { recursive: true, force: true })
+  rmSync(join(ROOT, 'packages/functions/.pikku'), { recursive: true, force: true })
   sh(['bun', 'install', '--frozen-lockfile'])
   sh(['bun', 'run', '--cwd', 'packages/functions', 'generate'])
 }
