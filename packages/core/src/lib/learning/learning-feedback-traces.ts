@@ -5,15 +5,13 @@ import type { LangfuseBatch } from '@learner/llm/harness/langfuse-types.js'
 import { exportLangfuseBatch as enqueueFeedbackBatch } from '@learner/llm/harness/langfuse-export.js'
 import { PREREQUISITE_EXPERIMENT_LABEL } from './learning-prerequisite-selection.js'
 
-export const LearningFeedbackTraceInput=z.object({
+export const LearningFeedbackTraceInput=z.strictObject({
   sessionId:z.string().min(1).max(200),turnId:z.string().uuid(),phase:z.enum(['injection','submission']),
   promptRevision:z.literal('task-teaching-v2'),catalogVersion:z.string().regex(/^[a-f0-9]{64}$/),
   outcomeVersion:z.literal('v1.4'),
   promptHash:z.string().regex(/^[a-f0-9]{64}$/),injectedPrompt:z.string().min(1).max(200000),
   message:z.string().min(1).max(100000),feedback:z.unknown().optional(),guidance:z.unknown().optional(),
-}).catchall(z.unknown()).superRefine((value,ctx)=>{
-  const allowed=['sessionId','turnId','phase','promptRevision','catalogVersion','promptHash','injectedPrompt','message','feedback','guidance','outcomeVersion']
-  for(const key of Object.keys(value)) if(!allowed.includes(key)) ctx.addIssue({code:'custom',path:[key],message:'Unknown property'})
+}).superRefine((value,ctx)=>{
   if(createHash('sha256').update(value.injectedPrompt).digest('hex')!==value.promptHash) ctx.addIssue({code:'custom',message:'Injected prompt hash mismatch'})
   if(value.phase==='submission'&&(value.feedback===undefined||value.guidance===undefined)) ctx.addIssue({code:'custom',message:'Submission trace needs exact feedback and guidance'})
 })

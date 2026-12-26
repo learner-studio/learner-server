@@ -80,7 +80,7 @@ export function generationSpan(record: GenerationRecord) {
     attr('langfuse.observation.metadata', record.metadata ?? {}),
   ]
   if (Object.keys(usage).length) attributes.push(attr('langfuse.observation.usage_details', usage))
-  if (record.sessionId) attributes.push(attr('langfuse.session.id', record.sessionId), attr('session.id', record.sessionId))
+  if (record.sessionId) attributes.push(attr('session.id', record.sessionId))
   if (record.userId) attributes.push(attr('langfuse.user.id', record.userId))
   if (record.failed) attributes.push(attr('langfuse.observation.level', 'ERROR'))
   if (record.statusMessage) attributes.push(attr('langfuse.observation.status_message', record.statusMessage))

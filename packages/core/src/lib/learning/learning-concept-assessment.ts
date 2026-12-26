@@ -33,13 +33,6 @@ export function conceptVersion(concept: AssessmentConcept): string {
   const { conceptId, description, objectives, title } = concept
   return assessmentHash({ conceptId, description, objectives, title })
 }
-/** Rows written before the canonical version carry a serialized-order hash: builder order (conceptFromGraphs) or
- * JSONB order (a concept read back from a run snapshot). Both stay current until rewritten; no mass invalidation. */
-export function nodeVersionMatches(stored: string, concept: AssessmentConcept): boolean {
-  const { conceptId, title, description, objectives } = concept
-  return stored === conceptVersion(concept) || stored === assessmentHash({ conceptId, title, description, objectives })
-    || stored === assessmentHash({ title, conceptId, objectives, description })
-}
 
 /** JSONB reorders object keys; compare semantic fields, not serialized key order. */
 export function sameAssessmentConcept(a: AssessmentConcept, b: AssessmentConcept): boolean {

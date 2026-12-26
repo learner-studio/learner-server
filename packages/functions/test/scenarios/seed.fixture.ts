@@ -134,7 +134,7 @@ const generations = async () => {
       jsonb_array_elements(payload->'body'->'resourceSpans'->0->'scopeSpans'->0->'spans'->0->'attributes') a
       WHERE destination='langfuse' AND payload::text LIKE '%' || $1 || '%' GROUP BY telemetry_outbox.id`, [dir])).rows) {
       const meta = JSON.parse(attrs['langfuse.observation.metadata']!)
-      found.push({ attempt: key.split(':')[0]!, adopted: meta.adopted, session: attrs['langfuse.session.id'] ?? null, label: attrs['langfuse.trace.name'] ?? null, traced: typeof meta.pikkuTraceId === 'string' })
+      found.push({ attempt: key.split(':')[0]!, adopted: meta.adopted, session: attrs['session.id'] ?? null, label: attrs['langfuse.trace.name'] ?? null, traced: typeof meta.pikkuTraceId === 'string' })
     }
   }
   return found

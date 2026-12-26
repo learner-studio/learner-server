@@ -76,19 +76,10 @@ const OUTLINE_CHARS_PER_SOURCE = 60_000
  * outline, but every one of them is a browser render. */
 const MATERIAL_LIMIT = 3
 
-/**
- * Source readers. The previous host routed page renders through its crawler
- * stack (Cloudflare or the local Firecrawl tier, by a global mode switch);
- * Learner has no crawler, so pages are read through the injected markdown
- * reader (local Firecrawl) and the reader runs in 'local' mode.
- */
+/** Source readers: provider APIs directly, pages through the injected markdown reader (local Firecrawl). */
 const readers = async (markdownReader: WiredServices['markdownReader']) => ({
   fetchJson: createCurriculumJsonReader(),
-  fetchMarkdown: createCurriculumPageReader({
-    mode: 'local',
-    renderCloudflareMarkdown: (url) => markdownReader.markdown(url),
-    renderLocalMarkdown: (url) => markdownReader.markdown(url),
-  }),
+  fetchMarkdown: createCurriculumPageReader((url) => markdownReader.markdown(url)),
 })
 
 /** A model call that must answer in one exact shape, validated by the contract

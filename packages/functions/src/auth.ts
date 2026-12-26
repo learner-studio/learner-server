@@ -12,8 +12,7 @@ import { UnauthorizedError } from '@learner/core/runtime/errors.js'
 import type { Session } from '@learner/core/runtime/index.js'
 
 /**
- * Better Auth with the API-key plugin, configured as the previous host had it
- * for machine callers (`x-api-key`, metadata on, rate limit off). Human
+ * Better Auth with the API-key plugin for machine callers (`x-api-key`, metadata on, rate limit off). Human
  * sign-in is Google OAuth when the GOOGLE_OAUTH secret is set.
  *
  * Privilege comes from the OWNING USER, never from the key: `admin` is granted

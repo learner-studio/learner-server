@@ -251,7 +251,7 @@ const slug = (value: string): string => value
   .replace(/[^a-z0-9]+/g, '-')
   .replace(/^-|-$/g, '')
 
-const legacyLanes = LANE_SEEDS.map((lane, laneIndex) => ({
+const coreLanes = LANE_SEEDS.map((lane, laneIndex) => ({
   id: lane.id,
   title: lane.title,
   summary: lane.summary,
@@ -260,7 +260,7 @@ const legacyLanes = LANE_SEEDS.map((lane, laneIndex) => ({
   provenance: PROVENANCE,
 }))
 
-const legacyModules = LANE_SEEDS.flatMap((lane, laneIndex) => lane.modules.map((seed, moduleIndex) => {
+const coreModules = LANE_SEEDS.flatMap((lane, laneIndex) => lane.modules.map((seed, moduleIndex) => {
   return {
     id: seed.id,
     step: laneIndex === 0 ? moduleIndex + 1 : 17 + ((laneIndex - 1) * 6) + moduleIndex,
@@ -278,7 +278,7 @@ const legacyModules = LANE_SEEDS.flatMap((lane, laneIndex) => lane.modules.map((
   }
 }))
 
-const legacyConcepts = LANE_SEEDS.flatMap((lane, laneIndex) => lane.modules.flatMap((seed, moduleIndex) =>
+const coreConcepts = LANE_SEEDS.flatMap((lane, laneIndex) => lane.modules.flatMap((seed, moduleIndex) =>
   seed.concepts.map((title, conceptIndex) => ({
     id: `${seed.id}--${slug(title)}`,
     title,
@@ -296,10 +296,10 @@ const legacyConcepts = LANE_SEEDS.flatMap((lane, laneIndex) => lane.modules.flat
   })),
 ))
 
-const practical = practicalComputingSeed(legacyModules.length + 1, legacyLanes.length + 1)
-const lanes = [...legacyLanes, ...practical.lanes]
-const modules = [...legacyModules, ...practical.modules]
-const concepts = [...legacyConcepts, ...practical.concepts]
+const practical = practicalComputingSeed(coreModules.length + 1, coreLanes.length + 1)
+const lanes = [...coreLanes, ...practical.lanes]
+const modules = [...coreModules, ...practical.modules]
+const concepts = [...coreConcepts, ...practical.concepts]
 // Co-membership supplies navigable related edges only. No list position or
 // display order can create a hard prerequisite. Explicit concept edges below
 // are pedagogical dependencies; module dependencies organize whole lessons.

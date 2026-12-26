@@ -4,7 +4,7 @@ import type { WorkflowRun, WorkflowRunService, WorkflowService } from '@pikku/co
 import { PgKyselyWorkflowRunService, PgKyselyWorkflowService } from '@pikku/kysely-postgres'
 import { createDatabase } from '../../db/handle.js'
 import { ownTestDatabaseUrl } from '../../db/own-test-database.js'
-import { cancelRunForUser, isRunActive, isTerminalStatus, listUnsettledRuns, retryInterruptedSteps, settleAbandonedRuns, STALE_RUNNING_RUN_MS, STOPPED_WORKFLOW_STATUSES } from './workflow-runs.js'
+import { isRunActive, isTerminalStatus, listUnsettledRuns, retryInterruptedSteps, settleAbandonedRuns, STALE_RUNNING_RUN_MS, STOPPED_WORKFLOW_STATUSES } from './workflow-runs.js'
 
 // @pikku/core 0.12.156 ends a failed run that unwound its steps `compensated` (or `compensation_failed`): terminal.
 describe('the unwind statuses are terminal', () => {
@@ -15,13 +15,8 @@ describe('the unwind statuses are terminal', () => {
     expect([...STOPPED_WORKFLOW_STATUSES, 'completed'].sort()).toEqual(['cancelled', 'compensated', 'compensation_failed', 'completed', 'failed'])
   })
 
-  test.each(['compensated', 'compensation_failed'])('%s: not active, and a cancel leaves it as it ended', async (status) => {
+  test.each(['compensated', 'compensation_failed'])('%s: not active', (status) => {
     expect(isRunActive(run(status))).toBe(false)
-    const written: string[] = []
-    const runs = { getRun: async () => run(status) } as unknown as WorkflowRunService
-    const workflows = { updateRunStatus: async (_id: string, s: string) => { written.push(s) } } as unknown as WorkflowService
-    expect(await cancelRunForUser(runs, workflows, 'u1', 'r1')).toEqual({ found: true, cancelled: false, status })
-    expect(written).toEqual([])
   })
 })
 

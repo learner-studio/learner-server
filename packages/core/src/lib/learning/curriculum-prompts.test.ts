@@ -185,17 +185,6 @@ describe('the outline prompt now carries the prerequisite spine too', () => {
     expect(JSON.stringify(CONCEPT_SCHEMA)).toContain('conceptEdges')
     expect(JSON.stringify(CONCEPT_SCHEMA)).not.toContain('moduleDependencies')
   })
-
-  test('an outline stored before the fold still parses, defaulting to no spine', () => {
-    // Outlines live in JSONB on the run row. A required array would make every
-    // run written before 2026-09-11 fail to re-approve or rebuild.
-    const old = CurriculumOutline.parse({
-      title: 'Algorithms', description: 'd', domain: 'algorithms', scale: 'course',
-      lanes: [{ id: 'l0', title: 'Foundations', summary: 's' }],
-      modules: [{ id: 'm0', laneId: 'l0', title: 'Asymptotics', summary: 's', topics: ['Big-O'], sourceIds: [] }],
-    })
-    expect(old.moduleDependencies).toEqual([])
-  })
 })
 
 describe('the lane concept prompt asks for one lane and no more', () => {
@@ -209,6 +198,7 @@ describe('the lane concept prompt asks for one lane and no more', () => {
       { id: 'm0', laneId: 'l0', title: 'Asymptotics', summary: 's', topics: ['Big-O'], sourceIds: [] },
       { id: 'm1', laneId: 'l1', title: 'Traversal', summary: 's', topics: ['Breadth-first search'], sourceIds: [] },
     ],
+    moduleDependencies: [],
   })
 
   test('it carries the lane\'s own modules with their topics, because concepts are inferred from them', () => {
@@ -309,6 +299,7 @@ describe('the lane concept prompt is handed the whole spine, not just its own la
       title: 'Algorithms', description: 'd', domain: 'algorithms', scale: 'course',
       lanes: [{ id: 'l0', title: 'Foundations', summary: 's' }],
       modules: [{ id: 'm0', laneId: 'l0', title: 'Asymptotics', summary: 's', topics: ['Big-O'], sourceIds: [] }],
+      moduleDependencies: [],
     })
     expect(buildLaneConceptPrompt(bare, 'l0')).toContain('states no prerequisites')
     expect(buildLaneConceptPrompt(bare, 'l0')).not.toContain('PREREQUISITE SPINE')
@@ -328,6 +319,7 @@ describe('a topic list must not read as one topic', () => {
         id: 'net-l13', laneId: 'l0', title: 'QoS-I: Why QoS; Basic Models and Architecture', summary: 's',
         topics: ['QoS-I: Why QoS', 'Basic Models and Architecture'], sourceIds: [],
       }],
+      moduleDependencies: [],
     })
     // The lane prompt is now the only one that renders an existing outline —
     // the outline prompt renders SOURCES, and the dependency prompt that used
@@ -350,6 +342,7 @@ describe('the whole-graph edge prompt sees every lane at once', () => {
       { id: 'm0', laneId: 'foundations', title: 'Asymptotics', summary: 's', topics: ['Big-O'], sourceIds: [] },
       { id: 'm1', laneId: 'graphs', title: 'Traversal', summary: 's', topics: ['BFS'], sourceIds: [] },
     ],
+    moduleDependencies: [],
   })
   const known = [
     { moduleId: 'm0', name: 'Asymptotic growth' },

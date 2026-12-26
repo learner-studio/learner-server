@@ -42,8 +42,6 @@ import { LANGFUSE_PROJECTOR_REVISION, type LangfuseBatch, type LangfuseEvent, ty
 /** Langfuse rejects oversized payloads; stay well under the usual limit. */
 const MAX_REQUEST_BYTES = 3_500_000
 const DEFAULT_CHUNK_SIZE = 100
-const BASE_BACKOFF_MS = 200
-const MAX_RETRY_WINDOW_MS = 60_000
 const SCOPE_NAME = 'maestro-langfuse'
 
 /**
@@ -51,9 +49,8 @@ const SCOPE_NAME = 'maestro-langfuse'
  * docs: `LangfuseOtelSpanAttributes` in
  * `@langfuse/shared/dist/src/server/otel/attributes.js` inside
  * `biztools-langfuse-worker-1`. Two are easy to get wrong from memory — model
- * parameters are `model.parameters`, NOT `model_parameters`, and the primary
- * session key is the OTel-conventional `session.id` with `langfuse.session.id`
- * kept only as a documented compatibility alias.
+ * parameters are `model.parameters`, NOT `model_parameters`, and the session
+ * key is the OTel-conventional `session.id`.
  */
 const ATTR = {
   traceName: 'langfuse.trace.name',
@@ -62,7 +59,6 @@ const ATTR = {
   traceOutput: 'langfuse.trace.output',
   traceMetadata: 'langfuse.trace.metadata',
   sessionId: 'session.id',
-  sessionIdCompat: 'langfuse.session.id',
   userId: 'user.id',
   release: 'langfuse.release',
   version: 'langfuse.version',
@@ -80,15 +76,6 @@ const ATTR = {
 
 export type LangfuseExportError = { id: string; status: number; message: string }
 export type LangfuseExportResult = { ok: boolean; accepted: number; errors: LangfuseExportError[]; state?:'queued'|'delivered'; outboxIds?:string[] }
-
-export type LangfuseExportDeps = {
-  /** Append-only callers must use one attempt; ambiguous outcomes require ledger review. */
-  maxAttempts?: number
-  fetch?: typeof fetch
-  chunkSize?: number
-  now?: () => Date
-  sleep?: (ms: number) => Promise<void>
-}
 
 type AttrValue = string | number | boolean
 type OtlpSpan = {
@@ -181,7 +168,6 @@ function traceSpan(event: LangfuseTraceEvent, traceId: string, environment: stri
       [ATTR.traceName, body.name],
       [ATTR.observationType, 'span'],
       [ATTR.sessionId, body.sessionId],
-      [ATTR.sessionIdCompat, body.sessionId],
       [ATTR.userId, body.userId],
       [ATTR.traceTags, body.tags?.length ? JSON.stringify(body.tags) : undefined],
       [ATTR.environment, body.environment ?? environment],
@@ -190,7 +176,7 @@ function traceSpan(event: LangfuseTraceEvent, traceId: string, environment: stri
       [ATTR.traceInput, jsonOrUndefined(body.input)],
       [ATTR.traceOutput, jsonOrUndefined(body.output)],
       // V4 events-only stores root spans as observations. Preserve the same
-      // exact I/O there as well, not solely in legacy trace attributes.
+      // exact I/O there as well, not solely in trace attributes.
       [ATTR.observationInput, jsonOrUndefined(body.input)],
       [ATTR.observationOutput, jsonOrUndefined(body.output)],
       ...metadataEntries(ATTR.traceMetadata, body.metadata),
@@ -296,43 +282,6 @@ function otlpPayload(chunk: PreparedSpan[], environment: string | undefined): st
       }],
     }],
   })
-}
-
-function isRetryableStatus(status: number): boolean {
-  return status === 429 || status >= 500
-}
-
-type Resolved = Required<Pick<LangfuseExportDeps, 'fetch' | 'sleep' | 'now' | 'maxAttempts'>>
-type Attempted = { status: number; body: unknown; reason?: string }
-
-/** One request with the retry policy applied. `status: 0` means the request never got an answer. */
-async function request(url: string, authorization: string, payload: string, deps: Resolved, startedAt: number): Promise<Attempted> {
-  let lastStatus = 0
-  let lastReason = 'no attempt was made'
-  for (let attempt = 1; attempt <= deps.maxAttempts; attempt += 1) {
-    try {
-      const response = await deps.fetch(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json', authorization },
-        body: payload,
-      })
-      if (response.status < 300 || !isRetryableStatus(response.status)) {
-        let body: unknown
-        try { body = await response.json() } catch { body = undefined }
-        return { status: response.status, body }
-      }
-      lastStatus = response.status
-      lastReason = `langfuse returned HTTP ${response.status}`
-    } catch (error) {
-      // Never surface the cause verbatim beyond its message: the request options hold the credentials.
-      lastStatus = 0
-      lastReason = `langfuse request failed: ${error instanceof Error ? error.message : 'network error'}`
-    }
-    const elapsed = deps.now().getTime() - startedAt
-    if (attempt === deps.maxAttempts || elapsed > MAX_RETRY_WINDOW_MS) break
-    await deps.sleep(BASE_BACKOFF_MS * 2 ** (attempt - 1))
-  }
-  return { status: lastStatus, body: undefined, reason: `${lastReason} (gave up after ${deps.maxAttempts} attempts)` }
 }
 
 /**

@@ -6,14 +6,8 @@ import { resolveDatabaseUrl } from '../../db.js'
  * Process roles. Learner runs two processes from one tree: the API (`api`)
  * serves RPCs and dispatches work; the worker (`learning-worker`) drains the
  * queues and executes durable workflow runs. Queue-only handlers refuse to run
- * in the API, exactly as before.
- *
- * Differences from the previous host, deliberately:
- *  - the role comes from LEARNER_RUNTIME_ROLE (the API entry point sets `api`,
- *    the worker entry point sets `learning-worker`);
- *  - the singleton fence is a session-level Postgres advisory lock only; the
- *    previous host also required a file-descriptor lock opened by its wrapper
- *    script, which Learner does not have.
+ * in the API. The role comes from LEARNER_RUNTIME_ROLE; the singleton fence is a
+ * session-level Postgres advisory lock.
  */
 export type RuntimeRole = 'api' | 'learning-worker'
 export function runtimeRole(): RuntimeRole {

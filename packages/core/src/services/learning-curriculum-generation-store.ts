@@ -54,30 +54,8 @@ type RunPatch = {
   error?: string | null
 }
 
-/**
- * Read a stored outline back through its own schema instead of casting to it.
- *
- * The column is jsonb and the rows outlive the type. `as CurriculumOutline` is
- * a promise to the compiler, not a check: when `moduleDependencies` was added
- * to the outline on 2026-09-11, every row written before that date came back
- * with the field ABSENT while the type said it was present, so the first
- * `outline.moduleDependencies.length` threw — in the approval panel, for the
- * one curriculum that was live. A Zod default only applies where `parse` runs,
- * and the read path was the one place it did not.
- *
- * The fallback is deliberate and narrow. A row that fails to parse for some
- * other reason is a data problem, but throwing here takes the whole builder
- * page down for every run the learner has; filling in what the current schema
- * would have defaulted keeps the page renderable and is strictly better than
- * the cast it replaces, which handed the caller a lie either way.
- */
-const readOutline = (value: unknown): CurriculumOutline | null => {
-  if (value === null || value === undefined) return null
-  const parsed = CurriculumOutline.safeParse(value)
-  if (parsed.success) return parsed.data
-  const raw = value as CurriculumOutline
-  return { ...raw, moduleDependencies: raw.moduleDependencies ?? [] }
-}
+/** A stored outline read back through its schema: the column is jsonb, so a cast would check nothing. */
+const readOutline = (value: unknown): CurriculumOutline | null => value == null ? null : CurriculumOutline.parse(value)
 
 export class LearningCurriculumGenerationStore {
   constructor(private readonly kysely: Kysely<DB>) {}
