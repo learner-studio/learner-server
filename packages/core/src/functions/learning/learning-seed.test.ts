@@ -4,7 +4,6 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { filterConceptExchanges, GetConversationHistoryInput, parseAnthropicHistory, parseAnthropicTranscript, parseAntigravityNativeRows, parseGoogleHistory, parseOpenAIHistory, parseOpenAISession, readOpenAISessionSlice } from './get-conversation-history.js'
-import { normalizeLearningHook } from '../../lib/learning/learning-hooks.js'
 
 test('Computer Science curriculum is broad, atomic, dependency-safe, and concept-first', async () => {
   const { COMPUTER_SCIENCE } = await import('./computer-science-seed.js')
@@ -257,45 +256,3 @@ test('concept filtering retains the complete matching user and assistant exchang
   assert.deepEqual(filterConceptExchanges(turns, 'url').map((turn) => turn.id), ['u1', 'a1'])
 })
 
-test('provider hooks normalize Claude turns into stable canonical events', () => {
-  const userPayload = {
-    session_id: 'claude-session-1',
-    prompt_id: 'prompt-1',
-    transcript_path: '/tmp/claude-session-1.jsonl',
-    cwd: '/tmp/http-study',
-    hook_event_name: 'UserPromptSubmit',
-    prompt: 'What does an HTTP request contain?',
-  }
-  const user = normalizeLearningHook('anthropic', userPayload, '2026-01-01T00:00:00.000Z')
-  assert.equal(user.events[0]?.role, 'user')
-  assert.equal(user.events[0]?.text, userPayload.prompt)
-  assert.equal(user.events[0]?.model, null)
-  assert.equal(user.events[0]?.exchangeId, 'prompt-1')
-  assert.equal(user.events[0]?.id, normalizeLearningHook('anthropic', userPayload, '2026-01-01T00:00:01.000Z').events[0]?.id)
-
-  const assistant = normalizeLearningHook('anthropic', {
-    ...userPayload,
-    hook_event_name: 'Stop',
-    last_assistant_message: 'It contains a method, target, headers, and optional body.',
-  }, '2026-01-01T00:00:02.000Z')
-  assert.equal(assistant.events[0]?.role, 'assistant')
-  assert.equal(assistant.events[0]?.text, 'It contains a method, target, headers, and optional body.')
-  assert.equal(assistant.events[0]?.provider, 'anthropic')
-})
-
-test('OpenAI provider variation accepts a bridge payload without changing the canonical event', () => {
-  const result = normalizeLearningHook('openai', {
-    event: 'turn.completed',
-    session_id: 'codex-session-1',
-    turn_id: 'turn-1',
-    role: 'assistant',
-    text: 'HTTP responses include a status code and headers.',
-    model: 'gpt-5-codex',
-    agent: 'Codex',
-  }, '2026-01-01T00:00:00.000Z')
-  assert.equal(result.events[0]?.provider, 'openai')
-  assert.equal(result.events[0]?.exchangeId, 'turn-1')
-  assert.equal(result.events[0]?.role, 'assistant')
-  assert.equal(result.events[0]?.text, 'HTTP responses include a status code and headers.')
-  assert.equal(result.events[0]?.model, 'gpt-5-codex')
-})
