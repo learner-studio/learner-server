@@ -75,8 +75,8 @@ The pages are `apps/web/src/pages/app/Setup.tsx`, shown in the app only. One cho
   own device key. For a server that already runs it calls no setup at all.
 - The server can go on this computer too: a Linux machine, or a Mac with Apple silicon (there
   without Hindsight and GrowthBook, and the wizard says so).
-- The coaching features cannot be chosen yet: `COACHING_BLOCKED` in `wizard.rs` has the reason,
-  and `None` enables them.
+- On a Mac whose bundle carries the helper, "Coaching while you talk" switches its `coach`
+  feature on or off, once, when paired. A build without the helper shows the choice disabled.
 
 `bun run e2e:wizard` drives it with `scripts/fake-learner-setup.ts` in the setup tool's place
 (`E2E_SHOTS=DIR` leaves a picture of every screen).

@@ -81,6 +81,25 @@ pub fn take_chats_ready() -> bool {
     std::mem::take(&mut NATIVE.lock().chats_ready)
 }
 
+/// This install carries the helper (not every build does).
+pub fn available() -> bool {
+    supported() && binary().is_some()
+}
+
+pub fn coaching() -> bool {
+    NATIVE.lock().features.iter().any(|f| f == "coach")
+}
+
+/// Setup's choice; the other features stay as they are.
+pub fn set_coaching(on: bool) -> Result<(), String> {
+    let mut features = NATIVE.lock().features.clone();
+    features.retain(|f| f != "coach");
+    if on {
+        features.push("coach".into());
+    }
+    NATIVE.command(json!({ "cmd": "features", "value": features }))
+}
+
 /// Adds what only the helper knows to a recordAppHeartbeat input.
 pub fn add_to_heartbeat(input: &mut Value) {
     NATIVE.add_to_heartbeat(input);

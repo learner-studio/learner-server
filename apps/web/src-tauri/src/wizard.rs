@@ -10,6 +10,7 @@
 //! The hook and the uploader are always `--hook none --uploader no` there: after pairing the
 //! app runs them with its own device key (core.rs), so one machine is one device.
 
+use crate::native;
 use crate::core::Core;
 use crate::store::Store;
 use crate::{pairing, platform, rpc};
@@ -22,8 +23,8 @@ use std::sync::{Arc, Mutex};
 
 const FILE: &str = "setup.json";
 const LOG_LINES: usize = 300;
-/// Why the Mac coaching features cannot be chosen; `None` enables them (ALL-451).
-const COACHING_BLOCKED: Option<&str> = Some("Not available yet: this version of the app does not include the coaching features.");
+/// Why the coaching cannot be chosen on a Mac whose app was built without the helper.
+const NO_HELPER: &str = "Not in this build of the app.";
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -153,7 +154,7 @@ impl Answers {
             then.push("Send this machine's Claude and Codex sessions to the server while the app runs".into());
         }
         if self.coaching {
-            then.push("Turn on the coaching features on this Mac".into());
+            then.push("Turn on coaching while you talk; macOS then asks to use the microphone".into());
         }
         then
     }
@@ -163,6 +164,8 @@ impl Answers {
 #[serde(rename_all = "camelCase", default)]
 struct Saved {
     screen: Screen,
+    /// Coaching on or off, as chosen in this run of setup: applied once, when paired.
+    coaching: Option<bool>,
     answers: Answers,
     /// The user said go and `learner-setup` has not finished: a restart goes on.
     running: bool,
@@ -332,7 +335,7 @@ impl Core {
             screen: s.saved.screen,
             answers: s.saved.answers.clone(),
             os: std::env::consts::OS,
-            coaching_blocked: COACHING_BLOCKED,
+            coaching_blocked: (!native::available()).then_some(NO_HELPER),
             installed: s.saved.installed,
             work: s.work.clone(),
             afterwards: s.saved.answers.afterwards(),
@@ -366,7 +369,8 @@ impl Core {
     }
 
     pub fn wizard_next(self: &Arc<Self>, answers: Answers) -> Result<(), String> {
-        let answers = answers.trimmed();
+        let mut answers = answers.trimmed();
+        answers.coaching &= native::available();
         let mut s = self.wizard.0.lock().unwrap();
         if let Some(why) = answers.problem(s.saved.screen) {
             return Err(why.into());
@@ -379,6 +383,9 @@ impl Core {
         };
         self.wizard_save(&mut s, |v| {
             v.installed &= v.answers.flags() == answers.flags(); // another server: not installed yet
+            if v.screen == Screen::Machine {
+                v.coaching = native::available().then_some(answers.coaching);
+            }
             v.answers = answers;
             v.screen = to;
         })?;
@@ -413,7 +420,10 @@ impl Core {
 
     /// "Run setup again" (from the main view), with the answers of last time.
     pub fn wizard_restart(&self) -> Result<(), String> {
-        self.wizard_save(&mut self.wizard.0.lock().unwrap(), |v| v.screen = Screen::Server)
+        self.wizard_save(&mut self.wizard.0.lock().unwrap(), |v| {
+            v.screen = Screen::Server;
+            v.answers.coaching = native::coaching();
+        })
     }
 
     /// Leaves a repeated setup; the pairing there is stays as it is.
@@ -422,7 +432,10 @@ impl Core {
         if s.saved.running || !self.snapshot().paired {
             return Err("Setup has to finish first.".into());
         }
-        self.wizard_save(&mut s, |v| v.screen = Screen::Done)?;
+        self.wizard_save(&mut s, |v| {
+            v.screen = Screen::Done;
+            v.coaching = None;
+        })?;
         drop(s);
         self.cancel_pairing();
         Ok(())
@@ -570,7 +583,15 @@ impl Core {
 
     /// Paired. Saved before the pairing's own progress goes, so a kill between them resumes it.
     pub fn wizard_paired(&self) {
-        if let Err(why) = self.wizard_save(&mut self.wizard.0.lock().unwrap(), |v| v.screen = Screen::Done) {
+        let mut s = self.wizard.0.lock().unwrap();
+        if let Some(Err(why)) = s.saved.coaching.map(native::set_coaching) {
+            eprintln!("setup: coaching: {why}");
+        }
+        let done = self.wizard_save(&mut s, |v| {
+            v.screen = Screen::Done;
+            v.coaching = None;
+        });
+        if let Err(why) = done {
             eprintln!("setup: {why}");
         }
     }
@@ -588,6 +609,27 @@ mod tests {
             device_name: "laptop".into(),
             ..Answers::default()
         }
+    }
+
+    #[test]
+    fn the_coaching_choice_is_applied_once_when_paired() {
+        std::env::set_var("LEARNER_NATIVE_BIN", "/bin/sh"); // any program there is: only the choice is tested
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::at(dir.path().into());
+        native::start(store.clone());
+        let core = Core::new(store);
+        let mut s = core.wizard.0.lock().unwrap();
+        core.wizard_save(&mut s, |v| v.screen = Screen::Machine).unwrap();
+        drop(s);
+        core.wizard_next(Answers { coaching: true, ..ssh() }).unwrap();
+        assert!(!native::coaching(), "nothing is on before pairing");
+        core.wizard_paired();
+        assert!(native::coaching());
+        // Switched off elsewhere, then paired again without setup: it stays off.
+        native::set_coaching(false).unwrap();
+        core.wizard_pairing("https://learner.example.org/learner-api", "laptop");
+        core.wizard_paired();
+        assert!(!native::coaching());
     }
 
     #[test]
