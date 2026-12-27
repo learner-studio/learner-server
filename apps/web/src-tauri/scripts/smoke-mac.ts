@@ -1,4 +1,4 @@
-// Copies Learner.app out of a .dmg on a Mac, launches it and pairs it with a stand-in server:
+// Copies the app (Learner.app, or the release candidate's Learner RC.app) out of a .dmg on a Mac, launches it and pairs it with a stand-in server:
 // tauri-driver does not run on macOS, so nothing here clicks in the window. The pairing starts from a saved
 // "waiting for approval" step, which the app resumes at launch, so the key goes into the
 // Keychain and comes back out by the app's own code.
@@ -7,14 +7,19 @@
 //
 // For a throwaway machine (CI): it uses the user's real Application Support and Keychain.
 import { $ } from 'bun'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const [dmg, out] = process.argv.slice(2).map((p) => resolve(p))
 if (!dmg || !out) throw new Error('usage: smoke-mac.ts <Learner.dmg> <output folder>')
-const FILES = join(homedir(), 'Library/Application Support/Learner')
-const AGENT = join(homedir(), 'Library/LaunchAgents/Learner.plist')
+// The image names the app, and the app's name is that of its files and of its LaunchAgent.
+const work = mkdtempSync(join(tmpdir(), 'learner-smoke-'))
+await $`hdiutil attach ${dmg} -nobrowse -readonly -mountpoint ${join(work, 'dmg')}`.quiet()
+const NAME = readdirSync(join(work, 'dmg')).find((f) => f.endsWith('.app'))?.slice(0, -4)
+if (!NAME) throw new Error(`no app in ${dmg}`)
+const FILES = join(homedir(), 'Library/Application Support', NAME)
+const AGENT = join(homedir(), 'Library/LaunchAgents', `${NAME}.plist`)
 const ID = `smoke-${process.pid}`
 const KEY = `stand-in-key-${process.pid}`
 mkdirSync(out, { recursive: true })
@@ -50,8 +55,7 @@ const server = Bun.serve({
   },
 })
 
-const work = mkdtempSync(join(tmpdir(), 'learner-smoke-'))
-const app = join(work, 'Learner.app')
+const app = join(work, `${NAME}.app`)
 const bin = join(app, 'Contents/MacOS/learner-desktop')
 const launch = () =>
   Bun.spawn([bin], {
@@ -62,8 +66,7 @@ const launch = () =>
 
 let running: ReturnType<typeof launch> | undefined
 try {
-  await $`hdiutil attach ${dmg} -nobrowse -readonly -mountpoint ${join(work, 'dmg')}`.quiet()
-  await $`cp -R ${join(work, 'dmg/Learner.app')} ${work}`
+  await $`cp -R ${join(work, 'dmg', `${NAME}.app`)} ${work}`
   await $`hdiutil detach ${join(work, 'dmg')}`.quiet()
   await $`codesign --verify --deep --strict ${app}`
   await $`${join(app, 'Contents/MacOS/learner-setup')} --help`.quiet()
@@ -94,7 +97,7 @@ try {
   await until('a heartbeat with the paired key', () => beats.length > 0 && confirmed)
   must(beats[0]!.platform === 'macos' && beats[0]!.appVersion?.startsWith('macos-'), `heartbeat says ${JSON.stringify(beats[0])}`)
   must(existsSync(join(FILES, 'pairing.json')), `no pairing.json in ${FILES}`)
-  console.log('PASS the app pairs, keeps its files in Application Support/Learner and beats as macos')
+  console.log(`PASS the app pairs, keeps its files in Application Support/${NAME} and beats as macos`)
 
   const second = launch()
   must((await second.exited) === 0, `a second copy exited ${second.exitCode}, not 0`)
