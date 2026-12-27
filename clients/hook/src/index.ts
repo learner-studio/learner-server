@@ -68,7 +68,7 @@ const warn = (text: string, output?: Record<string, unknown>) => operatorMessage
 const catalogAckPath = (sessionId: string) => `${traceDir}/${sessionId}.catalog.json`
 const traceSnapshotPath = (sessionId: string, turnId: string) => `${traceDir}/${sessionId}.${turnId}.prompt.json`
 const deferredTurnPath = (sessionId: string, turnId: string) => `${traceDir}/${sessionId}.${turnId}.begin.json`
-const TraceSnapshot = z.object({ sessionId: z.string(), turnId: z.string().uuid(), promptRevision: z.literal('task-teaching-v2'), outcomeVersion: z.literal('v1.4'), catalogVersion: z.string(), promptHash: z.string(), injectedPrompt: z.string(), message: z.string() })
+const TraceSnapshot = z.object({ sessionId: z.string(), turnId: z.string().uuid(), promptRevision: z.literal('task-teaching-v3'), outcomeVersion: z.literal('v1.4'), catalogVersion: z.string(), promptHash: z.string(), injectedPrompt: z.string(), message: z.string() })
 
 async function recordObservedTrace(snapshot: z.infer<typeof TraceSnapshot>, phase: 'injection' | 'submission', extra: { feedback?: unknown; guidance?: unknown } = {}, defer = false) {
   try {
@@ -250,7 +250,7 @@ export async function runLearningHook(raw: unknown, catalogPart?: number, agy?: 
       const catalogParts = packet.catalog ? liveCatalogContexts(packet.catalog, packet.catalogVersion) : []
       const injectedPrompt = [controlText, ...catalogParts].join('\n\n')
       const output = provider === 'agy' ? agyContext(controlText, ...catalogParts) : envelope
-      const snapshot = TraceSnapshot.parse({ sessionId, turnId: invocationId, promptRevision: 'task-teaching-v2', outcomeVersion: 'v1.4', catalogVersion: packet.catalogVersion,
+      const snapshot = TraceSnapshot.parse({ sessionId, turnId: invocationId, promptRevision: 'task-teaching-v3', outcomeVersion: 'v1.4', catalogVersion: packet.catalogVersion,
         promptHash: createHash('sha256').update(injectedPrompt).digest('hex'), injectedPrompt, message: event.data.prompt })
       try {
         await mkdir(traceDir, { recursive: true, mode: 0o700 })
@@ -387,7 +387,7 @@ export async function runAgyLearningHook(raw: unknown) {
   return hookEventName === 'Stop' ? { decision: 'stop' } : {}
 }
 
-if (import.meta.main) {
+export async function main() {
   try {
     if (process.argv.includes('--catalog')) {
       const config = await loadConfig().catch(() => ({ timeoutMs: 5000 }))
@@ -409,3 +409,5 @@ if (import.meta.main) {
     else process.stdout.write(JSON.stringify(warn(`hook crashed (${error instanceof Error ? error.message.slice(0, 200) : 'unknown error'}) — this turn has NO Learning context.`)))
   }
 }
+
+if (import.meta.main) await main()

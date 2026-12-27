@@ -1,5 +1,5 @@
 import { describe,expect,test } from 'bun:test'
-import { NO_READING_LINE,taskTeachingContext,TASK_TEACHING_DEFAULT } from './learning-teaching-default.js'
+import { NO_READING_LINE,READING_GUIDANCE,taskTeachingContext,TASK_TEACHING_DEFAULT } from './learning-teaching-default.js'
 import { prerequisitePolicy } from './learning-prerequisite-selection.js'
 import { DEFAULT_LEARNING_POLICY } from '@learner/contract/learning/learning-policy.js'
 const base={ids:['css'],catalog:[{id:'css',title:'CSS box model'}],assessments:[],suppressed:new Set<string>(),gaps:[],edges:[],foundationFirst:true,prerequisites:prerequisitePolicy(DEFAULT_LEARNING_POLICY)}
@@ -146,5 +146,52 @@ describe('honest no-reading fallback (design B2)',()=>{
     const gap=taskTeachingContext({...chain,gaps:[{conceptId:'task',remainingGap:'why'}]})
     expect(gap.context).toContain('"remainingGap":"why"')
     expect(gap.context).not.toContain(NO_READING_LINE)
+  })
+})
+
+describe('variant interpretation: the grader\'s reading on each target (memory upgrade 1)',()=>{
+  const graded=(conceptId:string,over:Record<string,unknown>={},status='ready')=>({conceptId,status:status as 'ready',assessedAt:null,runId:`run-${conceptId}`,assessment:{conceptId,nodeVersion:'a'.repeat(64),understandingPercent:30,confidence:'medium',needsReview:true,
+    demonstrated:[{sourceId:'m1',quote:'q',description:'d'},{sourceId:'m2',quote:'q',description:'d'}],
+    gaps:[1,2,3].map(n=>({kind:'untested',description:`gap ${n}`,sourceId:`m${n+1}`,quote:null})),nextCheck:`check ${conceptId}`,...over} as never})
+  const ids=['t1','t2','t3','t4','t5']
+  const input={...base,ids,catalog:ids.map(id=>({id,title:id})),variant:'interpretation' as const}
+  const nodesOf=(context:string)=>JSON.parse(context.split('remainingGap): ')[1]!.split('\nPrerequisite selection:')[0]!) as Array<Record<string,unknown>>
+  test('a usable reading adds confidence, evidence day, 2 gaps, the next check and 2 cited ids; other variants and other readings add nothing',()=>{
+    const assessments=[graded('t1'),graded('t2',{confidence:'insufficient'}),graded('t3',{},'stale'),graded('t4',{understandingPercent:null})]
+    const evidenceAt=new Map([['run-t1','2026-11-02T10:00:00.000Z'],['run-t2','2026-11-03T10:00:00.000Z']])
+    const packet=taskTeachingContext({...input,assessments,evidenceAt})
+    const [first,...rest]=nodesOf(packet.context)
+    expect(first).toEqual({conceptId:'t1',title:'t1',understandingPercent:30,remainingGap:null,role:'task',confidence:'medium',evidenceAt:'2026-11-02',
+      gaps:[{kind:'untested',description:'gap 1'},{kind:'untested',description:'gap 2'}],nextCheck:'check t1',sourceIds:['m1','m2']})
+    expect(rest.map(node=>Object.keys(node))).toEqual(Array(4).fill(['conceptId','title','understandingPercent','remainingGap','role']))
+    expect(packet.context.endsWith(`\n${READING_GUIDANCE}`)).toBe(true)
+    // An undated reading says so; the shipped guidance is the same text with or without the variant input.
+    expect(nodesOf(taskTeachingContext({...input,assessments}).context)[0]!.evidenceAt).toBeNull()
+    const baseline=taskTeachingContext({...input,assessments,evidenceAt,variant:'baseline'})
+    expect(baseline).toEqual(taskTeachingContext({...input,assessments,variant:undefined}))
+    expect(baseline.context).not.toContain('nextCheck')
+  })
+  test('over 4,000 characters the readings give way a part at a time, oldest evidence first, and every target stays',()=>{
+    const evidenceAt=new Map(ids.map((id,i)=>[`run-${id}`,`2026-11-0${[3,1,5,2,4][i]}T00:00:00.000Z`]))
+    const sized=(chars:number)=>ids.map(id=>graded(id,{nextCheck:'n'.repeat(chars),gaps:[1,2].map(()=>({kind:'untested',description:'g'.repeat(chars),sourceId:'m1',quote:null}))}))
+    // Three targets, dated the 3rd, 1st and 5th: what each reading still carries, with its number of gaps.
+    const parts=(chars:number)=>{
+      const packet=taskTeachingContext({...input,ids:ids.slice(0,3),assessments:sized(chars),evidenceAt})
+      expect(packet.conceptIds).toEqual(ids.slice(0,3))
+      expect(packet.context.length).toBeLessThanOrEqual(4000)
+      return nodesOf(packet.context).map(node=>`${String(node.evidenceAt).slice(8)}: ${Object.keys(node).slice(7).join(' ')||'-'} ${(node.gaps as unknown[]|undefined)?.length??0}`)
+    }
+    expect(parts(20)).toEqual(['03: gaps nextCheck sourceIds 2','01: gaps nextCheck sourceIds 2','05: gaps nextCheck sourceIds 2'])
+    // First the cited ids of every reading, then second gaps, then next checks, then last gaps: the oldest reading first each time.
+    expect(parts(40)).toEqual(['03: gaps nextCheck 2','01: gaps nextCheck 1','05: gaps nextCheck 2'])
+    expect(parts(80)).toEqual(['03: gaps nextCheck 1','01: gaps 1','05: gaps nextCheck 1'])
+    expect(parts(200)).toEqual(['03: gaps 1','01: - 0','05: gaps 1'])
+    // The longest readings keep only their confidence and date.
+    expect(parts(600)).toEqual(['03: - 0','01: - 0','05: - 0'])
+    // With no room at all the readings go whole, the guidance line with them, before any target does.
+    const wide=ids.map(id=>({id,title:id.repeat(70)}))
+    const full=taskTeachingContext({...input,catalog:wide,assessments:sized(600),evidenceAt})
+    expect(full).toEqual(taskTeachingContext({...input,catalog:wide,assessments:sized(600),variant:'baseline'}))
+    expect(full.conceptIds).toEqual(ids)
   })
 })

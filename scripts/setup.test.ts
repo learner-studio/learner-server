@@ -1,12 +1,13 @@
-import { describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, test } from 'bun:test'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { type AddressInfo, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { conflict } from './setup.js'
-import { parseEnv, portFree, settings, unitFile } from './server-install.js'
-import { runSteps, withUndo } from './steps.js'
+import { parseEnv, portFree } from './components/host.js'
+import { settings, unitFile } from './server-install.js'
+import { asLines, runSteps, withUndo } from './steps.js'
 
 describe('setup: which answers work together', () => {
   const url = 'https://learner.example.org/learner-api', admin = 'ada@example.org'
@@ -15,18 +16,18 @@ describe('setup: which answers work together', () => {
     ['server over SSH, nothing here', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin }, 'darwin'],
     ['server over SSH with this machine as its client', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin, 'public-url': url, hook: 'claude', uploader: 'yes' }, 'darwin'],
     ['an existing server', { server: 'existing', 'server-url': url, hook: 'claude', uploader: 'yes' }, 'linux'],
-    ['the desktop app alone on a Mac', { server: 'skip', desktop: 'local' }, 'darwin'],
   ] as const)('%s', (_, flags, platform) => expect(conflict(flags, platform)).toBeUndefined())
 
   test.each([
     ['a server on macOS', { server: 'local', 'admin-email': admin }, 'darwin', 'Linux only'],
-    ['the desktop app on Linux', { server: 'skip', desktop: 'local' }, 'linux', 'ALL-229'],
     ['a client of an SSH server with no URL', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin, hook: 'claude' }, 'linux', '--public-url'],
     ['an uploader beside its own server', { server: 'local', 'admin-email': admin, uploader: 'yes' }, 'linux', 'another machine'],
     ['a hook without a server', { server: 'skip', hook: 'claude' }, 'linux', 'needs a server'],
     ['an ssh option as the host', { server: 'ssh', 'ssh-host': '-oProxyCommand=x', 'admin-email': admin }, 'linux', 'host name'],
     ['a URL with a password', { server: 'existing', 'server-url': 'https://a:b@h/x' }, 'linux', 'without credentials'],
     ['a Codex hook', { server: 'existing', 'server-url': url, hook: 'codex' }, 'linux', 'no installer yet'],
+    ['a code for a server it did not install', { server: 'existing', 'server-url': url, 'approve-code': 'ABCD-EFGH' }, 'linux', 'its web app'],
+    ['an option as the code', { server: 'local', 'approve-code': '--yes' }, 'linux', '--approve-code'],
     ['no admin', { server: 'local' }, 'linux', '--admin-email'],
   ] as const)('refuses %s', (_, flags, platform, reason) => expect(conflict(flags, platform)).toContain(reason))
 })
@@ -36,12 +37,95 @@ test('without a terminal and without --yes it shows the plan and does nothing', 
   try {
     const run = Bun.spawnSync(['bun', join(import.meta.dir, 'setup.ts'), '--server', 'existing', '--server-url', 'http://127.0.0.1:9', '--hook', 'claude'], { stdin: 'ignore', env: { ...process.env, HOME: home } })
     expect(run.exitCode).toBe(1)
-    expect(run.stdout.toString()).toContain('  - hook: live feedback in Claude Code')
+    expect(run.stdout.toString()).toContain('  - live feedback in Claude Code')
     expect(run.stdout.toString()).not.toContain('doing')
     expect(run.stderr.toString()).toContain('needs --yes')
     expect(readdirSync(home).filter((name) => name !== '.bun')).toEqual([]) // .bun: Bun's own, at any start
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
+
+/** Setup against a machine that is a script: `ssh` answers the probe and keeps its state in a folder. */
+describe('--json: what the app reads', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'setup-json-')), bin = join(dir, 'bin'), state = join(dir, 'state'), release = join(dir, 'release')
+  for (const d of [bin, state, release]) mkdirSync(d)
+  writeFileSync(join(release, 'VERSION'), 'v1\n')
+  const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\n'; ${extra}`
+  writeFileSync(join(bin, 'ssh'), `#!/bin/bash
+echo "$*" >> "${state}/asked"
+case "\${*: -1}" in
+  'sh -s') cat >/dev/null; [ -e "${state}/unknown" ] && { echo 'Host key verification failed.' >&2; exit 255; }; ${facts(`[ -e "${state}/v1" ] && echo 'installed=v1 '; true`)} ;;
+  *tar*) cat >/dev/null ;;
+  *'server --admin-email'*--check) [ -e "${state}/v1" ] ;;
+  *'server --admin-email'*) echo 'two\nlines' ; if [ -e "${state}/broken" ]; then echo 'noise' >&2; echo 'install: port 3010 is taken' >&2; exit 1; fi; touch "${state}/v1" ;;
+  *'approve GONE-0000 --yes') echo 'install: no such code' >&2; exit 1 ;;
+  *'approve ABCD-EFGH --yes') echo 'approved my-mac' ;;
+esac
+`, { mode: 0o755 })
+  const setup = (...args: string[]) => {
+    const r = Bun.spawnSync([process.execPath, join(import.meta.dir, 'setup.ts'), '--json', ...args], { stdin: 'ignore', env: { ...process.env, HOME: dir, PATH: `${bin}:${process.env.PATH}` } })
+    expect(r.stderr.toString()).toBe('')
+    return { code: r.exitCode, lines: r.stdout.toString().trim().split('\n').map((line) => JSON.parse(line)) }
+  }
+  const ssh = ['--server', 'ssh', '--ssh-host', 'box', '--admin-email', 'ada@example.org', '--release-dir', release]
+  const url = 'https://learner.example.org/learner-api'
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+  test('the plan is one object: each step by id, and what to know before agreeing', () => {
+    const { code, lines: [plan, ...rest] } = setup('--dry-run', ...ssh, '--public-url', 'http://learner.example.org/api', '--hook', 'claude,agy', '--uploader', 'yes')
+    expect(rest).toEqual([])
+    expect(plan).toMatchObject({ ok: true, notes: [expect.stringContaining('not encrypted')] })
+    expect(plan.steps.map((s: { id: string }) => s.id)).toEqual(['dependencies', 'copy', 'server', 'reach', 'pair', 'uploader', 'hook-claude', 'hook-agy'])
+    for (const step of plan.steps) expect(Object.keys(step)).toEqual(['id', 'title', 'detail'])
+    expect(code).toBe(0)
+  })
+
+  test('a plan that cannot be made says why: answers that do not fit, an unknown flag, a host that refuses', () => {
+    writeFileSync(join(state, 'unknown'), '')
+    for (const [args, problem] of [[['--server', 'ssh'], '--ssh-host'], [['--nope'], 'nope'], [ssh, 'Host key verification failed']] as const) {
+      const { code, lines } = setup('--dry-run', ...args)
+      expect(lines).toEqual([{ ok: false, problem: expect.stringContaining(problem) }])
+      expect(code).toBe(1)
+    }
+    rmSync(join(state, 'unknown'))
+    expect(setup(...ssh).lines).toEqual([{ event: 'result', ok: false, serverUrl: null, problem: expect.stringContaining('--yes') }])
+  })
+
+  test('a run is one event per line; a failure ends it with its own words, a rerun goes on, and another changes nothing', () => {
+    const run = [...ssh, '--public-url', `${url}/`, '--yes']
+    const step = (id: string, state: string, message = '') => ({ event: 'step', id, state, message })
+    writeFileSync(join(state, 'broken'), '')
+    const failed = setup(...run)
+    expect(failed.code).toBe(1)
+    expect(failed.lines.filter((l) => l.event === 'step')).toEqual([step('copy', 'start'), step('copy', 'done'), step('server', 'start'), step('server', 'failed', expect.stringMatching(/stopped: install: port 3010 is taken$/))])
+    expect(failed.lines).toContainEqual({ event: 'log', line: 'noise' })
+    expect(failed.lines.at(-1)).toEqual({ event: 'result', ok: false, serverUrl: url, problem: expect.stringContaining('port 3010 is taken') })
+
+    rmSync(join(state, 'broken'))
+    expect(setup(...run).lines.at(-1)).toEqual({ event: 'result', ok: true, serverUrl: url, problem: null })
+    const again = setup(...run)
+    expect(again.lines).toEqual([step('copy', 'start'), step('copy', 'done', 'already in place'), step('server', 'start'), step('server', 'done', 'already in place'), { event: 'result', ok: true, serverUrl: url, problem: null }])
+    expect(readFileSync(join(state, 'asked'), 'utf8').split('\n').filter(Boolean).every((line) => line.startsWith('-o BatchMode=yes -- box '))).toBe(true)
+  })
+
+  test('--approve-code approves on the server it installed, over the same connection', () => {
+    expect(setup('--server', 'ssh', '--ssh-host', 'box', '--public-url', url, '--approve-code', 'ABCD-EFGH').lines).toEqual([{ event: 'log', line: 'approved my-mac' }, { event: 'result', ok: true, serverUrl: url, problem: null }])
+    expect(setup('--server', 'ssh', '--ssh-host', 'box', '--approve-code', 'GONE-0000').lines.at(-1)).toEqual({ event: 'result', ok: false, serverUrl: null, problem: expect.stringContaining('no such code') })
+  })
+})
+
+test('compiled, it is the hook and the uploader too, and an install wires the copy in ~/.learner/bin', () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-compiled-')), made = join(home, 'app', 'learner-setup'), kept = join(home, '.learner/bin/learner-setup')
+  const run = (cmd: string[]) => { const r = Bun.spawnSync(cmd, { cwd: join(import.meta.dir, '..'), stdin: 'ignore', env: { ...process.env, HOME: home } }); return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() } }
+  try {
+    expect(run([process.execPath, 'run', 'build:setup', `--outfile=${made}`]).code).toBe(0)
+    const installed = run([made, 'hook-install', '--server-url', 'http://127.0.0.1:9', '--key-file', '/k.env'])
+    expect(installed).toMatchObject({ code: 0, err: '' })
+    expect(JSON.parse(installed.out)).toMatchObject({ installed: true, changed: true, command: `${kept} hook` })
+    expect(JSON.parse(run([made, 'hook-install']).out)).toMatchObject({ changed: false })
+    expect(JSON.parse(run([kept, 'uploader', '--status']).out)).toEqual({ state: 'never-run' })
+    expect(JSON.parse(run([made, '--json', '--dry-run', '--server', 'existing', '--server-url', 'http://127.0.0.1:9', '--hook', 'claude']).out).steps[0]).toMatchObject({ id: 'program', detail: expect.stringContaining('Already in place.') })
+  } finally { rmSync(home, { recursive: true, force: true }) }
+}, 60_000)
 
 describe('server install: settings and units', () => {
   test('a rerun without flags keeps every setting, and makes no second secret', () => {
@@ -54,6 +138,12 @@ describe('server install: settings and units', () => {
     const local = settings({ adminEmail: 'ada@example.org' }, {}, '/home/ada')
     expect(settings({ port: 3022 }, local, '/home/ada').LEARNER_PUBLIC_API_URL).toBe('http://127.0.0.1:3022')
     expect(() => settings({}, {}, '/root')).toThrow('--admin-email')
+  })
+
+  test('a component left out adds no settings', () => {
+    const flags = { adminEmail: 'ada@example.org' }
+    expect(settings(flags, {}, '/root')).toHaveProperty('LEARNER_HINDSIGHT_DATABASE_URL')
+    expect(settings({ ...flags, without: ['hindsight'] }, {}, '/root')).not.toHaveProperty('LEARNER_HINDSIGHT_DATABASE_URL')
   })
 
   test('both units run the one binary as the chosen user, on loopback, and name no secret', () => {
@@ -93,7 +183,7 @@ describe('steps', () => {
   test('check and dry-run change nothing; apply does it once; a step that did not take effect fails', async () => {
     try {
       const lines: string[] = []
-      const log = (line: string) => { lines.push(line) }
+      const log = asLines((line) => { lines.push(line) })
       expect(await runSteps([step], 'check', log)).toBe(1)
       expect(await runSteps([step], 'dry-run', log)).toBe(1)
       expect(existsSync(file)).toBe(false)

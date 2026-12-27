@@ -50,7 +50,7 @@ final class VaultExport: Sendable {
         /// nil: no voice step.
         var voice: VoiceTranscripts? = VoiceTranscripts()
         /// After every run, finished or not: the archive sends what arrived.
-        var afterRun: (@Sendable () -> Void)? = { Archive.shared.job.kick("after export") }
+        var afterRun: (@Sendable () -> Void)? = { if !HelperApp.running { Archive.shared.job.kick("after export") } }
     }
 
     /// One provider's backup, read from ai-vault's output.

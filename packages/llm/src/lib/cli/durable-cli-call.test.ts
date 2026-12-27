@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DURABLE_PID, readDurableResult, runDurableCliCall, WRAPPER_COMMAND, wrapperAlive, wrapperArgv } from './durable-cli-call.js'
@@ -91,6 +91,12 @@ test('the CLI child alone is killed by a signal (a control-group stop reached it
   process.kill(child, 'SIGTERM')
   await expect(waiting).rejects.toMatchObject({ type: 'cli_agent.wrapper_died' })
   expect(readDurableResult(dir)).toBeNull()
+})
+
+test('a recorded pid that now belongs to another program is not the wrapper', () => {
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, DURABLE_PID), String(process.pid))
+  expect(wrapperAlive(dir)).toBe(false)
 })
 
 test('a CLI that crashes on its own (SIGSEGV) is recorded as failed, not re-run as unknown', async () => {

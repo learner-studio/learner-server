@@ -1,0 +1,73 @@
+# The macOS native code (apps/desktop): build it and run its light and medium tests on a
+# clean GitHub macOS runner, the only place it is built (the dev box is Linux).
+# Not a required check: it runs on pull requests that touch it, or by hand.
+# No secrets, no server, no install: only fixtures and stand-ins.
+name: mac-native
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - '.github/workflows/mac-native.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-native-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LEARNER_TEST_ENV: runner
+
+defaults:
+  run:
+    working-directory: apps/desktop
+
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode on the runner
+        run: |
+          newest="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$newest"
+          echo "Xcode: $newest"
+          swift --version
+      - name: Cache Voice ID's model and sherpa-onnx
+        uses: actions/cache@v4
+        with:
+          path: |
+            apps/desktop/third_party/sherpa-onnx/artifacts
+            apps/desktop/menu-bar-app/Models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
+          key: voice-id-${{ hashFiles('apps/desktop/scripts/fetch-voice-id.sh') }}
+      - name: Fetch Voice ID's model and sherpa-onnx
+        run: scripts/ci.sh fetch
+      # The light lane checks the shell scripts with it.
+      - run: command -v shellcheck || HOMEBREW_NO_AUTO_UPDATE=1 brew install shellcheck
+      - name: Build the app and every test target
+        id: build
+        run: swift build --build-tests
+      - name: light lane
+        run: scripts/ci.sh light
+      - name: medium lane
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/ci.sh medium
+      # What the one app carries at Contents/Helpers: built as it ships, and it starts and quits.
+      - name: Build the helper's bundle
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          scripts/build-helper.sh "$RUNNER_TEMP/helper"
+          echo '{"cmd":"quit"}' | LEARNER_DATA_DIR="$RUNNER_TEMP/helper-data" \
+            "$RUNNER_TEMP/helper/LearnerNative.app/Contents/MacOS/learner-native" helper | tee "$RUNNER_TEMP/helper.out"
+          grep -q '"event":"ready"' "$RUNNER_TEMP/helper.out"
+      - name: Keep the logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-native-logs
+          path: apps/desktop/ci-out/
+          retention-days: 14

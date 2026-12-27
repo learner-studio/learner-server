@@ -1,5 +1,5 @@
 import { Pool } from 'pg'
-import { repoRoot } from '../lib/repo-root.js'
+import { helperScript } from '../lib/repo-root.js'
 import { hindsightDatabaseUrl, hindsightHfHome, hindsightPython } from '../lib/learning/hindsight-database.js'
 import { spawn } from 'node:child_process'
 import { sql, type Kysely } from 'kysely'
@@ -17,6 +17,7 @@ import { metaDbQuery } from '../lib/db-metadata/_shared.js'
 import { remainingVectorBatches, nativeTurnAnchors, type NativeLinkRow } from '../lib/learning/learning-vector-turns.js'
 import { LIVE_COLD_SLICES } from '../lib/learning/learning-vector-turn-schemas.js'
 import { SOURCE_COLUMNS, vectorPartInput, type SourceRef } from '../lib/learning/learning-vector-part-input.js'
+import { tagRoutes, textRoutes } from '../lib/learning/learning-evidence-routing.js'
 
 type Selection = { concept:AssessmentConcept; prior?:LearningConceptAssessment['assessment']|undefined; matchingChunks:number; matchingMessages:number; matchingTurns:number; matchingCompleteTurns?:number; matchingUnpairedTurns?:number; bankMatchingUnits:number; exhaustive:boolean; turns:VectorTurn[]; parts:string[][]; covered?:string[]; context?:VectorTurn[]; unchangedFrom?:string }
 type ExecutionChange={requestId:string;at:string;concurrency:number;previousConcurrency:number;previousWorkflowId:string;settledParts:number;scheduling?:'rolling'}
@@ -56,8 +57,8 @@ export class LearningVectorTurnService {
     if(JSON.stringify(row.config)!==JSON.stringify(config) && assessmentHash(VectorTurnConfig.parse(row.config))!==assessmentHash(config)) throw new Error('Run ID reused with different configuration')
   }
   async embeddings(texts:string[]):Promise<number[][]> {
-    const child=spawn(hindsightPython(),['scripts/hindsight/learning-vector-query-embeddings.py'],{
-      cwd:repoRoot,env:{...process.env,HF_HOME:hindsightHfHome(),HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',OMP_NUM_THREADS:'8',MKL_NUM_THREADS:'8',TOKENIZERS_PARALLELISM:'false'},stdio:['pipe','pipe','pipe']})
+    const child=spawn(hindsightPython(),[helperScript('scripts/hindsight/learning-vector-query-embeddings.py')],{
+      env:{...process.env,HF_HOME:hindsightHfHome(),HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',OMP_NUM_THREADS:'8',MKL_NUM_THREADS:'8',TOKENIZERS_PARALLELISM:'false'},stdio:['pipe','pipe','pipe']})
     let output='';let error=''
     child.stdout.on('data',c=>{output+=c});child.stderr.on('data',c=>{error+=c})
     const timer=setTimeout(()=>child.kill('SIGKILL'),180000)
@@ -114,7 +115,7 @@ export class LearningVectorTurnService {
       batches:snapshot.batches.map(batch=>batch.filter(item=>!repeats.has(item.conceptId))).filter(batch=>batch.length)}
   }
 
-  /** Shared read-only selector for manual and reactive consolidation. */
+  /** Shared read-only selector for manual and reactive consolidation: cosine, title phrases and live tags (learning-evidence-routing.ts). */
   async selectEvidence(config:VectorConfig,userId:string,runId:string):Promise<Snapshot> {
     const row={config,user_id:userId}
     // One repeatable-read source snapshot per execution, not a permanently frozen dev1 label.
@@ -165,6 +166,11 @@ export class LearningVectorTurnService {
     const priorByConcept=new Map((row.config.purpose==='live'&&!cold?(await this.lookupAssessments(row.user_id,graphs)).assessments:[]).filter(item=>item.status==='ready'||item.status==='pending').map(item=>[item.conceptId,item.assessment]))
     const coverage=row.config.incremental&&!cold?await this.publishedCoverage(row.user_id,[...priorByConcept.keys()]):new Map<string,Set<string>>()
     const vectors=await this.embeddings(concepts.map(c=>`${c.title}\n${c.description}`))
+    // The legs beside cosine: title phrases and live tags. A 'relevant' selection ranks by similarity, which they lack.
+    const routed=new Map<string,string[]>()
+    if(row.config.incremental||row.config.selection!=='relevant')
+      for(const route of [...await textRoutes(metaDbQuery,concepts.map(c=>({id:c.conceptId,title:c.title}))),...await tagRoutes(metaDbQuery,row.user_id,conceptIds)])
+        if(messages.has(route.message_id)) routed.set(route.concept_id,[...(routed.get(route.concept_id)??[]),route.message_id])
     // This connection is used solely for a fixed SELECT against the dedicated bank.
     // Native Hindsight uses peer-authenticated Unix sockets. Reuse the existing
     // app role, granted SELECT only on our canonical-bank integration view.
@@ -186,7 +192,7 @@ export class LearningVectorTurnService {
           SELECT document_id,1-(embedding <=> $1::vector) AS score FROM public.learner_learning_vectors)
           SELECT document_id,MAX(score) AS score FROM scored WHERE score >= $2 GROUP BY document_id`,[JSON.stringify(vectors[index]),row.config.threshold])).rows
         const eligible=[...new Map(hits.filter(h=>chunkMap.has(h.document_id)).map(h=>[h.document_id,h])).values()]
-        const matchingIds=new Set(eligible.map(h=>chunkMap.get(h.document_id)!))
+        const matchingIds=new Set([...eligible.map(h=>chunkMap.get(h.document_id)!),...(routed.get(concept.conceptId)??[])])
         const scores=new Map<string,number>()
         for(const hit of eligible) {const id=chunkMap.get(hit.document_id)!;scores.set(id,Math.max(scores.get(id)??-Infinity,hit.score))}
         // Incremental passes chain from the published estimate, so only its unseen turns are graded;

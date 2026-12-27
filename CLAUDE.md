@@ -21,9 +21,9 @@ workspace and Pikku's codegen, with its own rules (`apps/desktop/CLAUDE.md`).
 | `clients/hook` | Claude/Codex native hook (`src/index.ts`). |
 | `clients/uploader` | `learner-upload`: tails a remote machine's Claude/Codex transcripts into `uploadTranscript` (device key). Durable + self-healing; see its README. |
 | `db` | `postgres/` (every migration) and `tables.ts` (what Pikku cannot derive from it). |
-| `scripts`, `tests`, `ci` | Runners and operator scripts; the test preload and the import rule; the required-tests list. |
+| `scripts`, `tests`, `ci` | Runners and operator scripts (`scripts/components`: the parts of a server install beside the server); the test preload and the import rule; the required-tests list. |
 | `deploy`, `docker` | The dev box (systemd, nginx, its runbook); the release image. |
-| `vendor/hindsight` | The vector store the semantic index calls, built by `deploy/hindsight/install.sh`. |
+| `vendor/hindsight` | The vector store the semantic index calls, built by `deploy/hindsight/install.sh`; a server install does it (`scripts/components/hindsight.ts`). |
 | `integrations` | Plugins that run inside other hosts (OpenClaw). |
 
 The hook, the uploader and the web app import **only** `@learner/contract` (enforced by
@@ -53,6 +53,7 @@ bun run e2e:desktop                    # the app in apps/app (Tauri) paired, hea
 
 # install (README "Installing it"): install.sh gets Bun, scripts/setup.ts asks and drives scripts/release.ts,
 # scripts/server-install.ts (compiled into the release as `install server`), and the hook's and uploader's install.ts
+# compiled (`bun run build:setup --outfile=learner-setup`) it needs no checkout; the app's wizard drives it with --json
 ./install.sh [--dry-run|--check] [--help]
 
 # pairing with learner-desktop (docs/specs/server-desktop-pairing.md)
@@ -139,6 +140,11 @@ an ssh hang-up cannot kill a pull mid-checkout. `build:web:proxied` /
 binary with the migrations beside it. `docker/learner.Dockerfile` (target `release`) ships only that and the built
 web app, which the API serves (`LEARNER_WEB_DIST`): no source, no Pikku CLI or codegen. The same binary runs every role: `LEARNER_RUNTIME_ROLE=api|learning-worker`, `PORT`,
 `HOST`, and `<binary> db migrate` before a new version serves (`docker/compose.yml`, `learner-migrate`).
+
+`.github/workflows/release.yml` publishes the downloads as the GitHub Release `v<version>`: the server per platform (built there:
+the ahead-of-time compile cannot cross-compile), `learner-setup`, the app, `SHA256SUMS`. One version for all of them, the root
+`package.json`'s: raise it, then push the tag. A manual run without `publish` only builds and checks (artifact `release`).
+`scripts/fetch-release.ts` downloads and verifies the server for a `learner-setup` that has no checkout.
 
 ## Migrations
 

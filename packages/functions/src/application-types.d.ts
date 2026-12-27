@@ -13,6 +13,7 @@ export interface UserSession extends CoreUserSession {
   email?: string | null
   scopes: string[]
   pairing?: Session['pairing']
+  webDevice?: Session['webDevice']
 }
 
 export interface SingletonServices

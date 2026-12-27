@@ -119,7 +119,7 @@
             "type": "string",
             "enum": [
               "foundation-first-v1",
-              "task-teaching-v2"
+              "task-teaching-v3"
             ]
           },
           "durationMs": {
@@ -490,7 +490,7 @@
                 "type": "string",
                 "enum": [
                   "foundation-first-v1",
-                  "task-teaching-v2"
+                  "task-teaching-v3"
                 ]
               },
               "durationMs": {
@@ -561,7 +561,7 @@
           },
           "promptRevision": {
             "type": "string",
-            "const": "task-teaching-v2"
+            "const": "task-teaching-v3"
           },
           "outcomeVersion": {
             "type": "string",
@@ -1300,6 +1300,168 @@
           "runId"
         ],
         "additionalProperties": false
+      }
+    },
+    "searchLearningIndex": {
+      "client": "web",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "conversationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "hits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "chunkId": {
+                  "type": "string"
+                },
+                "messageId": {
+                  "type": "string"
+                },
+                "conversationId": {
+                  "type": "string"
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "chunkId",
+                "messageId",
+                "conversationId",
+                "snippet",
+                "score"
+              ],
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": [
+          "hits"
+        ],
+        "additionalProperties": {}
+      }
+    },
+    "hydrateLearningIndexSource": {
+      "client": "web",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "chunkId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "chunkId"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": "string"
+          },
+          "conversationId": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ]
+          },
+          "observedAt": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "chunkId": {
+            "type": "string"
+          },
+          "chunkText": {
+            "type": "string"
+          },
+          "neighbors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "messageId": {
+                  "type": "string"
+                },
+                "conversationId": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "assistant"
+                  ]
+                },
+                "observedAt": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "messageId",
+                "conversationId",
+                "role",
+                "observedAt",
+                "text"
+              ],
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": [
+          "messageId",
+          "conversationId",
+          "role",
+          "observedAt",
+          "text",
+          "chunkId",
+          "chunkText",
+          "neighbors"
+        ],
+        "additionalProperties": {}
       }
     },
     "getLearningGraph": {
@@ -2651,6 +2813,46 @@
             "minimum": 1,
             "maximum": 5
           },
+          "guidanceVariants": {
+            "default": [
+              {
+                "id": "baseline",
+                "weight": 100
+              }
+            ],
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "baseline",
+                    "interpretation"
+                  ]
+                },
+                "weight": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "id",
+                "weight"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "guidanceVariantUnit": {
+            "default": "turn",
+            "type": "string",
+            "enum": [
+              "turn",
+              "session"
+            ]
+          },
           "gradingReplicates": {
             "default": 1,
             "type": "integer",
@@ -2734,6 +2936,8 @@
           "blindProbes",
           "probeRate",
           "probeHops",
+          "guidanceVariants",
+          "guidanceVariantUnit",
           "gradingReplicates",
           "driftPanel",
           "driftPanelCallCap",
@@ -2809,6 +3013,38 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 5
+          },
+          "guidanceVariants": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "baseline",
+                    "interpretation"
+                  ]
+                },
+                "weight": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "id",
+                "weight"
+              ]
+            }
+          },
+          "guidanceVariantUnit": {
+            "type": "string",
+            "enum": [
+              "turn",
+              "session"
+            ]
           },
           "gradingReplicates": {
             "type": "integer",
@@ -2936,6 +3172,46 @@
             "minimum": 1,
             "maximum": 5
           },
+          "guidanceVariants": {
+            "default": [
+              {
+                "id": "baseline",
+                "weight": 100
+              }
+            ],
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "baseline",
+                    "interpretation"
+                  ]
+                },
+                "weight": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "id",
+                "weight"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "guidanceVariantUnit": {
+            "default": "turn",
+            "type": "string",
+            "enum": [
+              "turn",
+              "session"
+            ]
+          },
           "gradingReplicates": {
             "default": 1,
             "type": "integer",
@@ -3019,6 +3295,8 @@
           "blindProbes",
           "probeRate",
           "probeHops",
+          "guidanceVariants",
+          "guidanceVariantUnit",
           "gradingReplicates",
           "driftPanel",
           "driftPanelCallCap",
@@ -6527,6 +6805,42 @@
         },
         "required": [
           "clientId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "createWebSession": {
+      "client": "desktop",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+          }
+        },
+        "required": [
+          "clientId"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt"
         ],
         "additionalProperties": false
       }
