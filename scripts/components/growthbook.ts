@@ -51,7 +51,8 @@ WantedBy=multi-user.target
  * that listens on loopback, and nothing about that Postgres is changed for it: this socket, in a directory the compose
  * file mounts, leads to 127.0.0.1:5432, where the role's password is asked for as from any local program.
  */
-const READER = 'learner_habits_reader', PROXY = 'learner-growthbook-postgres', PROXY_DIR = '/run/learner-growthbook'
+export const READER = 'learner_habits_reader'
+const PROXY = 'learner-growthbook-postgres', PROXY_DIR = '/run/learner-growthbook'
 const PROXY_UNITS = {
   [unitPath(PROXY).replace(/service$/, 'socket')]: `${MARK}
 [Unit]
@@ -101,12 +102,12 @@ export function growthbookSettings(server: Env): Env {
 }
 
 /** GrowthBook's own two files, from the server's settings and what is there already: a secret is made once and then kept. */
-export function growthbookFiles(server: Env, was: { gb: string; owner: string }) {
+export function growthbookFiles(server: Env, was: { gb: string; owner: string }, mongoHost = 'mongo:27017') {
   const gb = parseEnv(was.gb), owner = parseEnv(was.owner), mongo = gb.MONGO_INITDB_ROOT_PASSWORD ?? secret()
   return {
     gb: mergeEnv(was.gb, {
       NODE_ENV: 'production', APP_ORIGIN: server.LEARNER_GROWTHBOOK_URL || LOOPBACK.app, API_HOST: server.LEARNER_GROWTHBOOK_API_URL || LOOPBACK.api,
-      MONGO_INITDB_ROOT_USERNAME: 'root', MONGO_INITDB_ROOT_PASSWORD: mongo, MONGODB_URI: `mongodb://root:${mongo}@mongo:27017/growthbook?authSource=admin`,
+      MONGO_INITDB_ROOT_USERNAME: 'root', MONGO_INITDB_ROOT_PASSWORD: mongo, MONGODB_URI: `mongodb://root:${mongo}@${mongoHost}/growthbook?authSource=admin`,
       JWT_SECRET: gb.JWT_SECRET ?? secret(), ENCRYPTION_KEY: gb.ENCRYPTION_KEY ?? secret(),
       SECRET_API_KEY: server.LEARNER_GROWTHBOOK_READ_KEY ?? '', SECRET_API_KEY_ROLE: 'readonly',
       HABITS_READER_PASSWORD: gb.HABITS_READER_PASSWORD ?? secret(),
@@ -122,24 +123,26 @@ const call = (path: string, init: RequestInit = {}, seconds = 10) => fetch(`${LO
 // The first writes build every index: more than 10 s on a slow or busy machine.
 const post = (path: string, body: unknown, token?: string) => call(path, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }, 120)
 const owner = () => { const env = envFile(OWNER_ENV); return { email: env.GROWTHBOOK_OWNER_EMAIL ?? '', password: env.GROWTHBOOK_OWNER_PASSWORD ?? '' } }
-const isOurs = () => envFile(OWNER_ENV).GROWTHBOOK_OWNER_CLAIMED === 'true'
+export const isOurs = () => envFile(OWNER_ENV).GROWTHBOOK_OWNER_CLAIMED === 'true'
+/** Its API is up. */
+export const answers = () => call('/auth/hasorgs').then((r) => r.ok, () => false)
 const claimed = async () => ((await (await call('/auth/hasorgs')).json()) as { hasOrganizations: boolean }).hasOrganizations
 
 /** The server can read a GrowthBook that is ours. Being claimed is not enough: the read key works in a stranger's organization too. */
-async function ours(readKey: string | undefined) {
+export async function ours(readKey: string | undefined) {
   if (!(await claimed())) throw new Error('its owner account is not claimed')
   if (!isOurs()) throw new Error('somebody else claimed its owner account')
   const listed = await call('/api/v1/experiments?limit=1', { headers: { authorization: `Bearer ${readKey}` } })
   if (!listed.ok) throw new Error(`the server's read key is refused (HTTP ${listed.status})`)
   return true
 }
-/** Take the owner account, and record it: from then on its password is the owner's to change. */
-async function claim() {
+/** Take the owner account, and record it: from then on its password is the owner's to change. `reset`: how to delete a GrowthBook that somebody else claimed. */
+export async function claim(reset: string) {
   if (isOurs() && await claimed()) return
   const first = await claimed() || await post('/auth/firsttime', { ...owner(), name: 'Learner owner', companyname: COMPANY })
   if (first === true || !first.ok) { // claimed, or half: a run cut short may have left our user, with or without its organization
     const login = await post('/auth/login', owner())
-    if (!login.ok) throw new Error(`somebody else claimed its owner account first. If nothing in it is worth keeping, delete it (sudo docker compose -p ${PROJECT} down -v) and run this again`)
+    if (!login.ok) throw new Error(`somebody else claimed its owner account first. If nothing in it is worth keeping, ${reset} and run this again`)
     if (!(await claimed())) await post('/organization', { company: COMPANY }, ((await login.json()) as { token: string }).token)
   }
   writeSecret(OWNER_ENV, mergeEnv(text(OWNER_ENV), { GROWTHBOOK_OWNER_CLAIMED: 'true' }))
@@ -152,20 +155,33 @@ export function encryptParams(params: object, passphrase: string, salt = randomB
   const cipher = createCipheriv('aes-256-cbc', key.subarray(0, 32), key.subarray(32, 48))
   return Buffer.concat([Buffer.from('Salted__'), salt, cipher.update(JSON.stringify(params)), cipher.final()]).toString('base64')
 }
-/** Runs in the MongoDB container, which has its password in its environment. A document that is there stays as it is. */
-function seedScript(seed: string): string {
+/** JavaScript that makes `docs` of the seed: [collection, document] pairs for an `organization`. `habitsHost`: where GrowthBook finds the `habits` database. */
+export function seedDocs(release: string, habitsHost: string): string {
   const { ENCRYPTION_KEY, HABITS_READER_PASSWORD } = envFile(GB_ENV)
-  const params = encryptParams({ host: PROXY_DIR, port: 5432, user: READER, password: HABITS_READER_PASSWORD, database: 'habits', defaultSchema: 'public', ssl: false }, ENCRYPTION_KEY!)
-  return `const seed = ${seed}, params = ${JSON.stringify(params)}, phaseSeed = ${JSON.stringify(randomUUID())}, now = new Date()
-db.getSiblingDB('admin').auth(process.env.MONGO_INITDB_ROOT_USERNAME, process.env.MONGO_INITDB_ROOT_PASSWORD)
-const gb = db.getSiblingDB('growthbook'), organization = gb.organizations.findOne().id, dates = { dateCreated: now, dateUpdated: now }
+  const params = encryptParams({ host: habitsHost, port: 5432, user: READER, password: HABITS_READER_PASSWORD, database: 'habits', defaultSchema: 'public', ssl: false }, ENCRYPTION_KEY!)
+  return `const seed = ${readFileSync(join(release, SEED), 'utf8')}, params = ${JSON.stringify(params)}, phaseSeed = ${JSON.stringify(randomUUID())}, now = new Date(), dates = { dateCreated: now, dateUpdated: now }
 for (const d of seed.datasources) d.params = params
 for (const t of seed.facttables) t.columns = t.columns.map((c) => ({ ...c, ...dates }))
 for (const e of seed.experiments) { e.uid = phaseSeed.replaceAll('-', ''); e.phases = e.phases.map((p) => ({ ...p, dateStarted: now, seed: phaseSeed })) }
 // The experiment last: where it is, so is what it refers to.
-for (const name of ['datasources', 'facttables', 'metrics', 'factmetrics', 'experiments'])
-  for (const doc of seed[name]) gb[name].updateOne({ organization, id: doc.id }, { $setOnInsert: { ...doc, ...dates, organization } }, { upsert: true })
+const docs = ['datasources', 'facttables', 'metrics', 'factmetrics', 'experiments'].flatMap((name) => seed[name].map((doc) => [name, { ...doc, ...dates, organization }]))
 `
+}
+/** Runs in the MongoDB container, which has its password in its environment. A document that is there stays as it is. */
+const seedScript = (release: string) => `db.getSiblingDB('admin').auth(process.env.MONGO_INITDB_ROOT_USERNAME, process.env.MONGO_INITDB_ROOT_PASSWORD)
+const gb = db.getSiblingDB('growthbook'), organization = gb.organizations.findOne().id
+${seedDocs(release, PROXY_DIR)}
+for (const [name, doc] of docs) gb[name].updateOne({ organization, id: doc.id }, { $setOnInsert: doc }, { upsert: true })
+`
+export async function seeded(release: string, readKey: string | undefined) {
+  const id = (JSON.parse(readFileSync(join(release, SEED), 'utf8')) as { experiments: { id: string }[] }).experiments[0]!.id
+  return (await call(`/api/v1/experiments/${id}`, { headers: { authorization: `Bearer ${readKey}` } })).ok
+}
+/** The role GrowthBook reads the habit events with. */
+export function makeReader(sqlOk: (sql: string, database?: string) => string) {
+  if (!sqlOk(`SELECT 1 FROM pg_roles WHERE rolname = '${READER}'`)) sqlOk(`CREATE ROLE ${READER}`)
+  sqlOk(`ALTER ROLE ${READER} LOGIN PASSWORD '${envFile(GB_ENV).HABITS_READER_PASSWORD}'; ALTER ROLE ${READER} SET default_transaction_read_only = on`)
+  sqlOk(`GRANT SELECT ON habit_events TO ${READER}`, 'habits')
 }
 
 const compose = (...args: string[]) => ['docker', 'compose', '-p', PROJECT, '-f', COMPOSE, ...args]
@@ -226,9 +242,7 @@ const steps: Component['steps'] = ({ release, env }) => {
       cwd: '/', env: { PGHOST: PROXY_DIR, PGUSER: READER, PGDATABASE: 'habits', PGPASSWORD: envFile(GB_ENV).HABITS_READER_PASSWORD },
     }).code === 0,
     run: async () => {
-      if (!sqlOk(`SELECT 1 FROM pg_roles WHERE rolname = '${READER}'`)) sqlOk(`CREATE ROLE ${READER}`)
-      sqlOk(`ALTER ROLE ${READER} LOGIN PASSWORD '${envFile(GB_ENV).HABITS_READER_PASSWORD}'; ALTER ROLE ${READER} SET default_transaction_read_only = on`)
-      sqlOk(`GRANT SELECT ON habit_events TO ${READER}`, 'habits')
+      makeReader(sqlOk)
       for (const [path, content] of Object.entries(PROXY_UNITS)) writeFileSync(path, content, { mode: 0o644 })
       await systemctl('daemon-reload')
       await systemctl('enable', '--quiet', `${PROXY}.socket`)
@@ -243,11 +257,11 @@ const steps: Component['steps'] = ({ release, env }) => {
       await sh(compose('pull', '--quiet', '--policy', 'missing'))
       await withUndo(async (signal) => {
         await sh(alone(...compose('up', '-d', '--remove-orphans')))
-        for (const deadline = Date.now() + 180_000; !(await call('/auth/hasorgs').then((r) => r.ok, () => false)); await Bun.sleep(1000)) {
+        for (const deadline = Date.now() + 180_000; !(await answers()); await Bun.sleep(1000)) {
           signal.throwIfAborted()
           if (Date.now() > deadline) throw new Error(`GrowthBook does not answer after 180 s: sudo docker compose -p ${PROJECT} logs`)
         }
-        await claim()
+        await claim(`delete it (sudo docker compose -p ${PROJECT} down -v)`)
         await ours(env.LEARNER_GROWTHBOOK_READ_KEY)
       }, async () => {
         if (isOurs()) return 'It is claimed already, so its containers are left as they are; the Learner server runs without them.'
@@ -257,12 +271,9 @@ const steps: Component['steps'] = ({ release, env }) => {
     },
   }, {
     title: 'the Speaking Coach experiment in GrowthBook, with its metrics and the `habits` data source',
-    ok: async () => {
-      const id = (JSON.parse(readFileSync(join(release, SEED), 'utf8')) as { experiments: { id: string }[] }).experiments[0]!.id
-      return (await call(`/api/v1/experiments/${id}`, { headers: { authorization: `Bearer ${env.LEARNER_GROWTHBOOK_READ_KEY}` } })).ok
-    },
+    ok: () => seeded(release, env.LEARNER_GROWTHBOOK_READ_KEY),
     run: () => {
-      const r = read(compose('exec', '-T', 'mongo', 'mongosh', '--quiet', '--file', '/dev/stdin'), { input: seedScript(readFileSync(join(release, SEED), 'utf8')) })
+      const r = read(compose('exec', '-T', 'mongo', 'mongosh', '--quiet', '--file', '/dev/stdin'), { input: seedScript(release) })
       if (r.code !== 0) throw new Error(`its MongoDB did not take it: ${r.err || r.out}`)
     },
   }]

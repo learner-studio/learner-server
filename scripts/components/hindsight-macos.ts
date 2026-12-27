@@ -5,36 +5,33 @@
  * checksum: a Mac needs nothing installed first but what Homebrew itself needs.
  */
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statfsSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statfsSync, statSync, symlinkSync } from 'node:fs'
 import { availableParallelism, homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { read, sh, type Step } from '../steps.js'
 import { hindsight, MODEL, modelIn } from './hindsight.js'
 import { envFile, ETC, portFree, text, writeSecret } from './host.js'
 import type { Component } from './index.js'
-import { agentFile, agentPath, fetchInto, job, load, MARK, put, startedAt, until } from './launchd.js'
+import { agentFile, agentPath, buildOnce, built, fetchInto, job, load, MARK, put, startedAt, until } from './launchd.js'
 import { psql, sqlOk, startPostgres } from './postgres-macos.js'
+import { python, PYTHON_PIN, pythonEnv } from './python-macos.js'
 
 const NAME = 'hindsight', PORT = 18925, HOME = join(ETC, NAME), ENV = join(ETC, 'hindsight.env'), READER = 'learner_vectors'
 /** Where the server finds its Python and the tokenizer (packages/core/src/lib/learning/hindsight-database.ts). */
 export const INSTALL_ROOT = join(HOME, 'current'), CACHE = join(HOME, 'cache')
 /** GB free that a build needs: a build is 1.5 GB, and the one it replaces stays until the new one is healthy. */
 const DISK = 3
-const PYTHON = '3.11.16'
-const UV = { url: 'https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-apple-darwin.tar.gz', sha256: '9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5' }
 const PGVECTOR = { version: '0.8.7', url: 'https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz', sha256: 'cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85' }
 
 /** The locked packages; torch's +cpu build is for Linux, and the plain one is the same thing on a Mac. */
 export const macLock = (lock: string) => lock.replace(/^(torch==[\d.]+)\+cpu$/m, '$1')
 /** Where this release's runtime is built: named by its source, so an upgrade builds only when that changed. */
 export function buildDir(release: string): string {
-  const source = join(release, 'vendor/hindsight'), hash = createHash('sha256').update(`${PYTHON} ${UV.sha256}\n${text(join(release, 'deploy/hindsight/requirements.lock'))}`)
+  const source = join(release, 'vendor/hindsight'), hash = createHash('sha256').update(`${PYTHON_PIN}\n${text(join(release, 'deploy/hindsight/requirements.lock'))}`)
   const files = (readdirSync(source, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).filter((path) => !/__pycache__|\.DS_Store/.test(path)).sort()
   for (const path of files) hash.update(path.slice(source.length)).update(readFileSync(path))
   return join(HOME, `build-${hash.digest('hex').slice(0, 12)}`)
 }
-const built = (dir: string) => existsSync(join(dir, 'COMPLETE'))
-const python = (dir: string) => join(dir, 'venv/bin/python')
 const linked = () => { try { return readlinkSync(INSTALL_ROOT) } catch { return undefined } }
 function link(target: string) {
   rmSync(`${INSTALL_ROOT}.tmp`, { force: true })
@@ -45,22 +42,11 @@ const healthy = () => fetch(`http://127.0.0.1:${PORT}/health`, { signal: AbortSi
 
 async function build(release: string) {
   const dir = buildDir(release), lock = join(dir, 'requirements.lock')
-  rmSync(dir, { recursive: true, force: true }) // a build that was killed
-  try {
-    await fetchInto(join(dir, 'uv'), UV)
-    writeFileSync(lock, macLock(text(join(release, 'deploy/hindsight/requirements.lock'))))
-    const env = { UV_PYTHON_INSTALL_DIR: join(dir, 'python'), UV_CACHE_DIR: join(dir, 'cache'), UV_NO_CONFIG: '1' }
-    const uv = (...args: string[]) => sh([join(dir, 'uv/uv'), ...args], { env })
-    await uv('venv', '--quiet', '--managed-python', '--python', PYTHON, join(dir, 'venv'))
-    await uv('pip', 'install', '--quiet', '--python', python(dir), '--no-deps', '-r', lock)
-    await uv('pip', 'install', '--quiet', '--python', python(dir), '--no-deps', join(release, 'vendor/hindsight'))
+  await buildOnce(dir, async () => {
+    put(lock, macLock(text(join(release, 'deploy/hindsight/requirements.lock'))))
+    await pythonEnv(dir, [['-r', lock], [join(release, 'vendor/hindsight')]])
     await sh([python(dir), '-c', 'import hindsight_api.main, torch, sentence_transformers; print("hindsight runtime ok, torch", torch.__version__)'])
-    for (const name of ['cache', 'uv']) rmSync(join(dir, name), { recursive: true })
-    writeFileSync(join(dir, 'COMPLETE'), '')
-  } catch (error) {
-    rmSync(dir, { recursive: true, force: true })
-    throw new Error(`its runtime could not be built (${(error as Error).message}); a Hindsight that ran before still runs`)
-  }
+  }).catch((error: Error) => { throw new Error(`its runtime could not be built (${error.message}); a Hindsight that ran before still runs`) })
 }
 
 /** Compile pgvector for the Postgres that runs: Homebrew's own pgvector is for newer ones only, and Postgres.app brings it. */
@@ -78,7 +64,7 @@ const available = (name: string) => psql(`SELECT 1 FROM pg_available_extensions 
 
 export const hindsightMac: Component = {
   name: hindsight.name,
-  cost: '1.7 GB of disk, 0.6 GB of memory while it runs, and a download of its Python packages and a 130 MB embedding model: a few minutes',
+  cost: '1.8 GB of disk, 0.8 GB of memory while it runs, and a download of its Python packages and a 130 MB embedding model: a few minutes',
   without: hindsight.without,
   needs: `macOS 14, Apple's command line tools (Homebrew brings them), and ${DISK} GB of free disk while it is built`, trace: agentPath(NAME),
   ships: hindsight.ships!,
