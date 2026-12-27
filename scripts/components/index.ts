@@ -23,6 +23,10 @@ export interface Component {
   cost: string
   /** What a server without it does not do, for the person who chooses. */
   without: string
+  /** What must be there for it, in one phrase to follow "Needs"; `problems` checks it. */
+  needs: string
+  /** A file that is there once it is installed, and that anyone may see: its systemd unit. */
+  trace: string
   /** Files and directories of the repository it installs from. */
   ships?: readonly string[]
   /** What this machine lacks for it, each with the command that fixes it; empty when it can be installed. Reads only. `release`: the one being installed. */
