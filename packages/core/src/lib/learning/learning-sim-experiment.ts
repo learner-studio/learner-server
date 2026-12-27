@@ -29,7 +29,7 @@ import { agentMatchPrompt, agentMatchSchema, agentReplyPrompt, anchorDirective, 
  * an assessment run is keyed by its request id. The notebook and the exam make no model call: the notebook step
  * applies the memory rule to the session's delivered fact ids (learning-sim-memory.ts) and the exam reads it.
  */
-export const SIM_ARMS = ['on', 'off', 'anchor'] as const
+export const SIM_ARMS = ['on', 'off', 'anchor', 'interpretation'] as const
 export { SIM_LANES } from './learning-sim-memory.js'
 const Choice = z.object({ model: z.string(), effort: z.string(), timeoutSec: z.number().int().positive() })
 export const SimLearnerConfig = z.object({
@@ -77,6 +77,12 @@ export const canon = (x: unknown): string => JSON.stringify(x, (_, v) => v && ty
  * and blind probes off), and begins each turn with the hook config's default `foundationFirst: false`. Revision 9 ran
  * spaced repetition on. */
 export const SIM_POLICY = LearningPolicySettings.parse({})
+/** The arms that run Learner's live hook, each with the policy it submits under; only they make the match call and
+ * grade. Revision 11: `interpretation` is arm on with every turn assigned the guidance variant `interpretation`. */
+export const SIM_HOOK_POLICIES: Partial<Record<(typeof SIM_ARMS)[number], LearningPolicySettings>> = {
+  on: SIM_POLICY,
+  interpretation: LearningPolicySettings.parse({ guidanceVariants: [{ id: 'interpretation', weight: 100 }] }),
+}
 export const heldOutOf = (c: Pick<SimLearnerConfig, 'heldOut'>): ReadonlySet<string> => new Set(c.heldOut)
 const taskOf = (c: SimLearnerConfig, session: number): SimTask => HALYARD_TASKS[c.taskOrder[session - 1]!]!
 const DAY_MS = 86_400_000
@@ -197,7 +203,7 @@ export function simPlan(c: SimLearnerConfig): SimSessionPlan[] {
     return { config: c, session,
       actions: [...(session > 1 ? [a('probe')] : []), ...Array.from({ length: c.turns }, (_, t) => [a('learner', t + 1), a('agent', t + 1)]).flat(), a('notebook'),
         ...(session === c.sessions ? [{ config: c, action: { kind: 'probe' as const, session: session + 1, turn: 0 } }] : [])],
-      grades: c.arm === 'on' && session < c.sessions ? HALYARD_CATALOG.concepts.map((x) => ({ config: c, session, conceptId: x.id })) : [] }
+      grades: SIM_HOOK_POLICIES[c.arm] && session < c.sessions ? HALYARD_CATALOG.concepts.map((x) => ({ config: c, session, conceptId: x.id })) : [] }
   })
 }
 
@@ -318,7 +324,8 @@ export async function simAgentTurn(s: SimServices, c: SimLearnerConfig, session:
     extra = meta.plan.length ? anchorDirective(meta.plan, sheets.map(factSheet)) : null
     meta.injectedChars = extra?.length ?? 0
   }
-  if (c.arm === 'on') {
+  const policy = SIM_HOOK_POLICIES[c.arm]
+  if (policy) {
     const sessionId = sessionKey(c, session)
     const turnId = promptAbId('sim-turn', c.runId, c.learnerId, String(session), String(turn))
     // The hook acknowledges the catalog after the first submission of a session, so later turns omit it.
@@ -338,7 +345,7 @@ export async function simAgentTurn(s: SimServices, c: SimLearnerConfig, session:
     meta.matches = valid.length
     const taught = [...new Set(raw.taughtConceptIds.filter((id) => ids.includes(id)))]
     const submitted = await submitLiveTurnFeedback(s, userId, { sessionId, turnId, catalogVersion: HALYARD_CATALOG.version, matches: valid as never, taughtConceptIds: turn > 1 ? taught : [] },
-      async () => SIM_POLICY, heldOutOf(c), HALYARD_CATALOG, at)
+      async () => policy, heldOutOf(c), HALYARD_CATALOG, at)
     const stored = (await q<{ probe_concept_id: string | null; review_concept_id: string | null }>('SELECT probe_concept_id,review_concept_id FROM learning_live_feedback_turns WHERE user_id=$1 AND session_id=$2 AND turn_id=$3', [userId, sessionId, turnId])).rows[0]
     meta.review = stored?.review_concept_id ?? null
     meta.decision = submitted.guidance.decision

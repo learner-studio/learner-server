@@ -20,7 +20,7 @@ the macOS app.
 ## How it fits together
 
 ```
- Claude Code / Codex ──hook──▶ /api/learning/hooks ─┐
+ Claude Code / Codex ──hook──▶ /rpc (device key) ────┐
  CLI transcripts ─────────────▶ archive sweep  ─────┤      ┌──────────────┐
    (this box: read from disk;                       ├─────▶│  Postgres     │
     other machines: learner-upload ▶ uploadTranscript)     │  + pg-boss    │
@@ -80,10 +80,9 @@ It asks where the server goes and what this machine should have:
 
 | Part | Choices |
 |---|---|
-| Server (`--server`) | `local`: this machine. `ssh`: another machine, over your own `ssh`. `existing`: one that already runs. `skip`. |
+| Server (`--server`) | `ssh`: a Linux machine elsewhere, over your own `ssh`. `local`: this machine. `existing`: one that already runs. `skip`. |
 | Hook (`--hook`) | `claude`, `agy`, both, or `none`: live feedback in Claude Code or the Antigravity CLI. |
 | Uploader (`--uploader`) | `yes` or `no`: sends this machine's sessions to a server on another machine. |
-| Desktop app (`--desktop`) | `local` (macOS) or `skip`. |
 
 Every question has a flag, so it also runs unattended:
 
@@ -100,13 +99,25 @@ what differs, and a newer checkout upgrades the server.
 - **The server** needs Linux with systemd and Postgres 17. A missing system
   package is reported with the command that installs it, not installed for you. It
   runs the standalone build from `/opt/learner`, with settings in `/etc/learner`.
+- **Hindsight comes with it**: the local vector store behind the semantic index,
+  as the unit `learner-hindsight` on 127.0.0.1:18925. The installer builds its
+  runtime on the server with [uv](https://docs.astral.sh/uv/) and fetches its
+  130 MB embedding model then, not at first use; it runs offline afterwards. It
+  takes 2.1 GB of disk and 0.6 GB of memory, needs 3 GB free to build, and keeps
+  its vectors in a database `hindsight` on the server's own Postgres, which needs
+  pgvector (Debian 13: `postgresql-17-pgvector`).
 - **Over SSH**, your own configuration and known hosts apply; an unknown host key stops it.
 - **nginx is yours**: for a public URL the server gets ready files in
   `/etc/learner/nginx`, and the installer says where to include them. The web app
   has no sign-in of its own, so publish it only behind yours (`--gate-key`).
 - **Background grading is off** unless you pass `--schedules on`: it spends your model quota.
-- **Not there yet**: the desktop app on Linux (ALL-229), pairing the macOS app
-  from here (ALL-231), a server on macOS, and wiring the hook into Codex.
+- **Not there yet**: a server on macOS, and wiring the hook into Codex.
+
+The Learner app is a download from the releases page. Its setup wizard runs this same installer
+as one program, `learner-setup` (`bun run build:setup [--target=bun-darwin-arm64] --outfile=learner-setup`),
+which needs no checkout and no Bun: it downloads the server's release, and is itself the hook and
+the uploader that it installs. With `--json` it speaks to a program instead of a person, and
+`--approve-code CODE` lets a client pair with the server it installed.
 
 ## Running it from a checkout
 

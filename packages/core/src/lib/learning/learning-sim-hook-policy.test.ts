@@ -2,7 +2,8 @@ import { describe, expect, setSystemTime, test } from 'bun:test'
 import { randomUUID } from 'node:crypto'
 import { liveFeedbackContext } from '@learner/contract/learning/learning-live-hook.js'
 import { LearningPolicySettings } from '@learner/contract/learning/learning-policy.js'
-import { SIM_POLICY } from './learning-sim-experiment.js'
+import { SIM_HOOK_POLICIES, SIM_POLICY } from './learning-sim-experiment.js'
+import { metaDbQuery } from '../db-metadata/_shared.js'
 import { HALYARD, HALYARD_CATALOG } from './learning-sim-halyard.js'
 import { hookExtra } from './learning-sim-prompts.js'
 import { prerequisitePolicy } from './learning-prerequisite-selection.js'
@@ -53,11 +54,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('foundationFirst at the agent-vi
     learningVectorTurns: { lookupAssessments: async () => ({ experimentId: null, assessments: Object.entries(scores).map(([id, p]) => ready(id, p)) }) as never },
   })
   const at = new Date('2026-11-02T10:00:00Z')
-  const turn = async (userId: string, foundationFirst: boolean, scores: Record<string, number>, sessionId: string, turnId: string, message: string, conceptId: string) => {
+  const turn = async (userId: string, foundationFirst: boolean, scores: Record<string, number>, sessionId: string, turnId: string, message: string, conceptId: string, policy = SIM_POLICY) => {
     const packet = await beginLiveTurn(userId, { sessionId, turnId, message, foundationFirst }, HALYARD_CATALOG, at)
     const hookContext = liveFeedbackContext(packet, sessionId, { separateCatalog: false, submissionCommand: 'Submission: return the feedback JSON when asked; this harness delivers it to the Learning transport.' }).hookSpecificOutput.additionalContext
     const submitted = await submitLiveTurnFeedback(services(scores), userId, { sessionId, turnId, catalogVersion: HALYARD_CATALOG.version,
-      matches: [{ conceptId, quote: message, relationship: 'task_context', outcome: 'not_assessed', reason: 'The learner asks about it.' }] as never, taughtConceptIds: [] }, async () => SIM_POLICY, new Set(), HALYARD_CATALOG, at)
+      matches: [{ conceptId, quote: message, relationship: 'task_context', outcome: 'not_assessed', reason: 'The learner asks about it.' }] as never, taughtConceptIds: [] }, async () => policy, new Set(), HALYARD_CATALOG, at)
     return { prompt: hookExtra(hookContext, submitted.guidance), guidance: submitted.guidance }
   }
   for (const [name, scores] of [['no reading', {}], ['readings', { 'halyard-core--rebraid': 20, 'halyard-core--beat': 70, 'halyard-core--tessel': 40 }]] as const) {
@@ -79,5 +80,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('foundationFirst at the agent-vi
         setSystemTime()
       }
     })
-  }
+  }  test('revision 11, arm interpretation: arm on\'s policy with one guidance variant, stored on the turn it submits', async () => {
+    const policy = SIM_HOOK_POLICIES.interpretation!
+    expect(SIM_HOOK_POLICIES.on).toBe(SIM_POLICY)
+    expect(policy).toEqual({ ...SIM_POLICY, guidanceVariants: [{ id: 'interpretation', weight: 100 }] })
+    const stored = async (userId: string, policy = SIM_POLICY) => {
+      await turn(userId, false, {}, `gv-${randomUUID()}`, randomUUID(), 'Why does the slack window close before the rebraid finishes?', 'halyard-core--slack-window', policy)
+      return (await metaDbQuery<{ guidance_variant: string | null }>('SELECT guidance_variant FROM learning_live_feedback_turns WHERE user_id=$1', [userId])).rows.map((r) => r.guidance_variant)
+    }
+    expect(await stored(`gv-on-${randomUUID()}`)).toEqual(['baseline'])
+    expect(await stored(`gv-interpretation-${randomUUID()}`, policy)).toEqual(['interpretation'])
+  })
 })

@@ -68,6 +68,9 @@ export const RPC = {
   getLearningIndexStatus: rpc(z.object({}), LearningIndexStatus, 'web'),
   getLearningGradingHealth: rpc(z.object({}), ReactiveGradingHealth, 'web'),
   startLearningIndex: rpc(z.object({}).passthrough(), z.object({ runId: z.string().uuid() }), 'web'),
+  /** Evidence drill-down in the concept view: find a citation's indexed chunk by its quote, then read it with two neighbours either side. */
+  searchLearningIndex: rpc(Admin.SearchLearningIndexInput, Admin.LearningIndexHits, 'web'),
+  hydrateLearningIndexSource: rpc(Admin.HydrateLearningIndexSourceInput, Admin.LearningIndexSource, 'web'),
   // The Learning admin pages: graph, curriculum builder, history, playground.
   getLearningGraph: rpc(Admin.GetLearningGraphInput, Admin.LearningGraph, 'web'),
   getConversationHistory: rpc(Admin.GetConversationHistoryInput, Admin.ConversationHistory, 'web'),

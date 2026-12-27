@@ -1,5 +1,5 @@
 import { Pool } from 'pg'
-import { repoRoot } from '../lib/repo-root.js'
+import { helperScript } from '../lib/repo-root.js'
 import { hindsightDatabaseUrl, hindsightHfHome, hindsightPython } from '../lib/learning/hindsight-database.js'
 import { spawn } from 'node:child_process'
 import { sql, type Kysely } from 'kysely'
@@ -56,8 +56,8 @@ export class LearningVectorTurnService {
     if(JSON.stringify(row.config)!==JSON.stringify(config) && assessmentHash(VectorTurnConfig.parse(row.config))!==assessmentHash(config)) throw new Error('Run ID reused with different configuration')
   }
   async embeddings(texts:string[]):Promise<number[][]> {
-    const child=spawn(hindsightPython(),['scripts/hindsight/learning-vector-query-embeddings.py'],{
-      cwd:repoRoot,env:{...process.env,HF_HOME:hindsightHfHome(),HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',OMP_NUM_THREADS:'8',MKL_NUM_THREADS:'8',TOKENIZERS_PARALLELISM:'false'},stdio:['pipe','pipe','pipe']})
+    const child=spawn(hindsightPython(),[helperScript('scripts/hindsight/learning-vector-query-embeddings.py')],{
+      env:{...process.env,HF_HOME:hindsightHfHome(),HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',OMP_NUM_THREADS:'8',MKL_NUM_THREADS:'8',TOKENIZERS_PARALLELISM:'false'},stdio:['pipe','pipe','pipe']})
     let output='';let error=''
     child.stdout.on('data',c=>{output+=c});child.stderr.on('data',c=>{error+=c})
     const timer=setTimeout(()=>child.kill('SIGKILL'),180000)
