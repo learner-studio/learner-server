@@ -105,8 +105,7 @@ jobs:
       - name: Learner.app with the helper inside starts it, and the helper ends with the app
         working-directory: apps/web/src-tauri
         run: |
-          scripts/bundle.sh --bundles app --config \
-            "{\"bundle\":{\"macOS\":{\"files\":{\"Helpers/LearnerNative.app\":\"$RUNNER_TEMP/helper/LearnerNative.app\"}}}}"
+          LEARNER_NATIVE_APP="$RUNNER_TEMP/helper/LearnerNative.app" scripts/bundle.sh --bundles app
           app="$PWD/target/release/bundle/macos/Learner.app"
           codesign --verify --deep --strict "$app"
           files="$HOME/Library/Application Support/Learner"
