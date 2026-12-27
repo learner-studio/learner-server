@@ -27,6 +27,7 @@ import { randomBytes } from 'node:crypto'
 import { connect, createServer, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { fakeCli } from '../packages/llm/src/lib/cli/testing/crash-harness.js'
+import { fixtureModelDirectory } from '../packages/core/src/lib/learning/embedding-model.fixture.js'
 import type { Seeded } from '../packages/functions/test/scenarios/seed.fixture.js'
 import { migrate } from './migrate.js'
 import { pikkuArgv } from './pikku.js'
@@ -85,7 +86,7 @@ const fixture = (args: string[]) => {
   const out = proc.stdout.toString()
   return { ok: proc.exitCode === 0, out: /^seeded (.*)$/m.exec(out)?.[1] ?? out.slice(out.lastIndexOf('failed ')).slice(-3000), err: proc.stderr.toString().slice(-2000) }
 }
-const seed = (kind: 'assessment' | 'drift' | 'episode' | 'profile' | 'stability' | 'stall'): Seeded => {
+const seed = (kind: 'assessment' | 'drift' | 'episode' | 'index' | 'profile' | 'stability' | 'stall'): Seeded => {
   const r = fixture(['seed', kind])
   if (!r.ok) throw new Error(`seeding ${kind} failed: ${r.out}\n${r.err}`)
   return JSON.parse(r.out)
@@ -105,12 +106,23 @@ const graded = (kind: 'assessment' | 'drift' | 'episode' | 'profile' | 'stabilit
       return r.ok ? undefined : `${r.out}\n${r.err}`
     } }
 }
+/** The index case: a conversation archived and its index run started, the worker held after an embed step's commit; then seed.fixture.ts's `check`. */
+const indexed = (): Hold => {
+  const s = seed('index')
+  return { ...pausedAfter('embedLearningIndexStep')(), runs: s.runs, check: (_out, _killed, next) => {
+    writeFileSync(join(WORK, 'next.log'), next)
+    const r = fixture(['check', 'index', JSON.stringify(s), '0', join(WORK, 'next.log')])
+    return r.ok ? undefined : `${r.out}\n${r.err}`
+  } }
+}
 const CRASHES: Crash[] = [
   // The probe returns the pid its identity step ran on: the step that paused must have run again, on the new worker.
   { tag: 'crash-probe', victim: 'worker', hold: pausedAfter('learningWorkerIdentityStep', (out, killed) => {
     const ranOn = Number(/→ \{"before":\{"pid":(\d+)/.exec(out)?.[1])
     return Number.isInteger(ranOn) && !killed.has(ranOn) ? undefined : `the probe reports pid ${ranOn}, a killed worker's`
   }) },
+  // The embed step's vectors were committed and the step not recorded: it runs again and every chunk still has one vector.
+  { tag: 'crash-index', victim: 'worker', hold: indexed },
   // The candidates were replaced and the step not recorded: it runs again and leaves the same one row.
   { tag: 'crash-topics', victim: 'worker', hold: pausedAfter('writeLearningTopicCandidatesStep') },
   // The purge's first step paused with its deletes committed and unrecorded: the new worker runs it again and removes nothing more.
@@ -154,11 +166,14 @@ if (await fetch(`${BASE}/api/health`).then(() => true, () => false)) {
 
 const WORK = join('/var/tmp/learner-scenarios', `${Date.now()}`)
 for (const dir of ['home', 'uploads', 'attempts', 'runtime']) mkdirSync(join(WORK, dir), { recursive: true })
+// The embedding model is a fixture file (the words the index case archives), read by the real runtime.
+fixtureModelDirectory(join(WORK, 'embedding-model'), ['scenario', 'question', 'answer', 'about', 'tide', 'tables', '.', '1', '2'])
 // The server's whole configuration: nothing from /etc/learner. HOME is empty, so every transcript root is.
 const ENV: Record<string, string | undefined> = {
   PATH: process.env.PATH, HOME: join(WORK, 'home'), DATABASE_URL: url, LEARNER_PORT: String(PORT), LEARNER_BASE_URL: BASE,
   BETTER_AUTH_SECRET: randomBytes(24).toString('hex'), LEARNER_ADMIN_EMAILS: `operator@${DOMAIN},otheroperator@${DOMAIN},leaver@${DOMAIN}`,
   LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNING_LOSSLESS_ARCHIVE_ENABLED: 'true',
+  LEARNING_SEMANTIC_INDEX_ENABLED: 'true', LEARNER_EMBEDDING_MODEL_DIR: join(WORK, 'embedding-model'),
   LEARNER_TRANSCRIPT_UPLOAD_ROOT: join(WORK, 'uploads'), LEARNER_LLM_ATTEMPT_DIR: join(WORK, 'attempts'), LEARNER_RUNTIME_DIRECTORY: join(WORK, 'runtime'),
   LEARNING_PAUSE_FILE: join(WORK, 'no-pause'), LEARNER_LANGFUSE_ENV_FILE: join(WORK, 'no-langfuse.env'), LEARNER_ATTEMPT_POLL_MS: '100',
   LEARNER_POOL_MAX: '6', LEARNER_BOSS_POOL_MAX: '3', PIKKU_MAX_CPUS: process.env.PIKKU_MAX_CPUS ?? '2',
