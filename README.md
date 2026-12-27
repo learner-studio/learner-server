@@ -96,28 +96,26 @@ Every question has a flag, so it also runs unattended:
 `./install.sh --help` lists them all. Run it again at any time: it changes only
 what differs, and a newer checkout upgrades the server.
 
-- **The server on Linux** needs systemd and Postgres 17. A missing system
+- **The server on Linux** needs systemd and Postgres 17 with pgvector (Debian 13:
+  `apt install postgresql postgresql-17-pgvector`). A missing system
   package is reported with the command that installs it, not installed for you. It
   runs the standalone build from `/opt/learner`, with settings in `/etc/learner`.
 - **The server on a Mac** (`--server local`, Apple silicon) runs as you, without sudo, while you are
   logged in: launchd agents, with everything they have in `~/Library/Application Support/Learner`.
-  Postgres 17 comes from Homebrew if the Mac has none. Hindsight is set up there too, on the same
-  port: its installer fetches uv, and compiles pgvector if that Postgres has none. GrowthBook runs
+  Postgres 17 comes from Homebrew if the Mac has none, and pgvector is compiled for it if it has
+  none. GrowthBook runs
   there without Docker, from the files of its own image.
-- **Hindsight comes with it**: the local vector store behind the semantic index,
-  on Linux as the unit `learner-hindsight` on 127.0.0.1:18925. The installer builds its
-  runtime on the server with [uv](https://docs.astral.sh/uv/) and fetches its
-  130 MB embedding model then, not at first use; it runs offline afterwards. It
-  takes 2.1 GB of disk and 0.6 GB of memory, needs 3 GB free to build, and keeps
-  its vectors in a database `hindsight` on the server's own Postgres, which needs
-  pgvector (Debian 13: `postgresql-17-pgvector`). `--without-hindsight` leaves it out, and
-  with it search by meaning and background grading.
+- **The embedding model comes with it**: the server embeds text itself and keeps the
+  vectors in its own database. The installer fetches the model's files (130 MB, from
+  huggingface.co, each checked against its checksum) then, not at first use; the server
+  downloads nothing afterwards. `--without-embeddings` leaves it out, and with it search
+  by meaning and background grading.
 - **Over SSH**, your own configuration and known hosts apply; an unknown host key stops it.
 - **nginx is yours**: for a public URL the server gets ready files in
   `/etc/learner/nginx`, and the installer says where to include them. The web app
   has no sign-in of its own, so publish it only behind yours (`--gate-key`).
 - **Background grading is off** unless you pass `--schedules on`: it spends your model quota,
-  and needs Hindsight. Setup refuses it on a server without.
+  and needs the embedding model. Setup refuses it on a server without.
 - **Not there yet**: a server on a Mac over SSH, and wiring the hook into Codex.
 
 The Learner app is a download from the releases page. Its setup wizard runs this same installer

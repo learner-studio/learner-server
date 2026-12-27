@@ -26,7 +26,7 @@ describe('setup: which answers work together', () => {
     ['another user for a server on macOS', { server: 'local', 'admin-email': admin, 'run-as': 'ada' }, 'darwin', 'it runs as you'],
     ['a client of an SSH server with no URL', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin, hook: 'claude' }, 'linux', '--public-url'],
     ['an uploader beside its own server', { server: 'local', 'admin-email': admin, uploader: 'yes' }, 'linux', 'another machine'],
-    ['grading without Hindsight', { server: 'local', 'admin-email': admin, schedules: 'on', 'without-hindsight': true }, 'linux', 'keep Hindsight'],
+    ['grading without the embedding model', { server: 'local', 'admin-email': admin, schedules: 'on', 'without-embeddings': true }, 'linux', 'keep it (--with-embeddings'],
     ['a hook without a server', { server: 'skip', hook: 'claude' }, 'linux', 'needs a server'],
     ['an ssh option as the host', { server: 'ssh', 'ssh-host': '-oProxyCommand=x', 'admin-email': admin }, 'linux', 'host name'],
     ['a URL with a password', { server: 'existing', 'server-url': 'https://a:b@h/x' }, 'linux', 'without credentials'],
@@ -56,7 +56,7 @@ describe('--json: what the app reads', () => {
   const dir = mkdtempSync(join(tmpdir(), 'setup-json-')), bin = join(dir, 'bin'), state = join(dir, 'state'), release = join(dir, 'release')
   for (const d of [bin, state, release]) mkdirSync(d)
   writeFileSync(join(release, 'VERSION'), 'v1\n')
-  const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\ndistro=debian\\nrelease=13\\n'; [ -e "${state}/nodocker" ] || echo docker=1; [ -e "${state}/leftout" ] && printf 'leftout=growthbook\\nparts=hindsight growthbook\\n'; ${extra}`
+  const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\ndistro=debian\\nrelease=13\\n'; [ -e "${state}/nodocker" ] || echo docker=1; [ -e "${state}/leftout" ] && printf 'leftout=growthbook\\nparts=embeddings growthbook\\n'; ${extra}`
   writeFileSync(join(bin, 'ssh'), `#!/bin/bash
 echo "$*" >> "${state}/asked"
 case "\${*: -1}" in
@@ -81,17 +81,17 @@ esac
   test('the plan is one object: each step by id, and what to know before agreeing', () => {
     const { code, lines: [plan, ...rest] } = setup('--dry-run', ...ssh, '--public-url', 'http://learner.example.org/api', '--hook', 'claude,agy', '--uploader', 'yes')
     expect(rest).toEqual([])
-    expect(plan).toMatchObject({ ok: true, notes: [expect.stringContaining('not encrypted')], grading: { requires: ['hindsight'] } })
+    expect(plan).toMatchObject({ ok: true, notes: [expect.stringContaining('not encrypted')], grading: { requires: ['embeddings'] } })
     expect(plan.steps.map((s: { id: string }) => s.id)).toEqual(['dependencies', 'copy', 'server', 'reach', 'pair', 'uploader', 'hook-claude', 'hook-agy'])
     for (const step of plan.steps) expect(Object.keys(step)).toEqual(['id', 'title', 'detail'])
     expect(code).toBe(0)
     // Every part stays offered; the server step names only those it will install.
-    const without = setup('--dry-run', ...ssh, '--without-hindsight').lines[0]
+    const without = setup('--dry-run', ...ssh, '--without-embeddings').lines[0]
     expect(without.parts).toEqual(plan.parts)
-    expect(plan.parts.map((p: { id: string }) => p.id)).toEqual(['hindsight', 'growthbook'])
+    expect(plan.parts.map((p: { id: string }) => p.id)).toEqual(['embeddings', 'growthbook'])
     const detail = without.steps.find((s: { id: string }) => s.id === 'server').detail
     expect(detail).toContain('GrowthBook')
-    expect(detail).not.toContain('Hindsight')
+    expect(detail).not.toContain('Embeddings')
   })
 
   test('a machine without Docker: installing it is a step of the plan, before the server; without GrowthBook neither is in it', () => {
@@ -113,11 +113,11 @@ esac
     expect(r.stdout.toString()).not.toContain('GrowthBook (')
     const again = setup('--dry-run', ...ssh).lines[0]
     expect(again.notes).toContainEqual(expect.stringContaining('GrowthBook stays left out'))
-    expect(again.parts.map((p: { id: string; state: string }) => [p.id, p.state])).toEqual([['hindsight', 'installed'], ['growthbook', 'leftOut']])
+    expect(again.parts.map((p: { id: string; state: string }) => [p.id, p.state])).toEqual([['embeddings', 'installed'], ['growthbook', 'leftOut']])
     expect(setup('--dry-run', ...ssh, '--with-growthbook').lines[0]).toMatchObject({ ok: true, notes: expect.arrayContaining(['This server was set up without GrowthBook. It is installed now.']) })
     rmSync(join(state, 'leftout'))
     expect(leftOut({}, ['growthbook'])).toEqual(['growthbook'])
-    expect(leftOut({ 'with-growthbook': true, 'without-hindsight': true }, ['growthbook'])).toEqual(['hindsight'])
+    expect(leftOut({ 'with-growthbook': true, 'without-embeddings': true }, ['growthbook'])).toEqual(['embeddings'])
     expect(() => leftOut({ 'with-growthbook': true, 'without-growthbook': true })).toThrow('exclude each other')
   })
 
@@ -126,7 +126,7 @@ esac
     for (const [args, problem] of [[['--server', 'ssh'], '--ssh-host'], [['--nope'], 'nope'], [ssh, 'Host key verification failed']] as const) {
       const { code, lines } = setup('--dry-run', ...args)
       const known = args[0] !== '--nope'
-      expect(lines).toEqual([{ ok: false, problem: expect.stringContaining(problem), grading: { requires: ['hindsight'] }, unavailable: [], needs: known ? expect.arrayContaining(['Postgres 17']) : [], base: known ? expect.objectContaining({ name: 'API, worker and web app' }) : null, parts: args[0] === '--nope' ? [] : [expect.objectContaining({ id: 'hindsight' }), expect.objectContaining({ id: 'growthbook' })] }])
+      expect(lines).toEqual([{ ok: false, problem: expect.stringContaining(problem), grading: { requires: ['embeddings'] }, unavailable: [], needs: known ? expect.arrayContaining(['Postgres 17 with pgvector']) : [], base: known ? expect.objectContaining({ name: 'API, worker and web app' }) : null, parts: args[0] === '--nope' ? [] : [expect.objectContaining({ id: 'embeddings' }), expect.objectContaining({ id: 'growthbook' })] }])
       expect(code).toBe(1)
     }
     rmSync(join(state, 'unknown'))
@@ -185,8 +185,8 @@ describe('server install: settings and units', () => {
 
   test('a component left out adds no settings', () => {
     const flags = { adminEmail: 'ada@example.org' }
-    expect(settings(flags, {}, '/root')).toHaveProperty('LEARNER_HINDSIGHT_DATABASE_URL')
-    expect(settings({ ...flags, without: ['hindsight'] }, {}, '/root')).not.toHaveProperty('LEARNER_HINDSIGHT_DATABASE_URL')
+    expect(settings(flags, {}, '/root')).toHaveProperty('LEARNER_EMBEDDING_MODEL_DIR')
+    expect(settings({ ...flags, without: ['embeddings'] }, {}, '/root')).not.toHaveProperty('LEARNER_EMBEDDING_MODEL_DIR')
   })
 
   test('both units run the one binary as the chosen user, on loopback, and name no secret', () => {
