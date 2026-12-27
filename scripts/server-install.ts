@@ -50,7 +50,7 @@ export function settings(flags: ServerFlags, current: Record<string, string>, ho
     webUrl: flags.webUrl ?? current.LEARNER_WEB_URL,
   })
   const schedules = flags.schedules === undefined ? {} : Object.fromEntries(
-    ['LEARNER_SCHEDULES_ENABLED', 'LEARNING_LOSSLESS_ARCHIVE_SCHEDULE_ENABLED', 'LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED'].map((key) => [key, String(flags.schedules)]))
+    ['LEARNER_SCHEDULES_ENABLED', 'LEARNING_LOSSLESS_ARCHIVE_SCHEDULE_ENABLED'].map((key) => [key, String(flags.schedules)]))
   const defaults: Record<string, string> = {
     BETTER_AUTH_SECRET: '', LEARNER_SCHEDULES_ENABLED: 'false',
     LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNING_LOSSLESS_ARCHIVE_ENABLED: 'true', LEARNING_EXPOSURE_ENABLED: 'true', LEARNING_EXPOSURE_DRAIN_ENABLED: 'true',
@@ -359,7 +359,7 @@ export async function applyServer(flags: ServerFlags, release: string): Promise<
   }
 
   const done = await withUndo((signal) => runSteps(serverSteps(flags, release, signal).core, 'apply'), restore)
-  if (done) for (const name of readdirSync(OPT)) if (name !== version && versionIn(join(OPT, name)) === name) rmSync(join(OPT, name), { recursive: true }) // about 220 MB each
+  if (done) for (const name of readdirSync(OPT)) if (name !== version && versionIn(join(OPT, name)) === name) rmSync(join(OPT, name), { recursive: true }) // about 350 MB each
   return done + await runSteps(serverSteps(flags, release).rest, 'apply') + await runComponents(flags, 'apply')
 }
 

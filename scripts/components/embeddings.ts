@@ -9,14 +9,12 @@ import { sh, type Step } from '../steps.js'
 import { download, envFile, ETC, text } from './host.js'
 import type { Component } from './index.js'
 
-/** The snapshot of the model, and the files of it the server reads (lane embed names them: ALL-503). */
+/** The snapshot of the model, and the files of it the server reads (embedding.ts). */
 export const MODEL = {
   id: 'BAAI/bge-small-en-v1.5', revision: '5c38ec7c405ec4b44b94cc5a9bb96e735b38267a',
   files: [
     { path: 'onnx/model.onnx', sha256: '828e1496d7fabb79cfa4dcd84fa38625c0d3d21da474a00f08db0f559940cf35' },
-    { path: 'tokenizer.json', sha256: 'd241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66' },
-    { path: 'tokenizer_config.json', sha256: '9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3' },
-    { path: 'config.json', sha256: '094f8e891b932f2000c92cfc663bac4c62069f5d8af5b5278c4306aef3084750' },
+    { path: 'vocab.txt', sha256: '07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3' },
   ],
 }
 /** Beside what else the server keeps: /var/lib/learner is its unit's state directory. */
@@ -37,13 +35,13 @@ async function serverEmbeds(env: Record<string, string>) {
 
 export const embeddings: Component = {
   name: 'Embeddings',
-  cost: '130 MB of disk and of download (the embedding model, from huggingface.co), and 0.3 GB of memory in the server once it has embedded something',
+  cost: '130 MB of disk and of download (the embedding model, from huggingface.co), and 0.2 GB of memory in each of the API and the worker once they embed',
   without: 'Search by meaning in past sessions, and background grading, which finds its evidence with it. Live feedback still works.',
   needs: 'a connection to huggingface.co while it is installed', trace: COMPLETE,
 
   settings: (current) => ({
     LEARNER_EMBEDDING_MODEL_DIR: MODEL_DIR,
-    ...Object.fromEntries(['LEARNING_SEMANTIC_INDEX_ENABLED', 'LEARNING_SEMANTIC_INDEX_SCHEDULE_ENABLED', 'LEARNING_VECTOR_TURNS_READ_VIEW_ENABLED', 'LEARNING_VECTOR_TURNS_ENABLED']
+    ...Object.fromEntries(['LEARNING_SEMANTIC_INDEX_ENABLED', 'LEARNING_SEMANTIC_INDEX_SCHEDULE_ENABLED', 'LEARNING_VECTOR_TURNS_ENABLED']
       .map((key) => [key, current[key] ?? 'true'])),
   }),
 
