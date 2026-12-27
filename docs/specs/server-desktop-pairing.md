@@ -79,12 +79,21 @@ forwarded-header inference.
 The app (`apps/web/src-tauri`, packaged by `pikku app native`) bundles `apps/web`, so its pages run on
 `tauri://localhost` (macOS, Linux) or `http://tauri.localhost` (Windows) and the paired server is another origin:
 
-- `apps/web/src/lib/native.ts` asks the Rust side for the paired server (`paired_server`: API URL, client id, device
-  key), keeps it in memory only, and calls that URL with the key as `x-api-key` and no cookies. The page holds the key,
-  so a script running in it could read it; nothing puts it in a URL, a log or browser storage.
+- The app's Rust side keeps the device key in the keychain. With it, on the pinned API URL, it calls
+  `createWebSession({ clientId })` (scope `device`, its own id only), which answers `{ token, expiresAt }`: an hour as
+  the device's owner, the learner whose mastery the device already reads (`masteryLearnerFor`: the first
+  `LEARNER_ADMIN_EMAILS` account).
+- The page (`apps/web/src/lib/native.ts`) gets `{ apiBase, token, expiresAt }` from the `web_session` command, holds it in
+  memory only and calls `/rpc` with `Authorization: Bearer`, no cookies. It never sees the key. It asks for a new
+  session in the last minute, or once after a 401.
+- `deviceWebSession` (`auth.ts`) checks the session on every request. It ends an hour after its creation and is never
+  extended. It names the key that opened it (`session.device_key_id`, `ON DELETE CASCADE`), so it also ends when that
+  key is revoked, replaced, disabled or expired.
+- It holds its owner's scopes: while its key lives, a paired device can do what the owner can do in the web UI. It
+  approves no device (`decidePairing` refuses it, so `/learner/device` stays in the browser) and, as a bearer, reaches
+  nothing under `/api/auth`: no API key, no list of sessions. A test device, the CI minter, a pairing session and
+  another web session cannot open one.
 - The server allows exactly those two origins, without credentials (`appOrigins`, Pikku's `cors`).
-- The key's rights are unchanged: scope `device`. A page whose RPC requires `admin` answers 403 in the app and says to
-  use the browser. Approving a desktop (`/learner/device`) also stays in the browser.
 - `/learner/app/status` and `/learner/app/settings` (pairing) exist only in the app.
 
 ## Installer

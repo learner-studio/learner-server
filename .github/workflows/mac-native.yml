@@ -45,17 +45,42 @@ jobs:
             apps/desktop/menu-bar-app/Models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
           key: voice-id-${{ hashFiles('apps/desktop/scripts/fetch-voice-id.sh') }}
       - name: Fetch Voice ID's model and sherpa-onnx
-        run: scripts/ci.sh fetch
+        run: scripts/fetch-voice-id.sh
       # The light lane checks the shell scripts with it.
       - run: command -v shellcheck || HOMEBREW_NO_AUTO_UPDATE=1 brew install shellcheck
-      - name: Build the app and every test target
+      - name: Build the helper and every test target
         id: build
         run: swift build --build-tests
       - name: light lane
-        run: scripts/ci.sh light
+        shell: bash # with pipefail: the lane's status, not tee's
+        run: mkdir -p ci-out && scripts/test.sh light 2>&1 | tee ci-out/light.log
+      # The medium lane speaks through `say`, whose synthesizer is sometimes silent on a fresh runner.
+      - name: Check the speech synthesizer
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          wav="$RUNNER_TEMP/say.wav"
+          for attempt in 1 2 3 4 5 6; do
+            say -o "$wav" --file-format=WAVE --data-format=LEI16@16000 "The quick brown fox checks the speech synthesizer." || true
+            size="$(stat -f %z "$wav" 2>/dev/null || echo 0)"
+            echo "attempt $attempt: $size bytes"
+            [ "$size" -gt 32000 ] && exit 0
+            killall speechsynthesisd SpeechSynthesisServer com.apple.speech.speechsynthesisd 2>/dev/null || true
+            sleep 10
+          done
+          echo "the runner's speech synthesizer makes silence; every test that speaks would fail"
+          exit 1
       - name: medium lane
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: scripts/ci.sh medium
+        shell: bash
+        run: mkdir -p ci-out && scripts/test.sh medium 2>&1 | tee ci-out/medium.log
+      # What the one app carries at Contents/Helpers: built as it ships, and it starts and quits.
+      - name: Build the helper's bundle
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          scripts/build-helper.sh "$RUNNER_TEMP/helper"
+          echo '{"cmd":"quit"}' | LEARNER_DATA_DIR="$RUNNER_TEMP/helper-data" \
+            "$RUNNER_TEMP/helper/LearnerNative.app/Contents/MacOS/learner-native" helper | tee "$RUNNER_TEMP/helper.out"
+          grep -q '"event":"ready"' "$RUNNER_TEMP/helper.out"
       - name: Keep the logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

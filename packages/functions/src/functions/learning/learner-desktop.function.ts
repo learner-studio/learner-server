@@ -191,6 +191,8 @@ export const decidePairing = pikkuFunc({
   expose: true, scopes: ['admin'],
   input: DecidePairingInput, output: DecidePairingOutput,
   func: async ({ logger, auth }, { userCode, action }, { session }) => {
+    // Or a stolen device key could approve another device and outlive its own revocation.
+    if (session.webDevice) throw new ForbiddenError('Approve a device in a browser: the app\'s own web session cannot')
     const authApi = await auth()
     try {
       return await asApprover<z.output<typeof DecidePairingOutput>>(authApi, session.userId, async (headers) => {

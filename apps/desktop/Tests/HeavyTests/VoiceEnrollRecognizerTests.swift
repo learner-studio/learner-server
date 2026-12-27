@@ -5,15 +5,15 @@ import TestSupport
 
 // Guided enrollment through Apple's real on-device speech recognizer. Speech-recognition
 // permission belongs to an app, and a terminal cannot be granted it, so this runs the app
-// bundle's own self-test: build-app.sh packages the binary (BUNDLE_ONLY, no install) into
+// bundle's own self-test: build-helper.sh packages the release binary into
 // .build/voice-selftest/, `say` speaks the Rainbow Passage (170 wpm, 16 kHz mono), and
 // `open` starts the app with --voice-enroll-selftest: frames -> Silero -> AppleReadingRecognizer
 // -> tracker -> sentences -> a CAM++ voiceprint, at real time, reported as JSON and never saved.
 // Then the same voice scores as the owner against that voiceprint and another does not.
 // Nothing is played aloud and nothing comes from a microphone.
 // Skips only when the app's permission is denied. Not yet asked, or restricted: fails with
-// what to do and the one command the owner runs once to answer the prompt (the bundle's
-// signing identity is stable, so the answer holds across rebuilds).
+// what to do and the one command the owner runs once to answer the prompt (the bundle
+// is signed ad hoc, so macOS may ask again after a rebuild).
 
 @Suite("Voice ID guided enrollment (the app's self-test, real on-device SFSpeechRecognizer)", .tags(.heavy, .voiceID),
        .timeLimit(.minutes(6)), .quietLog, .serialized,
@@ -24,19 +24,12 @@ struct VoiceEnrollRecognizerTests {
     static let ownerText = "I think the quarterly numbers look reasonable, but I would like to double check the travel costs before we send the report to the board."
     static let otherText = "The train to the coast leaves at half past nine, so we should pack the car tonight and leave the house by eight tomorrow."
     static let bundleDir = toolsRepoRoot() + "/.build/voice-selftest"
-    static let app = bundleDir + "/Learner Desktop.app"
+    static let app = bundleDir + "/LearnerNative.app"
     static var authorizeCommand: String { "open -n -W -a \"\(app)\" --args --voice-enroll-selftest --authorize" }
 
-    /// The app bundle around the binary this lane built (release in scripts/test.sh heavy, else debug).
     static func buildBundle() throws {
-        var env = ProcessInfo.processInfo.environment
-        env["BUNDLE_ONLY"] = "1"
-        env["OUT_DIR"] = bundleDir
-        env["LEARNER_BINARY"] = env["LEARNER_RELEASE_BINARY"] ?? toolsRepoRoot() + "/.build/debug/LearnerDesktop"
-        try #require(FileManager.default.isExecutableFile(atPath: env["LEARNER_BINARY"]!), "no binary at \(env["LEARNER_BINARY"]!): swift build first")
-        try FileManager.default.createDirectory(atPath: bundleDir, withIntermediateDirectories: true)
-        let r = ChildProcess.run("/bin/bash", [toolsRepoRoot() + "/scripts/build-app.sh"], timeout: 120, env: env, stderr: true)
-        try #require(r.status == 0, "build-app.sh failed: \(r.output.suffix(600))")
+        let r = ChildProcess.run("/bin/bash", [toolsRepoRoot() + "/scripts/build-helper.sh", bundleDir], timeout: 300, stderr: true)
+        try #require(r.status == 0, "build-helper.sh failed: \(r.output.suffix(600))")
     }
 
     /// Runs the bundle's self-test through `open` (so it is the app, with the app's permission)
@@ -88,14 +81,14 @@ struct VoiceEnrollRecognizerTests {
         let auth = status["authorization"] as? String ?? "unknown"
         Swift.print("VOICE-ID self-test: the app's speech-recognition permission is \(auth)")
         if auth == "denied" {
-            try Test.cancel(Comment(rawValue: "speech recognition is denied for Learner Desktop (System Settings › Privacy & Security › Speech Recognition)"))
+            try Test.cancel(Comment(rawValue: "speech recognition is denied for Learner (System Settings › Privacy & Security › Speech Recognition)"))
         }
         if auth == "restricted" {
-            Issue.record(Comment(rawValue: "speech recognition is restricted on this Mac (a configuration profile or Screen Time limits it): lift the restriction for Learner Desktop, then run once and allow the prompt:\n  \(Self.authorizeCommand)"))
+            Issue.record(Comment(rawValue: "speech recognition is restricted on this Mac (a configuration profile or Screen Time limits it): lift the restriction for Learner, then run once and allow the prompt:\n  \(Self.authorizeCommand)"))
             return
         }
         guard auth == "authorized" else {
-            Issue.record(Comment(rawValue: "Learner Desktop has not been asked for speech-recognition permission yet (status: \(auth)). Run once and allow the prompt:\n  \(Self.authorizeCommand)"))
+            Issue.record(Comment(rawValue: "Learner has not been asked for speech-recognition permission yet (status: \(auth)). Run once and allow the prompt:\n  \(Self.authorizeCommand)"))
             return
         }
 
