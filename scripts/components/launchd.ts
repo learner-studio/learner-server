@@ -2,12 +2,11 @@
  * What a server on a Mac is made of: launchd agents of the user who installs it, and files that are fetched by their
  * checksum. server-install-macos.ts and the parts beside the server (index.ts) share it. Imports as in host.ts.
  */
-import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { read, sh } from '../steps.js'
-import { ETC as HOME } from './host.js'
+import { download, ETC as HOME } from './host.js'
 
 export const LOGS = join(homedir(), 'Library/Logs/Learner'), SERVICE = join(HOME, 'learner-service')
 export const MARK = 'Written by the Learner installer (scripts/server-install-macos.ts); run it again instead of editing this file.'
@@ -117,12 +116,7 @@ export async function fetchInto(dir: string, o: { url: string; sha256: string; s
   mkdirSync(dir, { recursive: true })
   const file = join(dir, '.download')
   try {
-    const response = await fetch(o.url, { headers: o.headers ?? {} }).catch((error: Error) => { throw new Error(`cannot download ${o.url}: ${error.message}`) })
-    if (!response.ok || !response.body) throw new Error(`cannot download ${o.url}: HTTP ${response.status}`)
-    const hash = createHash('sha256'), out = Bun.file(file).writer()
-    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) { hash.update(chunk); out.write(chunk); await out.flush() }
-    await out.end()
-    if (hash.digest('hex') !== o.sha256) throw new Error(`${o.url} is not the file this release expects (its checksum differs)`)
+    await download(o.url, file, o.sha256, o.headers)
     await sh(['tar', '-xzf', file, '-C', dir, '--strip-components', String(o.strip ?? 1)])
   } finally { rmSync(file, { force: true }) }
 }

@@ -848,8 +848,8 @@ mod tests {
     #[test]
     fn every_part_is_said_to_the_setup_tool_on_or_off() {
         let said = |a: Answers| a.flags().into_iter().filter(|f| f.starts_with("--with")).collect::<Vec<_>>();
-        let chosen = Answers { without: vec!["growthbook".into()], with: vec!["hindsight".into()], ..ssh() };
-        assert_eq!(said(chosen.clone()), ["--without-growthbook", "--with-hindsight"]);
+        let chosen = Answers { without: vec!["growthbook".into()], with: vec!["embeddings".into()], ..ssh() };
+        assert_eq!(said(chosen.clone()), ["--without-growthbook", "--with-embeddings"]);
         assert!(said(Answers { server: Where::Existing, ..chosen }).is_empty());
     }
 
@@ -865,25 +865,25 @@ mod tests {
 
     #[test]
     fn grading_needs_the_parts_the_plan_names() {
-        let grading = Grading { requires: vec!["hindsight".into()] };
-        let with = Offer { parts: vec![Part { id: "hindsight".into(), ..Part::default() }], grading: grading.clone(), ..Offer::default() };
+        let grading = Grading { requires: vec!["embeddings".into()] };
+        let with = Offer { parts: vec![Part { id: "embeddings".into(), ..Part::default() }], grading: grading.clone(), ..Offer::default() };
         let offers = Offers { ssh: with, local: Offer { grading, ..Offer::default() }, ..Offers::default() };
         assert!(ssh().can_grade(Some(&offers)));
-        assert!(!Answers { without: vec!["hindsight".into()], ..ssh() }.can_grade(Some(&offers)));
+        assert!(!Answers { without: vec!["embeddings".into()], ..ssh() }.can_grade(Some(&offers)));
         assert!(!Answers { server: Where::Local, ..ssh() }.can_grade(Some(&offers)), "a server that cannot have it");
     }
 
     #[test]
     fn a_part_the_server_was_set_up_without_starts_off_and_the_user_can_switch_it_on() {
         let part = |id: &str| Part { id: id.into(), ..Part::default() };
-        let offers = Offers { ssh: Offer { parts: vec![part("hindsight"), part("growthbook")], ..Offer::default() }, ..Offers::default() };
+        let offers = Offers { ssh: Offer { parts: vec![part("embeddings"), part("growthbook")], ..Offer::default() }, ..Offers::default() };
         let mut saved = Saved { answers: ssh(), ..Saved::default() };
         assert!(saved.told(vec!["growthbook".into()], Some(&offers)));
-        assert_eq!((saved.answers.without.clone(), saved.answers.with.clone()), (vec!["growthbook".to_string()], vec!["hindsight".to_string()]));
+        assert_eq!((saved.answers.without.clone(), saved.answers.with.clone()), (vec!["growthbook".to_string()], vec!["embeddings".to_string()]));
         assert!(!saved.told(vec!["growthbook".into()], Some(&offers)), "told once");
         saved.answer(ssh(), Some(&offers)); // switched on
         assert!(!saved.told(vec!["growthbook".into()], Some(&offers)));
-        assert_eq!(saved.answers.with, ["hindsight", "growthbook"]);
+        assert_eq!(saved.answers.with, ["embeddings", "growthbook"]);
         saved.answer(Answers { ssh_host: "other.example.org".into(), ..ssh() }, Some(&offers));
         assert!(saved.told(vec!["growthbook".into()], Some(&offers)), "another server");
     }

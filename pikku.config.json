@@ -15,7 +15,14 @@
   ],
   "backends": {
     "api": {
-      "filter": {}
+      "filter": {},
+      "deploy": {
+        "embed": {
+          "onnxruntime_binding": ".deploy/embedding-runtime/onnxruntime_binding.node",
+          "libonnxruntime.so": ".deploy/embedding-runtime/libonnxruntime.so.1",
+          "libonnxruntime.1": ".deploy/embedding-runtime/libonnxruntime.1.dylib"
+        }
+      }
     }
   },
   "scaffold": {

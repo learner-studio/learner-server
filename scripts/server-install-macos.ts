@@ -15,12 +15,11 @@ import { dirname, join } from 'node:path'
 import { createLearnerClient, RpcError, type RpcName } from '@learner/contract'
 import { Client } from 'pg'
 import { envFile, ETC as HOME, mergeEnv, parseEnv, portFree, SETTINGS, text, writeSecret } from './components/host.js'
-import { CACHE, INSTALL_ROOT } from './components/hindsight-macos.js'
 import { agentFile, agentPath, DOMAIN, job, load, LOGS, MARK, put, SERVICE, SERVICE_SCRIPT, startedAt, unload, until } from './components/launchd.js'
-import { brew, formula, NO_POSTGRES, startPostgres } from './components/postgres-macos.js'
+import { addPgvector, brew, formula, hasPgvector, NO_POSTGRES, startPostgres } from './components/postgres-macos.js'
 import { habitsSettings, habitsSteps } from './habits.js'
 import { versionIn } from './release.js'
-import { chosen, connects, healthy, migrations, rememberLeftOut, runComponents, sayCosts, type ServerFlags, settings } from './server-install.js'
+import { chosen, connects, healthy, migrations, rememberLeftOut, runComponents, sayCosts, type ServerFlags, settings, vector } from './server-install.js'
 import { type Mode, read, runSteps, sh, type Step, withUndo } from './steps.js'
 
 export { approve, mintApiKey } from './server-install.js'
@@ -44,7 +43,7 @@ export function serverAgent(role: Role, o: { port: string; version: string }): s
     // What the server keeps in /run/learner and /var/lib/learner on Linux.
     LEARNER_RUNTIME_DIRECTORY: join(HOME, 'runtime'), LEARNING_PAUSE_FILE: join(HOME, 'learning-admission-paused'),
     LEARNER_TRANSCRIPT_UPLOAD_ROOT: join(HOME, 'transcript-uploads'), LEARNER_LLM_ATTEMPT_DIR: join(HOME, 'llm-attempts'),
-    LEARNER_LANGFUSE_ENV_FILE: join(HOME, 'langfuse.env'), HINDSIGHT_INSTALL_ROOT: INSTALL_ROOT, LEARNER_HINDSIGHT_CACHE: CACHE,
+    LEARNER_LANGFUSE_ENV_FILE: join(HOME, 'langfuse.env'),
     ...(api ? { LEARNER_WEB_DIST: join(CURRENT, 'web') } : {}),
   } })
 }
@@ -91,6 +90,8 @@ export async function serverProblems(flags: ServerFlags, release: string): Promi
   for (const role of ROLES) if (existsSync(agentPath(role)) && !text(agentPath(role)).includes(MARK)) problems.push(`${agentPath(role)} was not written by this installer`)
   if (flags.databaseUrlFile) { if (!parseEnv(readFileSync(flags.databaseUrlFile, 'utf8')).DATABASE_URL) problems.push(`${flags.databaseUrlFile} has no DATABASE_URL= line`) }
   else if (!envFile(DB_ENV).DATABASE_URL) { const problem = await postgresProblem(); if (problem) problems.push(problem) }
+  // Homebrew needs the same tools, so whoever has it has them.
+  if (!flags.databaseUrlFile && !(await portFree(5432)) && !hasPgvector() && read(['xcode-select', '-p']).code !== 0) problems.push('vector search (pgvector) is compiled here with Apple\'s command line tools, which are not installed: xcode-select --install')
   const port = String(flags.port ?? envFile(SETTINGS).LEARNER_PORT ?? 3010)
   if (!(agentPort() === port && job('api')?.pid) && !(await portFree(Number(port)))) problems.push(`port ${port} is taken by another program (lsof -nP -iTCP:${port} -sTCP:LISTEN names it): stop that, or choose another --port`)
   for (const c of chosen(flags)) problems.push(...(await c.problems?.(release) ?? []))
@@ -120,22 +121,24 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
   }
   core.push(
     {
-      title: flags.databaseUrlFile ? `database: the one ${flags.databaseUrlFile} names, kept in ${DB_ENV}` : `database: Postgres role and database \`learner\`, its URL in ${DB_ENV}`,
+      title: flags.databaseUrlFile ? `database: the one ${flags.databaseUrlFile} names, kept in ${DB_ENV}` : `database: Postgres role and database \`learner\` with vector search (pgvector, compiled here if Postgres has none), its URL in ${DB_ENV}`,
       ok: async () => {
         const url = databaseUrl()
-        return url !== undefined && (given() ?? url) === url && connects(url)
+        return url !== undefined && (given() ?? url) === url && (await connects(url)) && vector(url)
       },
       run: async () => {
         mkdirSync(HOME, { recursive: true, mode: 0o700 })
-        if (given()) { await connects(given()!); return writeSecret(DB_ENV, `DATABASE_URL=${given()}\n`) }
+        if (given()) { await connects(given()!); await vector(given()!, true); return writeSecret(DB_ENV, `DATABASE_URL=${given()}\n`) }
         // The file first: a run cut short after it finds the password there and finishes with it.
         if (!databaseUrl()) writeSecret(DB_ENV, `DATABASE_URL=postgres://learner:${randomBytes(24).toString('hex')}@127.0.0.1:5432/learner\n`)
-        if (!ours()) throw new Error(`the database in ${DB_ENV} does not answer`)
+        // One that a run before was given: it answers, and lacks only vector search.
+        if (!ours()) { await vector(databaseUrl()!, true); return }
         const { password } = new URL(databaseUrl()!)
         await asAdmin(async (client) => {
           if (!(await exists(client, HAS_ROLE))) await client.query(`CREATE ROLE learner LOGIN PASSWORD ${client.escapeLiteral(password)}`)
           if (!(await exists(client, HAS_DATABASE))) await client.query("CREATE DATABASE learner OWNER learner ENCODING 'UTF8' TEMPLATE template0")
         })
+        await addPgvector('learner')
       },
     },
     {
@@ -244,7 +247,7 @@ export async function applyServer(flags: ServerFlags, release: string): Promise<
   }
 
   const done = await withUndo((signal) => runSteps(serverSteps(flags, release, signal).core, 'apply'), restore)
-  if (done) for (const name of readdirSync(RELEASES)) if (name !== version) rmSync(join(RELEASES, name), { recursive: true }) // about 250 MB each
+  if (done) for (const name of readdirSync(RELEASES)) if (name !== version) rmSync(join(RELEASES, name), { recursive: true }) // about 370 MB each
   return done + await runSteps(serverSteps(flags, release).rest, 'apply') + await runComponents(flags, 'apply', context())
 }
 

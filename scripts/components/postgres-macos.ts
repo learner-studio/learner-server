@@ -1,9 +1,10 @@
 /** The Postgres 17 on this Mac's port 5432: Homebrew's or Postgres.app's, both of which make the user its superuser. Imports as in host.ts. */
-import { existsSync } from 'node:fs'
-import { userInfo } from 'node:os'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { read, sh } from '../steps.js'
 import { portFree } from './host.js'
+import { fetchInto } from './launchd.js'
 
 /** Homebrew's program; an app started from the Finder does not have it on its PATH. */
 export const brew = () => ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'].find((path) => existsSync(path))
@@ -31,3 +32,21 @@ export function psql(sql: string, to: { database?: string; url?: string } = {}) 
   } })
 }
 export const sqlOk = (sql: string, database?: string) => { const r = psql(sql, database ? { database } : {}); if (r.code !== 0) throw new Error(`psql: ${r.err}`); return r.out }
+
+const PGVECTOR = { url: 'https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz', sha256: 'cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85' }
+/** Can the Postgres that runs do vector search (pgvector)? Postgres.app brings it; Homebrew's own pgvector is for newer Postgres only. */
+export const hasPgvector = () => psql("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'").out === '1'
+/** Compile pgvector for the Postgres that runs, where it has none, and add it to `database`. */
+export async function addPgvector(database: string) {
+  if (!hasPgvector()) {
+    const bin = sqlOk("SELECT setting FROM pg_config WHERE name = 'BINDIR'"), dir = mkdtempSync(join(tmpdir(), 'learner-pgvector-'))
+    try {
+      await fetchInto(dir, PGVECTOR)
+      // The SDK this Mac has, not the one that Postgres was built with.
+      const make = ['make', '-s', `PG_CONFIG=${join(bin, 'pg_config')}`, `PG_SYSROOT=${read(['xcrun', '--show-sdk-path']).out}`, 'with_llvm=no']
+      await sh(make, { cwd: dir })
+      await sh([...make, 'install'], { cwd: dir })
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
+  sqlOk('CREATE EXTENSION IF NOT EXISTS vector', database)
+}

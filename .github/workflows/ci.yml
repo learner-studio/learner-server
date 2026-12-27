@@ -46,7 +46,7 @@ jobs:
     # A throwaway Postgres, so the integration tests run instead of skipping.
     services:
       postgres:
-        image: postgres:17
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_USER: learner
           POSTGRES_PASSWORD: learner

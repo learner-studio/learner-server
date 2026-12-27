@@ -22,7 +22,3 @@ export function assertLearningLocalMvpEnabled(): void {
 	}
 }
 
-/** Independent opt-in: never coupled to the application's global scheduler flag. */
-export function learningTranscriptArchiveScheduleEnabled(): boolean {
-	return learningLocalMvpEnabled() && envFlag("LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED");
-}

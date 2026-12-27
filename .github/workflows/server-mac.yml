@@ -1,11 +1,11 @@
 # The Learner server on a Mac (ALL-278, scripts/server-install-macos.ts). There is no Mac on the dev box: this runner is
-# where the installer is proven: install, health, one message found through Hindsight, and one kill -9. Not a required check.
+# where the installer is proven: install, health, one message found by its meaning, and one kill -9. Not a required check.
 name: server-mac
 
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['.github/workflows/server-mac.yml', 'scripts/server-install-macos.ts', 'scripts/components/*macos.ts', 'scripts/components/launchd.ts', 'scripts/setup.ts']
+    paths: ['.github/workflows/server-mac.yml', 'scripts/server-install-macos.ts', 'scripts/components/*macos.ts', 'scripts/components/embeddings.ts', 'scripts/components/launchd.ts', 'scripts/setup.ts']
 
 permissions:
   contents: read
@@ -29,7 +29,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Build the release
         run: |
-          bun scripts/release.ts bun-darwin-arm64 | tail -3; R="$PWD/.deploy/release/bun-darwin-arm64"; cat "$R/VERSION"
+          bun scripts/release.ts bun-darwin-arm64 | tail -3; R="$PWD/.deploy/release/bun-darwin-arm64"; cat "$R/VERSION"; du -sh "$R"; tar -czf - -C "$R" . | wc -c
           { echo "RELEASE=$R"; echo "APP=$HOME/Library/Application Support/Learner"; } >> "$GITHUB_ENV"
           cat > "$RUNNER_TEMP/lib.sh" <<'LIB'
           rpc() { curl -fsS "http://127.0.0.1:3120/rpc/$1" -H 'content-type: application/json' -H "x-api-key: $(sed -n 's/^LEARNER_API_KEY=//p' "$APP/agent-key.env")" -d "{\"data\":$2}"; }
@@ -40,7 +40,7 @@ jobs:
         run: |
           bun run build:setup --outfile="$RUNNER_TEMP/learner-setup"
           setup() { "$RUNNER_TEMP/learner-setup" --json --server local $FLAGS --release-dir "$RELEASE" --hook claude "$@"; }
-          setup --dry-run | tee plan; jq -e '.ok and (.base.name | contains("Homebrew")) and .needs[0] == "Apple silicon" and (.parts | map(.id) == ["hindsight", "growthbook"]) and (.steps | any(.id == "server" and (.detail | contains("Homebrew"))))' plan; test ! -e "$APP"
+          setup --dry-run | tee plan; jq -e '.ok and (.base.name | contains("Homebrew")) and .needs[0] == "Apple silicon" and (.parts | map(.id) == ["embeddings", "growthbook"]) and (.steps | any(.id == "server" and (.detail | contains("Homebrew"))))' plan; test ! -e "$APP"
           time setup --yes | tee events; tail -1 events | jq -e '.ok and .serverUrl == "http://127.0.0.1:3120"'
           setup --yes | tee again; test "$(jq -r 'select(.event == "step" and .state == "done").message' again | sort -u)" = 'already in place'
           jq -e --arg key "$APP/agent-key.env" '.keyFile == $key' ~/.claude/learning-hook.json
@@ -49,16 +49,15 @@ jobs:
           "$RELEASE/install" server $FLAGS --check
           curl -fsS http://127.0.0.1:3120/api/health; echo
           curl -fsS http://127.0.0.1:3120/learner | grep -q 'id="root"'
-      - name: A message in a Claude session is indexed by Hindsight and found by its meaning
+      - name: A message in a Claude session is embedded by the server and found by its meaning
         run: |
-          . "$RUNNER_TEMP/lib.sh"; curl -fsS http://127.0.0.1:18925/health; echo; lsof -nP -iTCP:18925 -sTCP:LISTEN
-          ! lsof -nP -iTCP:18925 -sTCP:LISTEN | grep -E '\*:|0\.0\.0\.0' || exit 1
+          . "$RUNNER_TEMP/lib.sh"; test "$("$(brew --prefix postgresql@17)/bin/psql" -d learner -Atc "select extname from pg_extension where extname = 'vector'")" = vector
           ID=$(uuidgen | tr A-Z a-z); AT=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p ~/.claude/projects/-tmp-proof
           jq -nc --arg id "$ID" --arg at "$AT" '{type:"user",uuid:$id,parentUuid:null,isSidechain:false,userType:"external",origin:{kind:"human"},promptSource:"typed",sessionId:$id,cwd:"/tmp/proof",version:"2.0.0",timestamp:$at,message:{role:"user",content:"Why does a hash table need a good hash function to keep lookups constant time?"}}' > ~/.claude/projects/-tmp-proof/$ID.jsonl
           rpc startLearningLosslessArchiveSweep '{"mode":"periodic"}'; echo
           wait_for 240 'H=$(rpc searchLearningIndex "{\"query\":\"collisions in dictionaries slow down access\",\"limit\":3}"); [ "$(jq ".hits | length" <<<"$H")" -gt 0 ]' || { rpc getLearningIndexStatus '{}'; exit 1; }
           jq -c '.hits[] | {snippet, score}' <<<"$H"; jq -e '.hits[0].snippet | contains("hash table")' <<<"$H"; rpc getLearningIndexStatus '{}' | jq -c '{indexedMessages, pendingMessages, errorMessages, runStatus}'
-          du -sh "$APP/hindsight"/*; ps -axo rss=,command= | grep hindsight_api | grep -v grep
+          du -sh "$APP/embedding-model"; ps -axo rss=,command= | grep "current/learner" | grep -v grep
       - name: The server reads GrowthBook, also after its database was killed
         run: |
           . "$RUNNER_TEMP/lib.sh"; lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(3200|3201|27117) ' | tee gb; test "$(grep -c '127.0.0.1:' gb)" = 3; test "$(wc -l < gb)" -eq 3

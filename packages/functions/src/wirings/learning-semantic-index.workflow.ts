@@ -12,21 +12,10 @@ export const learningSemanticIndexWorkflow = pikkuWorkflowFunc({
     await workflow.sleep('Coalesce canonical arrivals','1s')
     const pass=await workflow.do('Claim index notification generation','claimLearningIndexPassStep',{...data,runId:workflow.runId},{retries:2,retryDelay:'1s'})
     const frozen = await workflow.do('Freeze canonical membership', 'freezeLearningIndexStep', { runId: workflow.runId, maxMessages: data.maxMessages }, { retries: 2, retryDelay: '5s' })
-    const plan = await workflow.do('Prepare tokenizer-certified operations', 'prepareLearningIndexOperationsStep', frozen, { retries: 2, retryDelay: '5s' })
-    // The first operation is its own step; later loop assignments reuse the same
-    // registered function under repeat keys.
-    const initial = await workflow.do('Submit first local embedding operation', 'retainLearningIndexStep', { runId: frozen.runId, operationId: plan.firstOperationId }, { retries: 2, retryDelay: '5s' })
-    let pending = initial.operationPending
-    for (const operationId of plan.operationIds) {
-      const batch = await workflow.do('Submit or adopt local embedding operation', 'retainLearningIndexStep', { runId: frozen.runId, operationId }, { retries: 2, retryDelay: '5s' })
-      pending = batch.operationPending
-      for (const pass of plan.pollPasses) {
-        if (pending) {
-          await workflow.sleep('Wait for local embedding operation', '2s')
-          const polled = await workflow.do('Reconcile local embedding receipt', 'retainLearningIndexStep', { runId: frozen.runId, operationId }, { retries: 2, retryDelay: '5s' })
-          pending = polled.operationPending
-        }
-      }
+    const plan = await workflow.do('Chunk canonical messages by the model tokenizer', 'chunkLearningIndexStep', frozen, { retries: 2, retryDelay: '5s' })
+    // One step per slice of the run's pending chunks: a killed step is run again whole, and a vector is keyed by its chunk.
+    for (const step of plan.embedSteps) {
+      await workflow.do('Embed source chunks into the vector table', 'embedLearningIndexStep', frozen, { retries: 2, retryDelay: '5s' })
     }
     const result=await workflow.do('Publish source coverage', 'finishLearningIndexStep', frozen, { retries: 2, retryDelay: '5s' })
     await workflow.do('Settle indexed notification generation','settleLearningIndexPassStep',pass,{retries:2,retryDelay:'1s'})

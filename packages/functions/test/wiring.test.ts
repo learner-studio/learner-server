@@ -72,11 +72,10 @@ describe('workflow wiring', () => {
     expect([...started].filter((name) => !workflows.has(name))).toEqual([])
   })
 
-  // The framework dropped step `onError`; a workflow's failure handler is the compensate of its FIRST step
-  // (lib/unwind-error.ts), which the newest-first unwind runs last and once. Elsewhere a compensate would run it again.
-  test('a failure handler is the compensate of its workflow\'s first step only, and no body keeps onError', () => {
+  // The framework dropped step `onError`, and no workflow has a failure handler (a first step's compensate) any more.
+  test('no step has a compensate, and no body keeps onError', () => {
     const meta = JSON.parse(read('.pikku/function/pikku-functions-meta.gen.json')) as Record<string, { compensate?: boolean }>
-    expect(Object.keys(meta).filter((name) => meta[name]!.compensate).sort()).toEqual(['preflightLearningHindsightNativePilot', 'prepareLearningCliVectorE2EStep'])
+    expect(Object.keys(meta).filter((name) => meta[name]!.compensate)).toEqual([])
     expect(workflowBodies().filter((source) => source.includes('onError'))).toEqual([])
   })
 

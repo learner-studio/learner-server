@@ -326,7 +326,7 @@ function serverEnv(url: string) {
   return {
     PATH: process.env.PATH, HOME: join(work, 'home'), DATABASE_URL: url, LEARNER_PORT: String(PORT), LEARNER_BASE_URL: BASE,
     BETTER_AUTH_SECRET: randomBytes(24).toString('hex'), LEARNER_ADMIN_EMAILS: OPERATOR,
-    LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNING_LOSSLESS_ARCHIVE_ENABLED: 'true', LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED: 'true',
+    LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNING_LOSSLESS_ARCHIVE_ENABLED: 'true',
     LEARNER_TRANSCRIPT_UPLOAD_ROOT: join(work, 'uploads'), LEARNER_LLM_ATTEMPT_DIR: join(work, 'attempts'), LEARNER_RUNTIME_DIRECTORY: join(work, 'runtime'),
     LEARNER_LLM_CHILD_SCOPE: '', LEARNING_PAUSE_FILE: join(work, 'no-pause'), LEARNER_LANGFUSE_ENV_FILE: join(work, 'no-langfuse.env'),
     LEARNER_POOL_MAX: '6', PIKKU_MAX_CPUS: process.env.PIKKU_MAX_CPUS ?? '2',
@@ -379,7 +379,7 @@ async function main() {
   log(`setup: built ${BIN} (${((Date.now() - t) / 1000).toFixed(0)} s)`)
 
   t = Date.now()
-  docker('run', '-d', '--rm', '--name', PG, '-e', 'POSTGRES_USER=learner', '-e', 'POSTGRES_PASSWORD=learner', '-e', 'POSTGRES_DB=learner_e2e', '-p', '127.0.0.1::5432', 'postgres:17')
+  docker('run', '-d', '--rm', '--name', PG, '-e', 'POSTGRES_USER=learner', '-e', 'POSTGRES_PASSWORD=learner', '-e', 'POSTGRES_DB=learner_e2e', '-p', '127.0.0.1::5432', 'pgvector/pgvector:pg17')
   const dbUrl = `postgres://learner:learner@127.0.0.1:${docker('port', PG, '5432').split('\n')[0]!.split(':').at(-1)}/learner_e2e`
   await until('postgres', 60_000, () => spawnSync('docker', ['exec', PG, 'psql', '-h', '127.0.0.1', '-U', 'learner', '-d', 'learner_e2e', '-c', 'select 1']).status === 0)
   await migrate(dbUrl)

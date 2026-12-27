@@ -143,8 +143,7 @@ Format: **What** (what the repo does or did) · **Why it hurt** · **Gate idea**
     · Gate: in Pikku: type step outputs from the schema's output side.
     · Status: worked around in e98ee1e; open upstream.
 19. **Functions nothing reached were kept alive by generated shims** (`getLearningGraphCli`,
-    `startLearningExtractionBenchmarkCli`, `chunkLearningIndexStep`, `prepareLearningVectorBatchStep`,
-    `scheduledLearningHindsightRealtimeConsolidationReconciliation`): the shims wired every registry entry, so PKU563
+    `startLearningExtractionBenchmarkCli`, `chunkLearningIndexStep`, `prepareLearningVectorBatchStep`): the shims wired every registry entry, so PKU563
     never fired.
     · Status: deleted in e98ee1e.
 20. **A workflow started only by a test** (`learningSpacedRepetitionExperimentWorkflow`): PKU563 counts starts in

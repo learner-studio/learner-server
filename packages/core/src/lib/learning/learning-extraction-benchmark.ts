@@ -17,12 +17,8 @@ import {
   THREE_TURN_NATIVE_SCHEMA_RESERVE_TOKENS,
   ONE_PAIR_CONTEXT_STRATEGY,
   ONE_PAIR_EXPERIMENT_LABEL,
-  SEED_V1_CONTEXT_STRATEGY,
-  SEED_V1_EFFECTIVE_CONTEXT_TOKENS,
-  SEED_V1_EXPERIMENT_LABEL,
   buildOnePairSequence,
   type OnePairSequence,
-  type SeedV1PairSequence,
   type ThreeTurnSequence,
 } from './learning-three-turn-context.js'
 import { assertSelectableCombination, type CliEffort, type LlmBackend } from '@learner/llm/lib/llm/model-catalog.js'
@@ -144,7 +140,6 @@ export type BenchmarkCaseSnapshot = {
   stratum?: string
   threeTurnSequence?: ThreeTurnSequence
   onePairSequence?: OnePairSequence
-  seedV1PairSequence?: SeedV1PairSequence
 }
 export type BenchmarkCaseRow = {
   case_id: string
@@ -712,8 +707,8 @@ export async function createBenchmarkRun(
     effort?: CliEffort
     maxAttempts?: number
     maxBatchTokens?: number
-    experimentLabel?: typeof THREE_TURN_EXPERIMENT_LABEL | typeof ONE_PAIR_EXPERIMENT_LABEL | typeof SEED_V1_EXPERIMENT_LABEL
-    contextStrategy?: typeof THREE_TURN_CONTEXT_STRATEGY | typeof ONE_PAIR_CONTEXT_STRATEGY | typeof SEED_V1_CONTEXT_STRATEGY
+    experimentLabel?: typeof THREE_TURN_EXPERIMENT_LABEL | typeof ONE_PAIR_EXPERIMENT_LABEL
+    contextStrategy?: typeof THREE_TURN_CONTEXT_STRATEGY | typeof ONE_PAIR_CONTEXT_STRATEGY
     prepareOnly?: boolean
   } = {},
 ): Promise<string> {
@@ -721,18 +716,17 @@ export async function createBenchmarkRun(
   const classifier = await loadLearningExtractorConfig()
   const isThreeTurn = sampling.contextStrategy === THREE_TURN_CONTEXT_STRATEGY
   const isOnePair = sampling.contextStrategy === ONE_PAIR_CONTEXT_STRATEGY
-  const isSeedV1 = sampling.contextStrategy === SEED_V1_CONTEXT_STRATEGY
-  const isContextExperiment = isThreeTurn || isOnePair || isSeedV1
+  const isContextExperiment = isThreeTurn || isOnePair
   const backend = sampling.backend ?? (sampling.model ? 'codex' : classifier.backend)
   const model = sampling.model ?? classifier.model
   const effort = sampling.effort ?? (sampling.model ? 'medium' : classifier.effort)
   assertSelectableCombination(backend, model, effort)
-  if (isContextExperiment && (sampling.experimentLabel !== (isSeedV1 ? SEED_V1_EXPERIMENT_LABEL : isThreeTurn ? THREE_TURN_EXPERIMENT_LABEL : ONE_PAIR_EXPERIMENT_LABEL)
-    || (!isSeedV1 && sampling.model !== 'gpt-5.6-luna')
+  if (isContextExperiment && (sampling.experimentLabel !== (isThreeTurn ? THREE_TURN_EXPERIMENT_LABEL : ONE_PAIR_EXPERIMENT_LABEL)
+    || sampling.model !== 'gpt-5.6-luna'
     || !sampling.effort
     || sampling.maxAttempts !== 1
     || sampling.maxBatchTokens !== THREE_TURN_MAX_BATCH_TOKENS
-    || (isSeedV1 ? sampleSize !== 100 || !sampling.replayRunId : sampleSize !== 1 && sampleSize !== 50))) {
+    || (sampleSize !== 1 && sampleSize !== 50))) {
     throw new Error('Matched context experiment protocol is not fully frozen')
   }
   const replaySource = sampling.replayRunId ? (await metaDbQuery<{ source_counts: unknown; config: Record<string, unknown> }>(
@@ -749,10 +743,10 @@ export async function createBenchmarkRun(
     validity: 'valid',
     provenancePolicyVersion: 1,
     extractorPromptVersion: 6,
-    classifierPromptRevision: isSeedV1 ? 7 : isContextExperiment ? 5 : 4,
+    classifierPromptRevision: isContextExperiment ? 5 : 4,
     outputFormat: 'native-json-schema',
     outputSchemaRevision: 1,
-    attemptHardDeadlineMs: isSeedV1 ? 420_000 : 600_000,
+    attemptHardDeadlineMs: 600_000,
     samplingStrategy: sampling.replayRunId
       ? 'frozen-run-replay-v1'
       : (sampling.manifestSize ?? sampleSize) > sampleSize
@@ -767,13 +761,13 @@ export async function createBenchmarkRun(
     maxBatchTokens: sampling.maxBatchTokens ?? 200_000,
     maxAttempts: sampling.maxAttempts ?? 4,
     ...(isContextExperiment ? {
-      experimentLabel: isSeedV1 ? SEED_V1_EXPERIMENT_LABEL : isThreeTurn ? THREE_TURN_EXPERIMENT_LABEL : ONE_PAIR_EXPERIMENT_LABEL,
+      experimentLabel: isThreeTurn ? THREE_TURN_EXPERIMENT_LABEL : ONE_PAIR_EXPERIMENT_LABEL,
       protocolVersion: 1,
       contextStrategy: sampling.contextStrategy,
-      activeContextTokens: isSeedV1 ? (sampling.maxBatchTokens ?? THREE_TURN_MAX_BATCH_TOKENS) : THREE_TURN_ACTIVE_CONTEXT_TOKENS,
+      activeContextTokens: THREE_TURN_ACTIVE_CONTEXT_TOKENS,
       nativeSchemaReserveTokens: THREE_TURN_NATIVE_SCHEMA_RESERVE_TOKENS,
-      effectiveBatchByteCeiling: isSeedV1 ? (sampling.maxBatchTokens ?? THREE_TURN_MAX_BATCH_TOKENS) : THREE_TURN_EFFECTIVE_BATCH_BYTE_CEILING,
-      classifiedMessage: isSeedV1 ? 'human/operator target only' : isThreeTurn ? 'central learner message only' : 'target learner message only',
+      effectiveBatchByteCeiling: THREE_TURN_EFFECTIVE_BATCH_BYTE_CEILING,
+      classifiedMessage: isThreeTurn ? 'central learner message only' : 'target learner message only',
       messagesPerSequence: isThreeTurn ? 6 : 2,
       exchangesPerSequence: isThreeTurn ? 3 : 1,
       ...(isThreeTurn
@@ -794,8 +788,6 @@ export async function createBenchmarkRun(
       ? 'three-adjacent-complete-native-human-user-boundaries-with-final-assistant-before-next-user-v1'
       : isOnePair
         ? 'exact-target-pair-derived-from-frozen-three-turn-manifest-v1'
-        : isSeedV1
-          ? 'verified-human-user-plus-final-assistant-before-next-user-boundary'
       : 'provider-native-human-authorship-plus-global-normalized-text-deduplication',
     conceptCoverageCheckpoints: [5, 10, 50],
     ontologyId: COMPUTER_SCIENCE.curriculum.id,
@@ -842,13 +834,11 @@ export async function prepareBenchmarkRun(runId: string, sampleSize: number, man
   if (!run) throw new Error(`Benchmark run ${runId} does not exist`)
   const isThreeTurn = run.config.contextStrategy === THREE_TURN_CONTEXT_STRATEGY
   const isOnePair = run.config.contextStrategy === ONE_PAIR_CONTEXT_STRATEGY
-  const isSeedV1 = run.config.contextStrategy === SEED_V1_CONTEXT_STRATEGY
   const sampling = {
     ...(manifestSize === undefined ? {} : { manifestSize }),
     ...(sampleSeed === undefined ? {} : { sampleSeed }),
   }
   const replayHashes = new Map<string, string>()
-  const replayCaseIds = new Map<BenchmarkCaseSnapshot, string>()
   const snapshots = replayRunId
     ? await (async () => {
         const replay = await metaDbQuery<{ case_id: string; input_hash: string; input_snapshot: Partial<BenchmarkCaseSnapshot> & Pick<BenchmarkCaseSnapshot, 'current' | 'context'> }>(
@@ -860,13 +850,6 @@ export async function prepareBenchmarkRun(runId: string, sampleSize: number, man
         }
         return replay.rows.slice(0, sampleSize).map(({ case_id, input_hash, input_snapshot: frozen }) => {
           if ((isThreeTurn || isOnePair) && !frozen.threeTurnSequence) throw new Error(`Replay case ${case_id} is not a frozen three-turn source sequence`)
-          if (isSeedV1 && !frozen.seedV1PairSequence) throw new Error(`Replay case ${case_id} is not a frozen Seed V1 pair`)
-          if (isSeedV1) {
-            replayHashes.set(case_id, input_hash)
-            const snapshot = frozen as BenchmarkCaseSnapshot
-            replayCaseIds.set(snapshot, case_id)
-            return snapshot
-          }
           if (isThreeTurn) {
             replayHashes.set(case_id, input_hash)
             return frozen as BenchmarkCaseSnapshot
@@ -940,7 +923,7 @@ export async function prepareBenchmarkRun(runId: string, sampleSize: number, man
   try {
   for (const [ordinal, snapshot] of snapshots.entries()) {
     counts[snapshot.current.provider] = (counts[snapshot.current.provider] ?? 0) + 1
-    const caseId = replayCaseIds.get(snapshot as BenchmarkCaseSnapshot) ?? sha([snapshot.current.provider, snapshot.current.threadId, snapshot.current.id]).slice(0, 24)
+    const caseId = sha([snapshot.current.provider, snapshot.current.threadId, snapshot.current.id]).slice(0, 24)
     await client.query(
       'INSERT INTO learning_extraction_benchmark_cases (run_id, case_id, ordinal, provider, agent, thread_id, turn_id, occurred_at, input_hash, input_snapshot) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::text::jsonb) ON CONFLICT (run_id, case_id) DO NOTHING',
       [runId, caseId, ordinal, snapshot.current.provider, snapshot.current.agent, snapshot.current.threadId, snapshot.current.id, snapshot.current.timestamp, replayHashes.get(caseId) ?? sha(snapshot), JSON.stringify(snapshot)],

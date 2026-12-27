@@ -5,8 +5,8 @@ import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
 import { assertLearningLocalMvpEnabled } from '@learner/core/lib/runtime-flags.js'
 import { learningAdmissionPaused } from '@learner/core/lib/learning/learning-worker-runtime.js'
 import { ReactiveGradingHealth, StallCheckInput, StallCheckMeasured, StallCheckResult, STALL_VERDICT_PREFIX, ensureStallCheckRun, readReactiveGradingHealth } from '@learner/core/lib/learning/learning-reactive-health.js'
-import { ReactiveRecoveryPlan, RecoveryInput, RecoveryStarted, planReactiveRecovery, releaseRecoverableHolds, releaseUnpaidReactiveSessions } from '@learner/core/lib/learning/learning-reactive-recovery.js'
-import { ReactiveHoldRelease } from '@learner/core/lib/learning/learning-reactive-consolidation.js'
+import { ReactiveRecoveryPlan, RecoveryInput, RecoveryStarted, planReactiveRecovery, releaseUnpaidReactiveSessions } from '@learner/core/lib/learning/learning-reactive-recovery.js'
+import { ReactiveHoldRelease, releaseReactiveHolds } from '@learner/core/lib/learning/learning-reactive-consolidation.js'
 import { cancelWorkflowRuns } from '@learner/core/lib/workflow/workflow-runs.js'
 
 /**
@@ -65,9 +65,9 @@ export const scheduledLearningReactiveStallCheck = pikkuVoidFunc({
 })
 
 
-/** Start (or find) the recovery workflow for one request id. Dry run by default: it reconciles nothing and releases nothing. */
+/** Start (or find) the recovery workflow for one request id. Dry run by default: it releases nothing. */
 export const recoverLearningReactiveGrading = pikkuFunc({
-  title: 'Recover stalled reactive grading: reconcile vectorless chunks, release concepts blocked before any paid call, route and admit', expose: true, scopes: ['admin'],
+  title: 'Recover stalled reactive grading: release concepts blocked before any paid call, route and admit', expose: true, scopes: ['admin'],
   input: RecoveryInput, output: RecoveryStarted,
   func: async ({ locks }, data, { session, rpc }) => {
     assertLearningLocalMvpEnabled()
@@ -79,14 +79,6 @@ export const recoverLearningReactiveGrading = pikkuFunc({
       return { workflowRunId: (await rpc.startWorkflow('learningReactiveRecoveryWorkflow', input, { wire: { type: 'internal', pikkuUserId: session.userId } })).runId, existing: false }
     })
   },
-})
-
-export const ReconcileLearningIndexVectorsInput = z.object({ apply: z.boolean() })
-export const ReconcileLearningIndexVectorsOutput = z.object({ checked: z.number(), vectorless: z.array(z.string()), marked: z.number(), withContent: z.array(z.string()) })
-export const reconcileLearningIndexVectorsStep = pikkuSessionlessFunc({
-  title: 'Installation-wide: mark content-free indexed chunks the bank holds no vector for as empty; flag the ones with text', input: ReconcileLearningIndexVectorsInput,
-  output: ReconcileLearningIndexVectorsOutput,
-  func: async ({ learningSemanticIndex }, { apply }) => learningSemanticIndex.reconcileVectorlessChunks({ apply }),
 })
 
 export const LearningReactiveOwnerInput = z.object({ userId: z.string() })
@@ -107,25 +99,6 @@ export const releaseLearningReactiveUnpaidStep = pikkuSessionlessFunc({
 })
 
 export const releaseLearningReactiveExhaustedHoldsStep = pikkuSessionlessFunc({
-  title: 'Give arrivals that exhausted their routing retries a fresh budget, so the next route tries them again (not those held only on chunks awaiting accept)', input: LearningReactiveOwnerInput, output: ReactiveHoldRelease,
-  func: async ({ locks }, { userId }) => locks.withLock('learning-reactive', 'routing', () => releaseRecoverableHolds(userId)),
-})
-
-/**
- * Resolve indexed chunks flagged as having text but no vector in the bank (round-2 review N-S2):
- * after reading their text, an operator accepts them as ungradable. They become `empty`, and the
- * routing holds waiting only on them are released. Installation-wide (the index has no owner).
- */
-export const AcceptLearningVectorlessChunksInput = z.object({ chunkIds: z.array(z.string()).min(1).max(500) })
-export const AcceptLearningVectorlessChunksOutput = z.object({ accepted: z.array(z.string()), notFlagged: z.array(z.string()), releasedHolds: z.number() })
-export const acceptLearningVectorlessChunks = pikkuFunc({
-  title: 'Accept flagged vectorless chunks with text as ungradable and release the arrivals held on them', expose: true, scopes: ['admin'],
-  input: AcceptLearningVectorlessChunksInput,
-  output: AcceptLearningVectorlessChunksOutput,
-  func: async ({ learningSemanticIndex, locks, logger }, { chunkIds }) => {
-    assertLearningLocalMvpEnabled()
-    const result = await locks.withLock('learning-reactive', 'routing', () => learningSemanticIndex.acceptVectorlessChunks(chunkIds))
-    logger.warn({ event: 'learning-vectorless-chunks-accepted', ...result })
-    return result
-  },
+  title: 'Give arrivals that exhausted their routing retries a fresh budget, so the next route tries them again', input: LearningReactiveOwnerInput, output: ReactiveHoldRelease,
+  func: async ({ locks }, { userId }) => locks.withLock('learning-reactive', 'routing', () => releaseReactiveHolds(userId)),
 })
