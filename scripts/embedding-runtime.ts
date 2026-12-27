@@ -3,7 +3,7 @@
  * `backends.api.deploy.embed` reads them: `build:release` runs this first, and Pikku embeds the two files in the binary
  * (packages/core/src/lib/learning/embedding.ts loads them). PIKKU_COMPILE_TARGET (bun-<os>-<arch>) names a cross-build.
  */
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 const ROOT = join(import.meta.dir, '..')
@@ -12,5 +12,9 @@ const from = join(dirname(Bun.resolveSync('onnxruntime-node', join(ROOT, 'packag
 const to = join(ROOT, '.deploy/embedding-runtime')
 mkdirSync(to, { recursive: true })
 copyFileSync(join(from, 'onnxruntime_binding.node'), join(to, 'onnxruntime_binding.node'))
-copyFileSync(join(from, os === 'darwin' ? 'libonnxruntime.1.dylib' : 'libonnxruntime.so.1'), join(to, 'libonnxruntime'))
+// The binding links to its library by name, and each platform has its own; the other platform's entry is a placeholder nothing loads.
+for (const [library, platform] of [['libonnxruntime.so.1', 'linux'], ['libonnxruntime.1.dylib', 'darwin']] as const) {
+  if (platform === os) copyFileSync(join(from, library), join(to, library))
+  else writeFileSync(join(to, library), `not built for ${os}\n`)
+}
 console.log(`embedding runtime: ${os}-${arch} staged in ${to}`)
