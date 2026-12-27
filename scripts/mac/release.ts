@@ -4,7 +4,7 @@
 // Mac, and leaves its disk image in .deploy/mac. Nothing is uploaded. Without `--rc` it refuses a
 // release candidate's run, so a candidate cannot become a release by mistake. `--dry-run` signs
 // with no certificate and skips Apple, to try the steps out. See docs/mac-release.md.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -43,13 +43,9 @@ function main() {
 
     say(`Signing ${version}`)
     const app = join(work, 'app', name + '.app')
-    const mount = join(work, 'built')
-    run('/usr/bin/hdiutil', ['attach', join(work, manifest.file), '-nobrowse', '-readonly', '-mountpoint', mount])
-    try {
-      run('/usr/bin/ditto', [join(mount, name + '.app'), app])
-    } finally {
-      run('/usr/bin/hdiutil', ['detach', mount, '-force', '-quiet'])
-    }
+    // The workflow zips the app with `ditto -c -k --keepParent`, so the zip's one top entry is the app.
+    run('/usr/bin/ditto', ['-x', '-k', join(work, manifest.file), join(work, 'app')])
+    if (!existsSync(app)) throw new Error(`The download holds no ${name}.app.`)
     const personal = leaks(app)
     if (personal.length) throw new Error(`Personal details in the app:\n${personal.join('\n')}`)
     // Under the signature, so `rc:refresh` can tell which commit is installed.
