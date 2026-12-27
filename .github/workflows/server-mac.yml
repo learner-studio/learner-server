@@ -1,11 +1,11 @@
 # The Learner server on a Mac (ALL-278, scripts/server-install-macos.ts). There is no Mac on the dev box: this runner is
-# where the installer is proven: install, health, and one kill -9. Not a required check.
+# where the installer is proven: install, health, one message found through Hindsight, and one kill -9. Not a required check.
 name: server-mac
 
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['.github/workflows/server-mac.yml', 'scripts/server-install-macos.ts', 'scripts/setup.ts']
+    paths: ['.github/workflows/server-mac.yml', 'scripts/server-install-macos.ts', 'scripts/components/*macos.ts', 'scripts/components/launchd.ts', 'scripts/setup.ts']
 
 permissions:
   contents: read
@@ -49,6 +49,16 @@ jobs:
           "$RELEASE/install" server $FLAGS --check
           curl -fsS http://127.0.0.1:3120/api/health; echo
           curl -fsS http://127.0.0.1:3120/learner | grep -q 'id="root"'
+      - name: A message in a Claude session is indexed by Hindsight and found by its meaning
+        run: |
+          . "$RUNNER_TEMP/lib.sh"; curl -fsS http://127.0.0.1:18925/health; echo; lsof -nP -iTCP:18925 -sTCP:LISTEN
+          ! lsof -nP -iTCP:18925 -sTCP:LISTEN | grep -E '\*:|0\.0\.0\.0' || exit 1
+          ID=$(uuidgen | tr A-Z a-z); AT=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p ~/.claude/projects/-tmp-proof
+          jq -nc --arg id "$ID" --arg at "$AT" '{type:"user",uuid:$id,parentUuid:null,isSidechain:false,userType:"external",sessionId:$id,cwd:"/tmp/proof",version:"2.0.0",timestamp:$at,message:{role:"user",content:"Why does a hash table need a good hash function to keep lookups constant time?"}}' > ~/.claude/projects/-tmp-proof/$ID.jsonl
+          rpc startLearningLosslessArchiveSweep '{"mode":"periodic"}'; echo
+          wait_for 240 'H=$(rpc searchLearningIndex "{\"query\":\"collisions in dictionaries slow down access\",\"limit\":3}"); [ "$(jq ".hits | length" <<<"$H")" -gt 0 ]' || { rpc getLearningIndexStatus '{}'; exit 1; }
+          jq -c '.hits[] | {snippet, score}' <<<"$H"; jq -e '.hits[0].snippet | contains("hash table")' <<<"$H"; rpc getLearningIndexStatus '{}' | jq -c '{indexedMessages, pendingMessages, errorMessages, runStatus}'
+          du -sh "$APP/hindsight"/*; ps -axo rss=,command= | grep hindsight_api | grep -v grep
       - name: kill -9 in the middle of a step, then the run completes once on a new worker
         run: |
           . "$RUNNER_TEMP/lib.sh"; WORKER="gui/$(id -u)/app.learner.server.worker"; LOG="$HOME/Library/Logs/Learner/worker.log"

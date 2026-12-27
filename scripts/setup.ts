@@ -222,10 +222,11 @@ async function serverSteps(f: Flags, m: Machine): Promise<PlanStep[]> {
       m.facts.staged += ` ${from.version}`
     },
   })
+  const parts = components.map((c) => `; ${c.name}${c.cost ? ` (${c.cost})` : ''}`).join('')
   steps.push({
     id: 'server', title: `install the server on ${m.name}`, detail: mac
-      ? `as you, without sudo: Postgres 17 with Homebrew (about 80 MB) unless this Mac runs it already, database \`learner\`, settings, keys and the release in ${ETC}, and the launchd agents app.learner.server.api and app.learner.server.worker, which start at each login. Left out on a Mac: ${components.map((c) => c.name).join(', ')}`
-      : `as root: database \`learner\`, /etc/learner, /opt/learner, units learner-api and learner-worker, the admin's key${components.map((c) => `; ${c.name}${c.cost ? ` (${c.cost})` : ''}`).join('')}`,
+      ? `as you, without sudo: Postgres 17 with Homebrew (about 80 MB) unless this Mac runs it already, database \`learner\`, settings, keys and the release in ${ETC}, and launchd agents (app.learner.server.*) that start at each login${parts}`
+      : `as root: database \`learner\`, /etc/learner, /opt/learner, units learner-api and learner-worker, the admin's key${parts}`,
     ok: () => {
       if (!has('installed')) return false
       const cmd = m.on([...m.root, installed(), 'server', ...args, '--check'], true)

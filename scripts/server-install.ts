@@ -34,8 +34,7 @@ export interface ServerFlags {
   /** Components to leave out, by name in lower case. */
   without?: readonly string[]
 }
-/** None on a Mac: server-install-macos.ts says so. */
-const chosen = (flags: Pick<ServerFlags, 'without'>) => components.filter((c) => process.platform !== 'darwin' && !flags.without?.includes(c.name.toLowerCase()))
+export const chosen = (flags: Pick<ServerFlags, 'without'>) => components.filter((c) => !flags.without?.includes(c.name.toLowerCase()))
 
 /** What learner.env must hold: a flag wins, then what is there already, then the default. A secret is made once. */
 export function settings(flags: ServerFlags, current: Record<string, string>, home: string): Record<string, string> {
@@ -335,16 +334,16 @@ export async function applyServer(flags: ServerFlags, release: string): Promise<
 
 const componentContext = () => ({ release: linked() ?? CURRENT, env: envFile(SETTINGS) })
 /** What the components still to be installed will take, before anything is changed. */
-async function sayCosts(flags: ServerFlags) {
-  for (const c of chosen(flags)) if (c.cost && await runSteps(c.steps(componentContext()), 'check', () => {})) console.log(`${c.name} takes ${c.cost}`)
+export async function sayCosts(flags: ServerFlags, context = componentContext()) {
+  for (const c of chosen(flags)) if (c.cost && await runSteps(c.steps(context), 'check', () => {})) console.log(`${c.name} takes ${c.cost}`)
 }
 
 /** Every component's steps. One that fails is reported at the end: the others, and the server, do not depend on it. */
-async function runComponents(flags: ServerFlags, mode: Mode): Promise<number> {
+export async function runComponents(flags: ServerFlags, mode: Mode, context = componentContext()): Promise<number> {
   let pending = 0
   const failed: string[] = []
   for (const c of chosen(flags)) {
-    try { pending += await runSteps(c.steps(componentContext()), mode) }
+    try { pending += await runSteps(c.steps(context), mode) }
     catch (error) { failed.push(`${c.name}: ${(error as Error).message}`) }
   }
   if (failed.length) throw new Error(`the server runs, but not everything beside it:\n${failed.map((f) => `  - ${f}`).join('\n')}\nRunning this again goes on from there.`)

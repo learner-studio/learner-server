@@ -1,15 +1,16 @@
 /**
  * The parts of a server install beside the server itself. Each is one file here and one line in `components`.
- * scripts/server-install.ts runs the list, in order, once the server is healthy: for an install, `--check` and
+ * scripts/server-install.ts and server-install-macos.ts run the list, in order, once the server is healthy: for an install, `--check` and
  * `--dry-run` alike (steps.ts). scripts/release.ts ships what the parts name.
  *
  * A part that fails leaves the server running and does not stop the parts after it; the install then exits non-zero.
  */
 import type { Step } from '../steps.js'
 import { hindsight } from './hindsight.js'
+import { hindsightMac } from './hindsight-macos.js'
 
 export interface ComponentContext {
-  /** The installed release (/opt/learner/<version>); what a component `ships` is in it, at its path in the repository. */
+  /** The installed release (/opt/learner/<version>, on a Mac Application Support/Learner/releases/<version>); what a component `ships` is in it, at its path in the repository. */
   release: string
   /** /etc/learner/learner.env as the server reads it, the components' own `settings` included. */
   env: Record<string, string>
@@ -35,4 +36,4 @@ export interface Component {
   after?: (env: Record<string, string>) => string[]
 }
 
-export const components: readonly Component[] = [hindsight]
+export const components: readonly Component[] = process.platform === 'darwin' ? [hindsightMac] : [hindsight]

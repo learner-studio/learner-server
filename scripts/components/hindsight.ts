@@ -20,7 +20,20 @@ const READER = 'learner_vectors'
 const DISK = 3
 /** The snapshot of the embedding model the server's tokenizer is pinned to (LEARNING_BGE_TOKENIZER). */
 export const MODEL = { id: 'BAAI/bge-small-en-v1.5', revision: '5c38ec7c405ec4b44b94cc5a9bb96e735b38267a' }
-const MODEL_DIR = `${HOME}/cache/huggingface/hub/models--${MODEL.id.replace('/', '--')}`
+/** The model in a cache directory: what must be there, and the Python that fetches it. */
+export function modelIn(cache: string) {
+  const dir = `${cache}/huggingface/hub/models--${MODEL.id.replace('/', '--')}`
+  const files = ['model.safetensors', 'tokenizer.json', 'config.json', 'modules.json', '1_Pooling/config.json'].map((name) => `${dir}/snapshots/${MODEL.revision}/${name}`)
+  return {
+    ok: () => files.every((path) => existsSync(path)) && text(`${dir}/refs/main`) === MODEL.revision,
+    // World-readable: the server's user reads the tokenizer from it. `refs/main` is how an offline load by name finds the snapshot.
+    fetch: `import os, pathlib; os.umask(0o022)
+from huggingface_hub import snapshot_download
+snapshot_download('${MODEL.id}', revision='${MODEL.revision}', ignore_patterns=['onnx/*', 'pytorch_model.bin'])
+ref = pathlib.Path(${JSON.stringify(`${dir}/refs/main`)}); ref.parent.mkdir(exist_ok=True); ref.write_text('${MODEL.revision}')`,
+    env: { HF_HOME: `${cache}/huggingface`, HF_HUB_DISABLE_XET: '1' },
+  }
+}
 
 const buildDir = (release: string) => {
   const r = read(['bash', join(release, 'deploy/hindsight/install.sh'), '--dir'])
@@ -84,7 +97,7 @@ export const hindsight: Component = {
     const url = env.LEARNER_HINDSIGHT_DATABASE_URL
     const python = (dir: string) => join(dir, 'venv/bin/python')
     const files = () => [{ path: ENV, content: own(shipped('deploy/hindsight/hindsight.env.example')) }, { path: unitPath(UNIT), content: unit(shipped('deploy/systemd/learner-hindsight.service')) }]
-    const model = ['model.safetensors', 'tokenizer.json', 'config.json', 'modules.json', '1_Pooling/config.json'].map((name) => `${MODEL_DIR}/snapshots/${MODEL.revision}/${name}`)
+    const model = modelIn(`${HOME}/cache`)
     return [
       {
         title: `Hindsight's user and database \`hindsight\`, and the role \`${READER}\` the server reads it with`,
@@ -110,15 +123,8 @@ export const hindsight: Component = {
       },
       {
         title: `the embedding model ${MODEL.id}, in ${HOME}/cache`,
-        ok: () => model.every((path) => existsSync(path)) && text(`${MODEL_DIR}/refs/main`) === MODEL.revision,
-        run: async () => {
-          // World-readable: the server's user reads the tokenizer from it. `refs/main` is how an offline load by name finds the snapshot.
-          const fetchModel = `import os, pathlib; os.umask(0o022)
-from huggingface_hub import snapshot_download
-snapshot_download('${MODEL.id}', revision='${MODEL.revision}', ignore_patterns=['onnx/*', 'pytorch_model.bin'])
-ref = pathlib.Path('${MODEL_DIR}/refs/main'); ref.parent.mkdir(exist_ok=True); ref.write_text('${MODEL.revision}')`
-          await sh(['runuser', '-u', 'hindsight', '--', 'env', `HF_HOME=${HOME}/cache/huggingface`, `HOME=${HOME}`, 'HF_HUB_DISABLE_XET=1', python(buildDir(release)), '-c', fetchModel], { cwd: '/' })
-        },
+        ok: model.ok,
+        run: () => sh(['runuser', '-u', 'hindsight', '--', 'env', ...Object.entries({ ...model.env, HOME }).map(([key, value]) => `${key}=${value}`), python(buildDir(release)), '-c', model.fetch], { cwd: '/' }),
       },
       {
         title: `${UNIT} on 127.0.0.1:${PORT}`,
