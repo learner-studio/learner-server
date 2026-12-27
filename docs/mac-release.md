@@ -102,7 +102,7 @@ bun run rc:refresh
 
 Run it from a checkout that is on the newest `origin/main`; it refuses any other commit. It starts `.github/workflows/rc.yml`, and GitHub compiles the app, so expect to wait. Then the command signs and notarizes it, quits Learner RC, replaces it and opens it again in the background. It never touches Learner itself, its files or its key-store entry. If the installed copy already comes from that commit, it says so and stops. The commit is in the app, in `Contents/Resources/build-commit`.
 
-- `--empty` also removes the release candidate's files and key-store entry, so it starts as for a new person. If the installed copy is already current, it only does that.
+- `--empty` also removes the release candidate's files, its key-store entries and the hook's file for it, so it starts as for a new person. If the installed copy is already current, it only does that.
 - `--no-install` stops at the notarized disk image in `.deploy/mac`. The file name ends in the commit.
 
 If signing fails, there is no need to build again. The error gives the command that repeats it, `bun run release:mac <run> --rc`. Open the disk image it makes and drag **Learner RC** to Applications.
@@ -111,26 +111,30 @@ Without `--rc`, `release:mac` refuses such a run, so a release candidate cannot 
 
 ### Empty the release candidate's data
 
-`bun run rc:refresh --empty` does this. By hand, quit Learner RC first. This touches only its own folder and entries:
+`bun run rc:refresh --empty` does this. By hand, quit Learner RC first. This touches only its own folder, entries and hook file:
 
 ```sh
 rm -r "$HOME/Library/Application Support/Learner RC"
 security delete-generic-password -s learner-server-rc
 security delete-generic-password -s learner-server-pairing-rc
+rm -f "$HOME/.claude/learning-hook-rc.json"
 ```
+
+It never removes `Learner`, `learner-server`, `learner-server-pairing` or `learning-hook.json`, which are the app's in daily use. The names come from `scripts/release/channel.ts`.
 
 It starts unpaired the next time. The device it was paired as stays on the throwaway server until that server is thrown away. The coach's settings belong to the helper, which both apps share, and are not removed.
 
 ### Which app a chat's hook uses
 
-This part belongs to the `hook-target` work in `clients/hook` (`clients/hook/src/target.ts`); what follows is its intended use.
+This part belongs to the hook (`clients/hook/src/target.ts`); its `README.md` is the reference.
 
-Every chat's hook reports to dev until something says otherwise, so the owner's chats need no set-up. Each chat can have its own target:
+Every chat's hook uses dev, the server in `~/.claude/learning-hook.json`, until something says otherwise, so the owner's chats need no set-up. Each chat can have its own Learner:
 
-- `bun run hook:target rc --session <id>` sends one chat to the release candidate, before a test chat starts its work. The ID is the Claude or Codex session. `dev` in place of `rc` takes it back.
-- `bun run hook:target rc` changes every chat with no choice of its own. Avoid it while the owner's chats are open.
+- `bun run hook:target rc --session <id>` sends one chat to the release candidate, before or while a test chat works. The ID is the Claude Code session or the Codex thread. `dev` in place of `rc` takes it back.
+- `bun run hook:target rc` changes every chat with no choice of its own, and `bun run hook:target dev` takes that back. Avoid it while the owner's chats are open.
+- `bun run hook:target status` lists the choices.
 
-A choice that cannot be read stops the hook's call, so a test chat never lands on the real data by mistake.
+The hook looks in this order at each call: `LEARNER_HOOK_TARGET`, the chat's own choice, the choice for every chat, then dev. For `rc` it reads only `~/.claude/learning-hook-rc.json`. A choice that cannot be read, or `rc` without that file, stops the call, so a test chat never lands on the real data by mistake.
 
 ## When something goes wrong
 

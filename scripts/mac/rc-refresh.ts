@@ -2,7 +2,7 @@
 //
 // Makes the installed release candidate the newest main: GitHub builds it, release.ts signs and
 // notarizes it on this Mac, and Learner RC is replaced and opened again. See docs/mac-release.md.
-// It never touches Learner itself, its files or its key-store entry.
+// It never touches Learner itself, its files, its key-store entry or the hook's own configuration.
 import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
@@ -14,13 +14,13 @@ import { commitFile, root, run, signedImage, workflowFile } from './build.ts'
 const usage = `bun run rc:refresh [--empty | --no-install]
 
 Builds the newest main as Learner RC, signs it and installs it.
-  --empty       start it unpaired: removes only the release candidate's own files and key-store entry
+  --empty       start it unpaired: removes only the release candidate's own files, key-store entries and hook file
   --no-install  stop when the disk image is ready`
 
-const { name, identifier } = channels.rc
+const { name, identifier, dataFolder, keyServices } = channels.rc
 const app = `/Applications/${name}.app`
-/** The candidate's key-store services: `service` in apps/web/src-tauri/src/channel.rs. */
-export const keyServices = ['learner-server-rc', 'learner-server-pairing-rc']
+/** Where the hook reads the candidate's server from, written when the candidate pairs (`paths.rcConfig` in clients/hook/src/config.ts). Dev's is `learning-hook.json`. */
+export const hookFile = '.claude/learning-hook-rc.json'
 const say = (text: string) => console.log(`• ${text}`)
 const short = (commit: string) => commit.slice(0, 7)
 
@@ -54,19 +54,19 @@ export function plan(now: { head: string; main: string; installed: string | null
 
 /** Gives `folder` back if it is exactly the candidate's own, with no link on the way there. */
 export function checkDataFolder(folder: string, home: string) {
-  const own = join(home, 'Library/Application Support', name)
-  if (folder !== own) throw new Error(`Only ${own} is ever emptied, not “${folder}”.`)
+  const own = join(home, dataFolder)
+  if (folder !== own || dataFolder === channels.release.dataFolder) throw new Error(`Only ${own} is ever emptied, not “${folder}”.`)
   let place = home
-  for (const part of ['Library', 'Application Support', name]) {
+  for (const part of dataFolder.split('/')) {
     place = join(place, part)
     if (lstatSync(place, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${place} is a link, so nothing was emptied.`)
   }
   return own
 }
 
-/** Gives `service` back if it is one of the candidate's own. The app in daily use has the names without `-rc`. */
+/** Gives `service` back if it is one of the candidate's own and not one of the app in daily use. */
 export function checkKeyService(service: string) {
-  if (!keyServices.includes(service) || !service.endsWith('-rc')) throw new Error(`Only ${keyServices.join(' and ')} are ever removed from the key store, not “${service}”.`)
+  if (!keyServices.includes(service) || channels.release.keyServices.includes(service)) throw new Error(`Only ${keyServices.join(' and ')} are ever removed from the key store, not “${service}”.`)
   return service
 }
 
@@ -164,13 +164,15 @@ async function install(image: string, commit: string) {
   }
 }
 
-/** The candidate's files and its device key, so it starts unpaired. */
+/** The candidate's files, its device key and the hook's file for it, so it starts unpaired. */
 function emptyData() {
   const { homedir } = userInfo()
-  const folder = join(homedir, 'Library/Application Support', name)
-  say(`Removing ${folder} and the key-store entries ${keyServices.join(', ')}`)
+  const folder = join(homedir, dataFolder)
+  say(`Removing ${folder}, ~/${hookFile} and the key-store entries ${keyServices.join(', ')}`)
   rmSync(checkDataFolder(folder, homedir), { recursive: true, force: true })
-  // One entry goes at a time; it fails when none is left.
+  // Not recursive: a link there is removed, not followed.
+  rmSync(join(homedir, hookFile), { force: true })
+  // By service, whatever the account: one entry goes at a time, and it fails when none is left.
   for (const service of keyServices)
     for (let left = 20; left && spawnSync('/usr/bin/security', ['delete-generic-password', '-s', checkKeyService(service)]).status === 0; left--);
 }

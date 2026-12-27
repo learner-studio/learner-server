@@ -33,7 +33,7 @@
     "notarize:mac": "bun scripts/mac/notarize.ts",
     "release:mac": "bun scripts/mac/release.ts",
     "rc:refresh": "bun scripts/mac/rc-refresh.ts",
-    "hook:target": "bun clients/hook/src/target.ts"
+    "hook:target": "bun --no-env-file clients/hook/src/target.ts"
   },
   "dependencies": {
     "@pikku/core": "0.12.180",
