@@ -267,3 +267,4 @@ export async function driveAssessmentRun<R extends { status: string }>(q: MetaPg
 export const assessmentAttemptKey = (runId: string) => `assessment:${runId}`
 export const replicateAttemptKey = (runId: string, replicate: number) => `replicate:${runId}:${replicate}`
 export const driftAttemptKey = (userId: string, item: number, week: string) => `drift:${userId}:${item}:${week}`
+export const steeringAttemptKey = (evaluationId: string) => `steering:${evaluationId}`

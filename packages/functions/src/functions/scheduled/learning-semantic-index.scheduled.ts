@@ -12,6 +12,8 @@ export const scheduledLearningSemanticIndexOperation = pikkuSessionlessFunc({
     const state=await indexCoalescer.archiveSessionStatus(INDEX_SCOPE.userId,INDEX_SCOPE.sessionId)
     if(state.state==='idle' && await learningSemanticIndex.hasPendingChanges()) await markIndexDirty(crypto.randomUUID())
     await rpc.invoke('dispatchLearningIndexStep',{})
+    // A conversation also closes while nothing arrives, and an episode pass whose start was lost is adopted here.
+    await rpc.invoke('admitLearningEpisodesStep',{})
   },
 })
 

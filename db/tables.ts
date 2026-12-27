@@ -727,7 +727,28 @@ export const tables = defineTables({
       completedAt: {},
     },
   },
-  // declareOnly: provider_thread_ids text[], harness_task_ids text[] has no declared type
+  learningEpisodeAdmission: {
+    columns: {
+      userId: { type: 'text', required: true },
+      sessionId: { type: 'uuid', required: true },
+      requestedGeneration: { type: 'bigint', required: true, default: 0 },
+      capturedGeneration: { type: 'bigint', required: true, default: 0 },
+      dispatchId: { type: 'uuid' },
+      runId: { type: 'uuid' },
+      activeSlot: { type: 'integer', unique: true },
+      attempts: { type: 'integer', required: true, default: 0 },
+      lastNotifiedAt: { type: 'timestamptz', required: true, default: { now: true } },
+      lastFinishedAt: { type: 'timestamptz' },
+      lastRunId: { type: 'uuid' },
+      lastFailure: { type: 'text' },
+      conversationId: { type: 'text' },
+      closedAt: { type: 'timestamptz' },
+    },
+    primaryKey: { columns: ['userId', 'sessionId'], name: 'learning_episode_admission_pkey' },
+    indexes: [
+      { name: 'learning_episode_admission_conversation_id_idx', columns: ['conversationId'] },
+    ],
+  },
   learningEpisodeArtifacts: {
     declareOnly: true,
     columns: {
@@ -735,17 +756,20 @@ export const tables = defineTables({
       sourceEpisodeKey: {},
       sourceFingerprint: {},
       groupingVersion: {},
-      status: {},
-      providerThreadIds: {},
-      harnessTaskIds: {},
-      domainMetadata: {},
-      inputSnapshot: {},
       artifact: {},
       startedAt: {},
       endedAt: {},
-      error: {},
       createdAt: {},
       updatedAt: {},
+      userId: {},
+    },
+  },
+  learningEpisodeNotifications: {
+    columns: {
+      invocationId: { primaryKey: true, type: 'uuid', required: true },
+      userId: { type: 'text', required: true },
+      sessionId: { type: 'uuid', required: true },
+      createdAt: { type: 'timestamptz', required: true, default: { now: true } },
     },
   },
   learningExposureImports: {
@@ -1140,18 +1164,15 @@ export const tables = defineTables({
       model: { type: 'text', required: true },
       effort: { type: 'text', required: true },
       status: { type: 'text', required: true, enum: ['running', 'completed', 'abstained', 'failed'] },
-      claimToken: { type: 'uuid' },
-      leaseExpiresAt: { type: 'timestamptz' },
       rawJudgment: { type: 'json' },
-      summary: { type: 'text' },
-      limitations: { type: 'json', required: true, default: { sql: { postgres: '\'[]\'::jsonb' } } },
       error: { type: 'text' },
       startedAt: { type: 'timestamptz', required: true, default: { now: true } },
       completedAt: { type: 'timestamptz' },
       updatedAt: { type: 'timestamptz', required: true, default: { now: true } },
+      replicate: { type: 'integer', required: true, default: 0 },
     },
     unique: [
-      { columns: ['artifactId', 'evaluatorVersion', 'configHash'], name: 'learning_outcome_steering_eva_artifact_id_evaluator_version_key' },
+      { columns: ['artifactId', 'evaluatorVersion', 'configHash', 'replicate'], name: 'learning_outcome_steering_evaluations_replicate_key' },
     ],
   },
   // declareOnly: estimate double precision, confidence double precision has no declared type
@@ -1164,7 +1185,6 @@ export const tables = defineTables({
       estimate: {},
       confidence: {},
       rationale: {},
-      observedDomains: {},
     },
   },
   learningOutcomeSteeringEvidence: {
@@ -1172,8 +1192,21 @@ export const tables = defineTables({
       evaluationId: { type: 'uuid', required: true },
       dimension: { type: 'text', required: true },
       refId: { type: 'text', required: true },
+      quote: { type: 'text' },
     },
     primaryKey: { columns: ['evaluationId', 'dimension', 'refId'], name: 'learning_outcome_steering_evidence_pkey' },
+  },
+  learningSteeringPanelItems: {
+    columns: {
+      userId: { type: 'text', required: true },
+      item: { type: 'integer', required: true },
+      artifactId: { type: 'uuid', required: true, references: 'learningEpisodeArtifacts.artifactId', onDelete: 'cascade' },
+      selectedAt: { type: 'timestamptz', required: true, default: { now: true } },
+    },
+    primaryKey: { columns: ['userId', 'item'], name: 'learning_steering_panel_items_pkey' },
+    unique: [
+      { columns: ['userId', 'artifactId'], name: 'learning_steering_panel_items_artifact_key' },
+    ],
   },
   learningPlaygroundResponseAttempts: {
     columns: {
@@ -1325,6 +1358,7 @@ export const tables = defineTables({
     indexes: [
       { name: 'learning_semantic_index_conversation', columns: ['conversationId', 'observedAt'] },
       { name: 'learning_semantic_index_messages_raw_version_id_idx', columns: ['rawVersionId'] },
+      { name: 'learning_semantic_index_messages_observed_at_idx', columns: ['observedAt'] },
     ],
   },
   learningSemanticIndexChunks: {

@@ -1,110 +1,38 @@
 import { describe, expect, test } from 'bun:test'
 
-import {
-  CanonicalEpisodeInputSchema,
-  OUTCOME_STEERING_DIMENSIONS,
-  canonicalizeEpisode,
-  parseOutcomeSteeringJudgment,
-} from './outcome-steering.js'
+import { OUTCOME_STEERING_DIMENSIONS, canonicalizeEpisode, outcomeSteeringPrompt, parseOutcomeSteeringJudgment, type EpisodeTurn } from './outcome-steering.js'
 
-const completeEpisode = () => CanonicalEpisodeInputSchema.parse({
-  sourceEpisodeKey: 'receipt-task:r7',
-  declaredOutcome: 'Ship a replay-safe Learning evaluator with tests.',
-  status: 'completed',
-  startedAt: '2026-09-04T12:00:00.000Z',
-  endedAt: '2026-09-04T12:30:00.000Z',
-  domains: ['software-engineering', 'learning-science'],
-  turns: [
-    {
-      refId: 'turn:user:1', provider: 'openai', threadId: 'thread-1', turnId: '1',
-      role: 'user', text: 'Keep one shared episode parent and prove replay safety.',
-      occurredAt: '2026-09-04T12:00:00.000Z', domain: 'software-engineering',
-    },
-    {
-      refId: 'turn:assistant:2', provider: 'openai', threadId: 'thread-1', turnId: '2',
-      role: 'assistant', text: 'Implemented the workflow and ran its focused tests.',
-      occurredAt: '2026-09-04T12:25:00.000Z', domain: 'software-engineering',
-    },
-  ],
-  tasks: [{
-    refId: 'task:r7', taskId: 'r7', parentTaskId: null, title: 'Outcome steering',
-    status: 'completed', outcome: 'Implementation and tests passed', agentRuntime: 'codex',
-  }],
-  receipts: [{
-    refId: 'receipt:r7:tests', receiptId: 'r7-tests', status: 'passed',
-    claim: 'focused tests', detail: '12 tests passed', createdAt: '2026-09-04T12:29:00.000Z',
-  }],
+const turn = (i: number): EpisodeTurn => ({ refId: `message-${i}`, role: i % 2 ? 'assistant' : 'user', occurredAt: new Date(Date.UTC(2026, 8, 4, 12, i)).toISOString(), sha256: `sha-${i}` })
+const turns = [0, 1, 2, 3].map(turn)
+const texts = new Map(turns.map((t, i) => [t.refId, `Synthetic text of turn ${i}: keep one parent and prove replay safety.`]))
+const artifact = canonicalizeEpisode('learner', 'conversation', turns)
+const answer = (evidence: { ref: string; quote: string }[]) => ({
+  evaluatorVersion: 'outcome-steering-v2', overallStatus: 'judged',
+  note: { attempted: { text: 'a', refs: ['m1'] }, ended: { text: 'b', refs: ['m4'] }, observation: { text: 'c', refs: ['m3'] } },
+  dimensions: OUTCOME_STEERING_DIMENSIONS.map((dimension) => ({ dimension, status: 'judged', estimate: 0.5, confidence: 0.5, rationale: 'r', evidence })),
 })
 
-const judgedProfile = () => ({
-  evaluatorVersion: 'outcome-steering-v1',
-  overallStatus: 'judged',
-  summary: 'The episode contains grounded steering evidence.',
-  limitations: [],
-  dimensions: OUTCOME_STEERING_DIMENSIONS.map((dimension) => ({
-    dimension,
-    status: 'judged',
-    estimate: 0.7,
-    confidence: 0.8,
-    rationale: 'The instruction and verified result support this observation.',
-    evidenceRefs: ['turn:user:1', 'receipt:r7:tests'],
-    observedDomains: dimension === 'cross_domain_transfer'
-      ? ['software-engineering', 'learning-science']
-      : ['software-engineering'],
-  })),
-})
-
-describe('canonical outcome-steering episode contract', () => {
-  test('normalizes source order and creates a stable artifact identity', () => {
-    const first = canonicalizeEpisode(completeEpisode())
-    const reversed = completeEpisode()
-    reversed.turns.reverse()
-    reversed.receipts.reverse()
-    const second = canonicalizeEpisode(reversed)
-    expect(second.artifactId).toBe(first.artifactId)
-    expect(second.sourceFingerprint).toBe(first.sourceFingerprint)
-    expect(second.turns.map((turn) => turn.refId)).toEqual(['turn:user:1', 'turn:assistant:2'])
+describe('episodes and steering judgments', () => {
+  test('the same messages give the same artifact in any order, with references only; one exchange is not judgeable', () => {
+    expect(canonicalizeEpisode('learner', 'conversation', [...turns].reverse())).toEqual(artifact)
+    expect(JSON.stringify(artifact)).not.toContain('Synthetic')
+    expect([artifact.judgeable, canonicalizeEpisode('learner', 'conversation', turns.slice(0, 2)).judgeable]).toEqual([true, false])
   })
 
-  test('rejects duplicate evidence reference identities', () => {
-    const episode = completeEpisode()
-    episode.tasks[0]!.refId = 'turn:user:1'
-    expect(() => canonicalizeEpisode(episode)).toThrow(/Duplicate episode evidence refId/)
-  })
-})
-
-describe('outcome-steering LLM judgment parser', () => {
-  test('accepts a dimension profile without manufacturing a global score', () => {
-    const parsed = parseOutcomeSteeringJudgment(judgedProfile(), canonicalizeEpisode(completeEpisode()))
-    expect(parsed.dimensions).toHaveLength(OUTCOME_STEERING_DIMENSIONS.length)
-    expect('score' in parsed).toBe(false)
+  test('a judgment is stored by message id, and refused when a quote is not in the turn it cites or the turn is unknown', () => {
+    const parsed = parseOutcomeSteeringJudgment(answer([{ ref: 'm3', quote: 'prove replay safety' }]), artifact, texts)
+    expect(parsed.dimensions[0]!.evidence).toEqual([{ ref: 'message-2', quote: 'prove replay safety' }])
+    expect(parsed.note!.ended.refs).toEqual(['message-3'])
+    expect(() => parseOutcomeSteeringJudgment(answer([{ ref: 'm3', quote: 'never said' }]), artifact, texts)).toThrow('not in turn m3')
+    expect(() => parseOutcomeSteeringJudgment(answer([{ ref: 'm9', quote: 'prove' }]), artifact, texts)).toThrow('unknown turn: m9')
   })
 
-  test('rejects an ungrounded or missing evidence reference', () => {
-    const profile = judgedProfile()
-    profile.dimensions[0]!.evidenceRefs = ['turn:invented']
-    expect(() => parseOutcomeSteeringJudgment(profile, canonicalizeEpisode(completeEpisode())))
-      .toThrow(/unknown evidence reference/)
-  })
-
-  test('requires abstention when actual outcome evidence is insufficient', () => {
-    const episode = completeEpisode()
-    episode.status = 'indeterminate'
-    episode.endedAt = null
-    episode.tasks = []
-    episode.receipts = []
-    const profile = judgedProfile()
-    expect(() => parseOutcomeSteeringJudgment(profile, canonicalizeEpisode(episode)))
-      .toThrow(/must abstain/)
-  })
-
-  test('does not permit a premature cross-domain transfer claim', () => {
-    const episode = completeEpisode()
-    episode.domains = ['software-engineering']
-    const profile = judgedProfile()
-    const transfer = profile.dimensions.find((item) => item.dimension === 'cross_domain_transfer')!
-    transfer.observedDomains = ['software-engineering']
-    expect(() => parseOutcomeSteeringJudgment(profile, canonicalizeEpisode(episode)))
-      .toThrow(/cross-domain transfer/)
+  test('a conversation past the budget keeps its opening and its end in the prompt', () => {
+    const many = Array.from({ length: 400 }, (_, i) => turn(i))
+    const prompt = outcomeSteeringPrompt(canonicalizeEpisode('learner', 'long', many), new Map(many.map((t) => [t.refId, 'x'.repeat(5_000)])))
+    expect(prompt.length).toBeLessThan(260_000)
+    expect(prompt).toContain('\nm1 | user')
+    expect(prompt).toContain('\nm400 | assistant')
+    expect(prompt).toMatch(/\[\d+ turns left out here\]/)
   })
 })
