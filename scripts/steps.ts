@@ -11,11 +11,12 @@ export interface Step {
   detail?: string
   /** Is it done? Reads only. A throw means "no", with its message as the reason. */
   ok: () => boolean | Promise<boolean>
-  run: () => void | Promise<void>
+  /** 'skipped': the user chose to go on without it. */
+  run: () => void | 'skipped' | Promise<void | 'skipped'>
 }
 export type Mode = 'apply' | 'check' | 'dry-run'
 
-export type State = 'checking' | 'ok' | 'missing' | 'would do' | 'doing' | 'done' | 'failed'
+export type State = 'checking' | 'ok' | 'missing' | 'would do' | 'doing' | 'done' | 'skipped' | 'failed'
 export type Report = (step: Step, state: State, reason: string) => void
 
 export const describe = (step: Step) => `${step.title}${step.detail ? `: ${step.detail}` : ''}`
@@ -39,7 +40,7 @@ export async function runSteps(steps: readonly Step[], mode: Mode, report: Repor
     else {
       report(step, 'doing', '')
       try {
-        await step.run()
+        if (await step.run() === 'skipped') { report(step, 'skipped', ''); continue }
         reason = ''
         if (!(await ok())) throw new Error(`${step.title}: ran, but it is still not in place${reason ? ` (${reason})` : ''}`)
       } catch (error) { report(step, 'failed', (error as Error).message); throw error }

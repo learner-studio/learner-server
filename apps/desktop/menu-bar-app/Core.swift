@@ -211,12 +211,13 @@ enum ChildProcess {
         var ok: Bool { status == 0 }
     }
 
-    /// PATH for programs the app runs: ai-vault's node (nvm), bun, Homebrew, system.
+    /// PATH for programs the app runs: what the installer put there for ai-vault
+    /// (scripts/mac-tools.ts has the same list), nvm, bun, Homebrew, system.
     static var toolPath: String {
         let home = NSHomeDirectory()
         let nvm = ((try? FileManager.default.contentsOfDirectory(atPath: home + "/.nvm/versions/node")) ?? [])
             .sorted().reversed().map { "\(home)/.nvm/versions/node/\($0)/bin" }
-        return (nvm + ["\(home)/.local/bin", "\(home)/.bun/bin", "/opt/homebrew/bin", "/usr/local/bin",
+        return (["\(home)/.learner/node/bin", "\(home)/.learner/ai-vault/bin"] + nvm + ["\(home)/.local/bin", "\(home)/.bun/bin", "/opt/homebrew/bin", "/usr/local/bin",
                        "/usr/bin", "/bin", "/usr/sbin", "/sbin"]).joined(separator: ":")
     }
 
