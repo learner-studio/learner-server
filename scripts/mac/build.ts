@@ -45,9 +45,9 @@ export const sha256 = (file: string) => createHash('sha256').update(readFileSync
 
 /** Inside a signed app: the file that names the commit it was built from. */
 export const commitFile = 'Contents/Resources/build-commit'
-/** Where a signed disk image is kept, from the root of the checkout. */
+/** Where a signed disk image is kept, from the root of the checkout. The release's has the name it is published under. */
 export const signedImage = (channel: Channel, version: string, commit: string) =>
-  `.deploy/mac/${channels[channel].file}-${version}-${commit.slice(0, 7)}.dmg`
+  `.deploy/mac/${channels[channel].file}-${version}-${channel === 'release' ? 'arm64' : commit.slice(0, 7)}.dmg`
 
 /** Throws unless the folder holds the app that this run built from its commit. */
 export function checkBuild(found: Run, folder: string, channel: Channel, workflow = workflowName(channel)) {

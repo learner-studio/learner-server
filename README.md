@@ -120,7 +120,9 @@ what differs, and a newer checkout upgrades the server.
 - **Not there yet**: a server on a Mac over SSH, and wiring the hook into Codex.
 
 The Learner app is a download from the releases page: for a Mac with Apple silicon (Intel Macs are
-not supported) and for Linux. Its setup wizard runs this same installer
+not supported) and for Linux. The Mac's disk image is signed and notarized on the owner's Mac and
+added after the rest, so a new release has no Mac app until then
+([docs/mac-release.md](docs/mac-release.md)). Its setup wizard runs this same installer
 as one program, `learner-setup` (`bun run build:setup [--target=bun-darwin-arm64] --outfile=learner-setup`),
 which needs no checkout and no Bun: it downloads the server's release, and is itself the hook and
 the uploader that it installs. With `--json` it speaks to a program instead of a person, and

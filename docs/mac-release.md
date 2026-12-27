@@ -1,15 +1,35 @@
 # Mac release
 
-GitHub compiles the Mac app and signs it ad hoc, because it holds no certificate. A Mac that downloads such an app refuses to open it until its owner allows it in System Settings. To end that, the owner's Mac signs the app with a Developer ID and has Apple notarize it. The scripts are in `scripts/mac`:
+GitHub compiles the Mac app and signs it ad hoc, because it holds no certificate. A Mac that downloads such an app refuses to open it until its owner allows it in System Settings. So GitHub publishes no Mac app: the owner's Mac signs the app with a Developer ID, has Apple notarize it and adds it to the release. The scripts are in `scripts/mac`:
 
 | Command | What it does |
 |---|---|
 | `bun run sign:mac [app]` | Signs an app from the inside out and checks it (`sign.ts`) |
 | `bun run notarize:mac <disk image>` | Sends a signed disk image to Apple and attaches the answer (`notarize.ts`) |
-| `bun run release:mac <run> [--rc]` | Takes the app from a GitHub run, signs it, notarizes it and makes its disk image (`release.ts`) |
+| `bun run release:mac <run> [--publish] [--rc]` | Takes the app from a GitHub run, signs it, notarizes it and makes its disk image; `--publish` adds it to the GitHub Release (`release.ts`) |
 | `bun run rc:refresh` | Builds, signs and installs the release candidate in one go (`rc-refresh.ts`) |
 
-Nothing here uploads a release. The downloads on GitHub still come from `.github/workflows/release.yml`.
+Only `release:mac --publish` uploads anything. Every other download on GitHub comes from `.github/workflows/release.yml`.
+
+## Publish a release
+
+A GitHub Release has no Mac app until this is done. `release.yml` publishes the server, the setup tool and the Linux packages, and keeps the unsigned Mac app for 14 days as the artifact `learner-mac` of its run. On the Mac, with the values of [Before the first build](#before-the-first-build) set and a checkout of the repository:
+
+```sh
+gh run list --workflow release.yml --status success --limit 5   # the run that published the release
+bun run release:mac <run>                                        # signs and notarizes; prints the disk image's path
+bun run release:mac <run> --publish                              # the same, then adds it to the Release
+```
+
+Without `--publish` it stops at `.deploy/mac/Learner-<version>-arm64.dmg` and uploads nothing. With it, the disk image goes into the Release `v<version>` under that name, and the Release's `SHA256SUMS` gets its line. It refuses before signing when there is no such Release, or when the Release's tag is on another commit than the app was built from. Running it again replaces the disk image and its line.
+
+Check the result as someone who downloads it:
+
+```sh
+gh release download v<version> --pattern 'Learner-*-arm64.dmg' --pattern SHA256SUMS --dir /tmp/learner-check
+(cd /tmp/learner-check && shasum -a 256 -c SHA256SUMS --ignore-missing)
+spctl --assess --type open --context context:primary-signature -vv /tmp/learner-check/Learner-*-arm64.dmg   # source=Notarized Developer ID
+```
 
 ## Supported Macs
 
@@ -43,9 +63,9 @@ GitHub builds; the Mac signs. Give `release:mac` the number of the run, from the
 bun run release:mac 123456789 --rc
 ```
 
-The result is `.deploy/mac/Learner-RC-<version>-<commit>.dmg`. The steps, which stop at the first that fails:
+The result is `.deploy/mac/Learner-RC-<version>-<commit>.dmg`; a release's is `.deploy/mac/Learner-<version>-arm64.dmg`. The steps, which stop at the first that fails:
 
-1. The run must be a successful one of the right workflow, and the zipped app in its artifact must match the checksum and the commit in its `manifest.json`. The app is copied out of that disk image, which GitHub signed ad hoc.
+1. The run must be a successful one of the right workflow (`rc.yml` with `--rc`, `release.yml` without), and the zipped app in its artifact must match the checksum and the commit in its `manifest.json`. GitHub signed that app ad hoc.
 2. `privacy.ts` fails if the app holds the builder's name, account, email address, home folder or project folder.
 3. `sign.ts` signs with the hardened runtime and a timestamp, from the inside out, because each signature seals what is below it:
    1. the helper, `Contents/Helpers/LearnerNative.app`, with `microphone.entitlements`;
@@ -144,4 +164,6 @@ The hook looks in this order at each call: `LEARNER_HOOK_TARGET`, the chat's own
 | `codesign` fails or waits | macOS may be asking to use the signing key: run it again and click **Always Allow** |
 | Apple did not accept it | Run the `notarytool log` command the script prints |
 | `learner-setup --help failed` after signing | The hardened runtime stopped the setup tool. See `scripts/mac/setup.entitlements` |
+| “v… is on …, but the app was built from …” | The run is not the one that published that Release. Give the run of the tag's commit |
+| `gh run download` finds no `learner-mac` | The run is older than 14 days, or from before the Mac signed releases. Publish a new version |
 | “macOS does not see … as notarized” | The disk image was made with `--dry-run`, or Apple's answer is not attached. Run `release:mac` again |
