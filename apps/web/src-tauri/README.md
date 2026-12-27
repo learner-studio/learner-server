@@ -78,7 +78,8 @@ The pages are `apps/web/src/pages/app/Setup.tsx`, shown in the app only. One cho
     When setup opens, the app asks with only `--server ssh`, `existing` and `local`, and the first two
     screens show the answers; the app has no list or cost of its own. A part is a switch, on by default;
     one that is off is passed as `--without-<id>`, one that is on as `--with-<id>`, because a server
-    remembers what it was set up without.
+    remembers what it was set up without. The review's plan says which (`parts[].state` is `leftOut`):
+    such a part is switched off once, with the reason, and planned again; the user can switch it on.
   - `--json --yes <flags>`: the install. One JSON object per line: `{"event":"step","id","state":"start|done|failed","message"}`,
     `{"event":"log","line"}`, and last `{"event":"result","ok","serverUrl","problem"}`.
   - `--approve-code CODE <flags>`: approves this app's own code on the server it installed. Exit 0, or

@@ -184,12 +184,42 @@ struct Saved {
     /// Coaching on or off, as chosen in this run of setup: applied once, when paired.
     coaching: Option<bool>,
     answers: Answers,
+    /// The parts (ids) this server was set up without, as its last plan said.
+    left_out: Vec<String>,
     /// The user said go and `learner-setup` has not finished: a restart goes on.
     running: bool,
     /// `learner-setup` installed the server of these answers, so it can approve our code.
     installed: bool,
     /// The URL being paired with.
     url: String,
+}
+
+impl Saved {
+    /// Takes answers that say no more than the server can do.
+    fn answer(&mut self, mut answers: Answers, offers: Option<&Offers>) {
+        answers.grading &= answers.can_grade(offers);
+        if let Some(offers) = offers {
+            answers.with = offers.of(answers.server).parts.iter().map(|p| p.id.clone()).filter(|id| !answers.without.contains(id)).collect();
+        }
+        if (self.answers.server, &self.answers.ssh_host) != (answers.server, &answers.ssh_host) {
+            self.left_out.clear();
+        }
+        self.installed &= self.answers.flags() == answers.flags(); // another server: not installed yet
+        self.answers = answers;
+    }
+
+    /// The server says which parts it was set up without. One the user has not been told of is
+    /// switched off; one switched on after that stays on. True: the answers changed.
+    fn told(&mut self, left_out: Vec<String>, offers: Option<&Offers>) -> bool {
+        let mut answers = self.answers.clone();
+        answers.without.extend(left_out.iter().filter(|id| !self.left_out.contains(id) && !self.answers.without.contains(id)).cloned());
+        self.left_out = left_out;
+        let changed = answers.without != self.answers.without;
+        if changed {
+            self.answer(answers, offers);
+        }
+        changed
+    }
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
@@ -212,6 +242,9 @@ pub struct Part {
     needs: String,
     /// What stops working without it.
     without: String,
+    /// "installed" | "leftOut" | "new", once the server has answered.
+    #[serde(skip_serializing)]
+    state: String,
 }
 
 /// What one choice of server takes, from the setup tool.
@@ -346,6 +379,7 @@ pub struct WizardView {
     os: &'static str,
     coaching_blocked: Option<&'static str>,
     installed: bool,
+    left_out: Vec<String>,
     offers: Option<Offers>,
     work: Work,
     afterwards: Vec<String>,
@@ -393,22 +427,31 @@ fn offer(server: &str) -> Offer {
     serde_json::from_value(reply).unwrap_or_default()
 }
 
-/// The plan: (steps, notes), or why there is none.
-fn plan(answers: &Answers) -> Result<(Vec<Step>, Vec<String>), String> {
+type Plan = Result<(Vec<Step>, Vec<String>), String>;
+
+/// The plan: (steps, notes), or why there is none; and the parts the server was set up without,
+/// once it has answered.
+fn plan(answers: &Answers) -> (Plan, Option<Vec<String>>) {
     if answers.server == Where::Existing {
         // Nothing to install: only that it answers.
-        return rpc::check_server(&answers.existing_url)
+        let found = rpc::check_server(&answers.existing_url)
             .map(|_| Default::default())
             .map_err(|e| format!("No Learner server answers at {} ({e}). Check the URL and that the server runs, then try again.", answers.existing_url));
+        return (found, None);
     }
-    let reply = dry_run(&answers.flags())?;
+    let reply = match dry_run(&answers.flags()) {
+        Ok(reply) => reply,
+        Err(why) => return (Err(why), None),
+    };
+    let parts = serde_json::from_value::<Offer>(reply.clone()).unwrap_or_default().parts;
+    let left_out = parts.iter().any(|p| !p.state.is_empty()).then(|| parts.into_iter().filter(|p| p.state == "leftOut").map(|p| p.id).collect());
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
     if reply["ok"] != Value::Bool(true) {
-        return Err(text(&reply, "problem"));
+        return (Err(text(&reply, "problem")), left_out);
     }
     let list = |k: &str| reply.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
     let steps = list("steps").iter().map(|s| Step { id: text(s, "id"), title: text(s, "title"), detail: text(s, "detail"), ..Step::default() }).collect();
-    Ok((steps, list("notes").iter().filter_map(Value::as_str).map(str::to_string).collect()))
+    (Ok((steps, list("notes").iter().filter_map(Value::as_str).map(str::to_string).collect())), left_out)
 }
 
 impl Core {
@@ -420,6 +463,7 @@ impl Core {
             os: std::env::consts::OS,
             coaching_blocked: (!native::available()).then_some(NO_HELPER),
             installed: s.saved.installed,
+            left_out: s.saved.left_out.clone(),
             offers: s.offers.clone(),
             work: s.work.clone(),
             afterwards: s.saved.answers.afterwards(),
@@ -459,10 +503,6 @@ impl Core {
         let mut answers = answers.trimmed();
         answers.coaching &= native::available();
         let mut s = self.wizard.0.lock().unwrap();
-        answers.grading &= answers.can_grade(s.offers.as_ref());
-        if let Some(offers) = &s.offers {
-            answers.with = offers.of(answers.server).parts.iter().map(|p| p.id.clone()).filter(|id| !answers.without.contains(id)).collect();
-        }
         if let Some(why) = answers.problem(s.saved.screen) {
             return Err(why.into());
         }
@@ -472,12 +512,12 @@ impl Core {
             Screen::Machine => Screen::Review,
             other => other,
         };
+        let offers = s.offers.clone();
         self.wizard_save(&mut s, |v| {
-            v.installed &= v.answers.flags() == answers.flags(); // another server: not installed yet
             if v.screen == Screen::Machine {
                 v.coaching = native::available().then_some(answers.coaching);
             }
-            v.answers = answers;
+            v.answer(answers, offers.as_ref());
             v.screen = to;
         })?;
         drop(s);
@@ -552,10 +592,22 @@ impl Core {
         s.work = Work { state: "loading", ..Work::default() };
         let (turn, answers, core) = (s.turn, s.saved.answers.clone(), self.clone());
         std::thread::spawn(move || {
-            let found = plan(&answers);
+            let (found, left_out) = plan(&answers);
             let mut s = core.wizard.0.lock().unwrap();
             if s.turn != turn {
                 return;
+            }
+            if let Some(ids) = left_out.filter(|_| s.saved.screen == Screen::Review) {
+                let (mut changed, offers) = (false, s.offers.clone());
+                let saved = core.wizard_save(&mut s, |v| changed = v.told(ids, offers.as_ref()));
+                if let Err(problem) = saved {
+                    s.work = Work { state: "blocked", problem, ..Work::default() };
+                    return;
+                }
+                if changed {
+                    drop(s);
+                    return core.wizard_plan(); // with what is switched off now
+                }
             }
             s.work = match found {
                 Ok((steps, notes)) => Work { state: "ready", steps, notes, ..Work::default() },
@@ -592,6 +644,7 @@ impl Core {
                 Ok(url) => core.wizard_save(&mut s, |v| {
                     v.running = false;
                     v.installed = true;
+                    v.left_out.retain(|id| answers.without.contains(id));
                     v.screen = Screen::Pair;
                     v.url = url.clone();
                 }),
@@ -617,7 +670,7 @@ impl Core {
     fn wizard_work(self: &Arc<Self>, answers: &Answers) -> Result<Option<String>, String> {
         if self.wizard.0.lock().unwrap().work.steps.is_empty() {
             // Resumed after a restart: the steps' titles come from the plan.
-            if let Ok((steps, notes)) = plan(answers) {
+            if let (Ok((steps, notes)), _) = plan(answers) {
                 let mut s = self.wizard.0.lock().unwrap();
                 s.work.steps = steps;
                 s.work.notes = notes;
@@ -760,6 +813,21 @@ mod tests {
         assert!(ssh().can_grade(Some(&offers)));
         assert!(!Answers { without: vec!["hindsight".into()], ..ssh() }.can_grade(Some(&offers)));
         assert!(!Answers { server: Where::Local, ..ssh() }.can_grade(Some(&offers)), "a server that cannot have it");
+    }
+
+    #[test]
+    fn a_part_the_server_was_set_up_without_starts_off_and_the_user_can_switch_it_on() {
+        let part = |id: &str| Part { id: id.into(), ..Part::default() };
+        let offers = Offers { ssh: Offer { parts: vec![part("hindsight"), part("growthbook")], ..Offer::default() }, ..Offers::default() };
+        let mut saved = Saved { answers: ssh(), ..Saved::default() };
+        assert!(saved.told(vec!["growthbook".into()], Some(&offers)));
+        assert_eq!((saved.answers.without.clone(), saved.answers.with.clone()), (vec!["growthbook".to_string()], vec!["hindsight".to_string()]));
+        assert!(!saved.told(vec!["growthbook".into()], Some(&offers)), "told once");
+        saved.answer(ssh(), Some(&offers)); // switched on
+        assert!(!saved.told(vec!["growthbook".into()], Some(&offers)));
+        assert_eq!(saved.answers.with, ["hindsight", "growthbook"]);
+        saved.answer(Answers { ssh_host: "other.example.org".into(), ..ssh() }, Some(&offers));
+        assert!(saved.told(vec!["growthbook".into()], Some(&offers)), "another server");
     }
 
     #[test]

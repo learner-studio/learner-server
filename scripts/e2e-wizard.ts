@@ -193,6 +193,7 @@ export async function wizardChecks({ check, newApp, admin, decide, device, base,
 
   const local = launch('wizard-local')
   await check('"On this computer" (Linux): installs, approves its own code and pairs', async () => {
+    local.control('left-out-growthbook', '')
     await local.app.open()
     await local.at('server')
     await local.click('setup-server-local')
@@ -203,9 +204,11 @@ export async function wizardChecks({ check, newApp, admin, decide, device, base,
     await local.at('machine')
     await local.click('setup-next')
     await local.wait('the plan', (s) => s.screen === 'review' && s.work === 'ready')
+    must(await local.app.run(`${FIND} return $('setup-left-out')?.textContent.includes('set up without GrowthBook')`), 'the review does not say what the server was set up without')
+    await local.shot('4-review')
     await local.click('setup-next')
     await local.paired()
-    same(local.lines('calls.jsonl').find((c) => c[1] === '--yes'), ['--json', '--yes', '--server', 'local', '--admin-email', 'admin@example.org', '--schedules', 'off', '--hook', 'none', '--uploader', 'no', '--with-hindsight', '--with-growthbook'], 'the install\'s flags')
+    same(local.lines('calls.jsonl').find((c) => c[1] === '--yes'), ['--json', '--yes', '--server', 'local', '--admin-email', 'admin@example.org', '--schedules', 'off', '--hook', 'none', '--uploader', 'no', '--without-growthbook', '--with-hindsight'], 'the install\'s flags')
     return 'paired, 1 live key'
   })
   await local.app.close()
