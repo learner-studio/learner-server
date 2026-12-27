@@ -5,7 +5,7 @@ import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { Field, Input } from '../../components/ui/input'
 import { Switch } from '../../components/ui/switch'
-import { pairWith, reviewButton, reviewSummary, SETUP_KEY, setupDo, setupNext, useSetup, type Answers, type Setup } from '../../lib/setup'
+import { pairWith, reviewButton, reviewSummary, serverOnMac, SETUP_KEY, setupDo, setupNext, useSetup, type Answers, type Setup } from '../../lib/setup'
 import type { AppView } from '../../lib/native'
 
 const SCREENS = ['server', 'details', 'machine', 'review', 'pair']
@@ -26,32 +26,34 @@ function ServerScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
   const choices = [
     { value: 'ssh', title: 'On a Linux machine, over SSH', note: 'The app installs the server there for you.' },
     { value: 'existing', title: 'It already runs', note: 'You enter its URL and the app connects.' },
-    { value: 'local', title: setup.os === 'macos' ? 'On this Mac' : 'On this computer', note: setup.localBlocked ?? 'The app installs the server here.', blocked: Boolean(setup.localBlocked) },
+    { value: 'local', title: setup.os === 'macos' ? 'On this Mac' : 'On this computer', note: setup.os === 'macos' ? 'The app installs the server here, for you only. Needs Apple silicon; has no Hindsight and no GrowthBook.' : 'The app installs the server here.' },
   ] as const
   return (<>
     <p className="m-0 text-sm text-ink-soft">The server keeps your sessions and works out what you have learned. This app connects to it.</p>
     {choices.map((c) => (
-      <label key={c.value} className="flex cursor-pointer items-start gap-3 rounded-xl border border-glass-border bg-glass p-3 has-checked:border-accent has-disabled:cursor-not-allowed has-disabled:opacity-60">
-        <input type="radio" name="server" className="mt-1" checked={a.server === c.value} disabled={'blocked' in c && c.blocked} onChange={() => set({ server: c.value })} data-testid={`setup-server-${c.value}`} />
+      <label key={c.value} className="flex cursor-pointer items-start gap-3 rounded-xl border border-glass-border bg-glass p-3 has-checked:border-accent">
+        <input type="radio" name="server" className="mt-1" checked={a.server === c.value} onChange={() => set({ server: c.value })} data-testid={`setup-server-${c.value}`} />
         <span className="text-sm"><strong className="block">{c.title}</strong><span className="text-xs text-ink-soft" data-testid={`setup-server-${c.value}-note`}>{c.note}</span></span>
       </label>
     ))}
   </>)
 }
 
-function DetailsScreen({ a, set }: Edit) {
+function DetailsScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
   if (a.server === 'existing') return (<>
     <Field label="API URL"><Input type="url" value={a.existingUrl} spellCheck={false} autoComplete="off" placeholder="https://learner.example.org/learner-api" onChange={(e) => set({ existingUrl: e.target.value })} data-testid="setup-existing-url" /></Field>
     <Hint>The app checks that a Learner server answers there. Nothing is installed on it.</Hint>
   </>)
-  const ssh = a.server === 'ssh'
+  const ssh = a.server === 'ssh', mac = serverOnMac(setup, a)
   return (<>
-    <p className="m-0 text-sm text-ink-soft" data-testid="setup-includes">The install is the whole server: the API, the worker, the web app, Hindsight (search by meaning) and GrowthBook (experiments).</p>
+    <p className="m-0 text-sm text-ink-soft" data-testid="setup-includes">{mac
+      ? 'The install is the API, the worker and the web app. A server on a Mac has no Hindsight (search by meaning) and no GrowthBook (experiments): choose a Linux machine if you want them.'
+      : 'The install is the whole server: the API, the worker, the web app, Hindsight (search by meaning) and GrowthBook (experiments).'}</p>
     {ssh && <>
       <Field label="SSH host"><Input value={a.sshHost} spellCheck={false} autoComplete="off" placeholder="me@server.example.org" onChange={(e) => set({ sshHost: e.target.value })} data-testid="setup-ssh-host" /></Field>
       <Hint>As you would type it after ssh. It must connect with your key, without asking for a password.</Hint>
     </>}
-    <Hint>The machine needs systemd, Postgres 17, and root or sudo without a password.</Hint>
+    <Hint>{mac ? 'It needs Apple silicon and Postgres 17; without Postgres, the install gets it with Homebrew. It runs as you, starts at each login, and asks for no password.' : 'The machine needs systemd, Postgres 17, and root or sudo without a password.'}</Hint>
     <Field label="Admin email"><Input type="email" value={a.adminEmail} autoComplete="off" placeholder="you@example.org" onChange={(e) => set({ adminEmail: e.target.value })} data-testid="setup-admin-email" /></Field>
     <Hint>Who owns the server and approves new devices.</Hint>
     {ssh && <>
@@ -129,7 +131,7 @@ function Wizard({ setup, pairing }: { readonly setup: Setup; readonly pairing: A
       <h1 className="m-0 text-xl font-semibold">{screen === 'review' && setup.work.state === 'running' ? 'Installing the server' : screen === 'review' && setup.work.state === 'failed' ? 'Setup stopped' : TITLE[screen]}</h1>
       <Card inset className="flex flex-col gap-3">
         {screen === 'server' && <ServerScreen a={a} set={set} setup={setup} />}
-        {screen === 'details' && <DetailsScreen a={a} set={set} />}
+        {screen === 'details' && <DetailsScreen a={a} set={set} setup={setup} />}
         {screen === 'machine' && <MachineScreen a={a} set={set} setup={setup} />}
         {screen === 'review' && <ReviewScreen setup={setup} />}
         {screen === 'pair' && <PairScreen setup={setup} pairing={pairing} act={act} />}
