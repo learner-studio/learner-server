@@ -36,6 +36,16 @@ export const LearningConceptAssessment = z.looseObject({
   status: z.enum(['unknown', 'pending', 'ready', 'stale']), assessedAt: z.string().nullable(),
 })
 
+/** Evidence drill-down: the indexed message behind a reading's citation, found by its quote and read with its neighbours. */
+const IndexedMessage = z.looseObject({ messageId: z.string(), conversationId: z.string(), role: z.enum(['user', 'assistant']), observedAt: z.string(), text: z.string() })
+export const SearchLearningIndexInput = z.object({ query: z.string().min(1).max(4000), limit: z.number().int().min(1).max(50).optional(), conversationId: z.string().optional() })
+export const LearningIndexHits = z.looseObject({
+  hits: z.array(z.looseObject({ chunkId: z.string(), messageId: z.string(), conversationId: z.string(), snippet: z.string(), score: z.number().nullable() })),
+})
+export const HydrateLearningIndexSourceInput = z.object({ chunkId: z.string().regex(/^[a-f0-9]{64}$/) })
+/** `neighbors`: up to two messages either side in the same conversation, oldest first. */
+export const LearningIndexSource = IndexedMessage.extend({ chunkId: z.string(), chunkText: z.string(), neighbors: z.array(IndexedMessage) })
+
 const RunPart = z.looseObject({ part: z.number(), runId: z.string() })
 
 export const VectorExperiment = z.looseObject({

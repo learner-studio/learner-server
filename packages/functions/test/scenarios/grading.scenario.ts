@@ -40,6 +40,20 @@ export const episodeScenario = pikkuScenario({
   },
 })
 
+export const profileScenario = pikkuScenario({
+  title: 'A learner profile whose worker is killed mid-call publishes one revision',
+  description: 'The operator\'s profile is due; its one model call is killed with the worker.',
+  tags: ['graded', 'crash-profile'],
+  func: async (_services, _data, { scenario, virtualUsers }) => {
+    if (!virtualUsers?.operator) throw new Error(`profileScenario ${NEEDS}`)
+    const profile = await scenario.given('the runner marked the profile due and the lane admitted it', 'seededRun', { name: 'grading' })
+    // A killed worker's step is re-run once its lease lapses (60 s) and a recovery pass sees it.
+    const run = await scenario.expectEventually('the profile run finishes on its own', 'getLearningWorkflowRun', { workflowRunId: profile.id },
+      (r) => !['running', 'suspended', 'compensating'].includes(r.status), { virtualUser: virtualUsers.operator, within: '5m', interval: '2s' })
+    await scenario.then('it published the first revision', 'endedAs', { run, status: 'completed', output: { status: 'published', revision: 1 } })
+  },
+})
+
 export const assessmentScenario = pikkuScenario({
   title: 'A grading whose worker is killed mid-call publishes one reading',
   description: 'Replicate grading on; the main or the replicate call is killed with the worker, or with the worker and the CLI child.',
@@ -97,5 +111,5 @@ export const gradingFeature = pikkuFeature({
   description: 'Gradings finish with one effect when their worker dies mid-call; a stalled grading pipeline is reported',
   tags: ['grading'],
   document: false,
-  scenarios: [driftRegradeScenario, episodeScenario, assessmentScenario, meteredScenario, stallCheckScenario],
+  scenarios: [driftRegradeScenario, episodeScenario, profileScenario, assessmentScenario, meteredScenario, stallCheckScenario],
 })

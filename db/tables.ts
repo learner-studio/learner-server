@@ -646,6 +646,20 @@ export const tables = defineTables({
     },
     primaryKey: { columns: ['purgeId', 'conceptId'], name: 'learning_curriculum_purge_concepts_pkey' },
   },
+  learningUserDataPurges: {
+    columns: {
+      purgeId: { primaryKey: true, type: 'uuid', required: true },
+      userId: { type: 'text', required: true },
+      requestedBy: { type: 'text', required: true },
+      status: { type: 'text', required: true, default: 'frozen', enum: ['frozen', 'completed'] },
+      counts: { type: 'json', required: true, default: { sql: { postgres: '\'{}\'::jsonb' } } },
+      createdAt: { type: 'timestamptz', required: true, default: { now: true } },
+      completedAt: { type: 'timestamptz' },
+    },
+    indexes: [
+      { name: 'learning_user_data_purges_open_idx', columns: ['userId'], unique: true, where: { postgres: '(status = \'frozen\'::text)' } },
+    ],
+  },
   learningCurriculumSources: {
     columns: {
       runId: { type: 'text', required: true, references: 'learningCurriculumGenerationRuns.id', onDelete: 'cascade' },
@@ -983,27 +997,6 @@ export const tables = defineTables({
       startedAt: {},
     },
   },
-  learningHookEvents: {
-    columns: {
-      eventId: { primaryKey: true, type: 'text', required: true },
-      provider: { type: 'text', required: true, enum: ['anthropic', 'openai'] },
-      sourceEvent: { type: 'text', required: true },
-      kind: { type: 'text', required: true, enum: ['turn', 'session'] },
-      role: { type: 'text', enum: ['user', 'assistant'] },
-      text: { type: 'text' },
-      threadId: { type: 'text', required: true },
-      exchangeId: { type: 'text', required: true },
-      agent: { type: 'text', required: true },
-      agentId: { type: 'text' },
-      transcriptPath: { type: 'text' },
-      cwd: { type: 'text' },
-      occurredAt: { type: 'timestamptz', required: true },
-      receivedAt: { type: 'timestamptz', required: true },
-      payload: { type: 'json', required: true },
-      createdAt: { type: 'timestamptz', required: true, default: { now: true } },
-      model: { type: 'text' },
-    },
-  },
   // declareOnly: event_id bigint identity has no declared type
   learningHookHealthEvents: {
     declareOnly: true,
@@ -1046,6 +1039,53 @@ export const tables = defineTables({
       createdAt: { type: 'timestamptz', required: true, default: { now: true } },
     },
   },
+  learningLearnerProfileAdmission: {
+    columns: {
+      userId: { type: 'text', required: true },
+      sessionId: { type: 'uuid', required: true },
+      requestedGeneration: { type: 'bigint', required: true, default: 0 },
+      capturedGeneration: { type: 'bigint', required: true, default: 0 },
+      dispatchId: { type: 'uuid' },
+      runId: { type: 'uuid' },
+      activeSlot: { type: 'integer', unique: true },
+      attempts: { type: 'integer', required: true, default: 0 },
+      lastNotifiedAt: { type: 'timestamptz', required: true, default: { now: true } },
+      lastFinishedAt: { type: 'timestamptz' },
+      lastRunId: { type: 'uuid' },
+      lastFailure: { type: 'text' },
+    },
+    primaryKey: { columns: ['userId', 'sessionId'], name: 'learning_learner_profile_admission_pkey' },
+  },
+  learningLearnerProfileCalls: {
+    columns: {
+      userId: { type: 'text', required: true },
+      inputsSha256: { type: 'text', required: true },
+      reservedAt: { type: 'timestamptz', required: true, default: { now: true } },
+      receipt: { type: 'json' },
+      completedAt: { type: 'timestamptz' },
+    },
+    primaryKey: { columns: ['userId', 'inputsSha256'], name: 'learning_learner_profile_calls_pkey' },
+  },
+  learningLearnerProfileNotifications: {
+    columns: {
+      invocationId: { primaryKey: true, type: 'uuid', required: true },
+      userId: { type: 'text', required: true },
+      sessionId: { type: 'uuid', required: true },
+      createdAt: { type: 'timestamptz', required: true, default: { now: true } },
+    },
+  },
+  // declareOnly: evidence_ids text[] has no declared type
+  learningLearnerProfiles: {
+    declareOnly: true,
+    columns: {
+      userId: {},
+      revision: {},
+      profile: {},
+      evidenceIds: {},
+      inputsSha256: {},
+      createdAt: {},
+    },
+  },
   // declareOnly: injection_rate smallint, probe_rate smallint, probe_hops smallint, probe_concept_hops smallint, guidance_concept_ids text[] has no declared type
   learningLiveFeedbackTurns: {
     declareOnly: true,
@@ -1074,6 +1114,7 @@ export const tables = defineTables({
       probeConceptHops: {},
       guidanceConceptIds: {},
       guidanceContext: {},
+      guidanceVariant: {},
     },
   },
   learningLlmAttemptLeases: {

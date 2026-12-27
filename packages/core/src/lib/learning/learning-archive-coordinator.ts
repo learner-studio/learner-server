@@ -55,13 +55,18 @@ export const archiveAdmission=<T>(lock:Lock,fn:()=>Promise<T>)=>lock.withLock('l
 
 // Fixed identifiers only: callers cannot inject SQL table or workflow names.
 const LANES={
-  archive:['learning_active_archive_sessions','learning_active_archive_notifications','learningCoalescedArchiveWorkflow',ARCHIVE_CAPTURE_CONCURRENCY],
-  index:['learning_index_admission','learning_index_notifications','learningSemanticIndexWorkflow',1],
-  assessment:['learning_reactive_admission','learning_reactive_notifications','learningReactiveConceptWorkflow',9],
-  episode:['learning_episode_admission','learning_episode_notifications','learningEpisodeAnalysisWorkflow',1],
+  archive:{stateTable:'learning_active_archive_sessions',receiptTable:'learning_active_archive_notifications',workflowName:'learningCoalescedArchiveWorkflow',concurrency:ARCHIVE_CAPTURE_CONCURRENCY},
+  index:{stateTable:'learning_index_admission',receiptTable:'learning_index_notifications',workflowName:'learningSemanticIndexWorkflow',concurrency:1},
+  assessment:{stateTable:'learning_reactive_admission',receiptTable:'learning_reactive_notifications',workflowName:'learningReactiveConceptWorkflow',concurrency:9},
+  profile:{stateTable:'learning_learner_profile_admission',receiptTable:'learning_learner_profile_notifications',workflowName:'learningLearnerProfileWorkflow',concurrency:1},
+  episode:{stateTable:'learning_episode_admission',receiptTable:'learning_episode_notifications',workflowName:'learningEpisodeAnalysisWorkflow',concurrency:1},
 } as const
 export function createLearningCoalescer(lane:keyof typeof LANES) {
-  const [stateTable,receiptTable,workflowName]=LANES[lane],concurrency:number=LANES[lane][3]
+  const {stateTable,receiptTable,workflowName}=LANES[lane]
+  const concurrency:number=LANES[lane].concurrency
+  // Profile only: a row is admitted at most once a day, counted from its last finished pass (settled or failed).
+  // Arrivals in between stay dirty and are admitted by the first dispatch after the day is over.
+  const daily=lane==='profile'
   // Assessment only: when the concept FIRST became waiting since its last settled pass. A new arrival
   // keeps it; last_notified_at moves on every arrival and so never ages (review S7).
   const assessing=lane==='assessment'
@@ -135,7 +140,7 @@ async function restartRepairableParts(dispatchId: string, q: MetaPgQueryFn): Pro
  * so a run finishing between the read and the cancel keeps its result. */
 async function dispatchArchiveSessions(start:Start,q:MetaPgQueryFn=defaultQuery,maxActive=concurrency,{cancel}:{cancel?:Cancel}={}) {
   if(!Number.isInteger(maxActive)||maxActive<1||maxActive>concurrency) throw new Error('Invalid coalescer concurrency')
-  const rows=(await q<Row>(`SELECT * FROM ${stateTable} WHERE requested_generation>captured_generation ORDER BY last_notified_at`)).rows
+  const rows=(await q<Row>(`SELECT * FROM ${stateTable} WHERE requested_generation>captured_generation${daily?" AND (last_finished_at IS NULL OR last_finished_at<now()-interval '1 day')":''} ORDER BY last_notified_at`)).rows
   let active=0
   const ready:Row[]=[]
   for(const row of rows) {
@@ -180,8 +185,10 @@ async function dispatchArchiveSessions(start:Start,q:MetaPgQueryFn=defaultQuery,
         }
         // A failed/cancelled pass never advances captured_generation. New events
         // do not reset this budget, so a bad source cannot create a retry storm.
-        const cleared=await q(`UPDATE ${stateTable} SET dispatch_id=NULL,run_id=NULL,active_slot=NULL,last_failure=$3 WHERE user_id=$1 AND session_id=$2 AND dispatch_id=$4`,[row.user_id,row.session_id,`Capture workflow ${ended} before settlement`,row.dispatch_id])
-        if(!cleared.rowCount) continue
+        // A failed daily pass is a finished one: it is tried again a day later, for as long as it fails, so it
+        // neither storms nor spends the 3-attempt budget into a state only a person can leave.
+        const cleared=await q(`UPDATE ${stateTable} SET dispatch_id=NULL,run_id=NULL,active_slot=NULL,last_failure=$3${daily?',attempts=0,last_finished_at=now(),last_run_id=run_id':''} WHERE user_id=$1 AND session_id=$2 AND dispatch_id=$4`,[row.user_id,row.session_id,`Capture workflow ${ended} before settlement`,row.dispatch_id])
+        if(!cleared.rowCount||daily) continue
         row.dispatch_id=null;row.run_id=null
       }
       // No run: start never durably committed. Reuse the reserved dispatchId.

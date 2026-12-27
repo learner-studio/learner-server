@@ -10,7 +10,7 @@ import { laneCapacity, replayExams, seeded, SIM_LANES, SIM_RUNGS, type ExamResul
 import { factBudget } from './learning-sim-design.js'
 import { factsBySentence, type StatedFact } from './learning-sim-matcher.js'
 import { pairedEstimate, sequentialLooks, type Look, type LookDecision, type PairedEstimate } from './learning-sim-sequential.js'
-import { canon, heldOutOf, simExam, simPairKey, simPlan, simProbeUserId, type SimLearnerConfig } from './learning-sim-experiment.js'
+import { canon, heldOutOf, SIM_HOOK_POLICIES, simExam, simPairKey, simPlan, simProbeUserId, type SimLearnerConfig } from './learning-sim-experiment.js'
 import { judgeAnalysis, judgeSample } from './learning-sim-judge.js'
 
 /**
@@ -376,7 +376,7 @@ export function plannedCalls(c: SimLearnerConfig, gradingReplicates = 1) {
   const count = (k: string) => actions.filter((a) => a.kind === k).length
   // A blind probe (B6) is one learner call and one grading; a session with nothing delivered before it asks none, so
   // these are upper bounds.
-  return { learner: count('learner') + count('probe'), 'agent-reply': count('agent'), 'agent-match': c.arm === 'on' ? count('agent') : 0,
+  return { learner: count('learner') + count('probe'), 'agent-reply': count('agent'), 'agent-match': SIM_HOOK_POLICIES[c.arm] ? count('agent') : 0,
     grader: (sessions.reduce((n, s) => n + s.grades.length, 0) + count('probe')) * gradingReplicates }
 }
 
@@ -388,7 +388,9 @@ export function plannedCalls(c: SimLearnerConfig, gradingReplicates = 1) {
  * `analyzeSimRun` computes every estimand exactly as written here, and the report quotes it.
  */
 export const SIM_PREREGISTRATION = {
-  revision: 10,
+  revision: 11,
+  /** Revision 11 adds one arm and changes nothing else; everything below is revision 10's text, unchanged. */
+  revision11: 'Revision 11 (2026-12-27) adds the arm `interpretation`: arm on\'s path (the same live hook, match call and grading, so the same planned calls) under the shipped default policy with `guidanceVariants` set to the single variant `interpretation`, so every turn\'s guidance is built under that variant and stored with it (`guidance_variant`). It is exploratory: it has no verdict, spends no alpha and enters no gate, look or primary pair; its exam scores are printed beside arm on\'s as a description. Revision 10\'s estimands, thresholds, looks, gates and verdicts are unchanged, and no revision-10 run is resumed or re-analysed under revision 11.',
   /** P4 (lead's decision): an open wording contradiction in the shipped default, kept as shipped and reported. */
   labelContradiction: 'Open wording contradiction (P4, kept as shipped): when the teaching context shows NO_READING_LINE (learning-teaching-default.ts: no current reading of this learner), the context can still carry the experiment label PREREQUISITE_EXPERIMENT_LABEL (learning-prerequisite-selection.ts: "weakest lesson prerequisite in prompt"), although with no reading no prerequisite is weakest by evidence. The label is part of the shipped default that arm on tests; changing shipped guidance is out of scope for this freeze, so it is not changed. A result is a result about the default as shipped, contradiction included.',
   scope: 'What this measures (revision 10): an LLM agent teaching through a budgeted fact channel, priced by a fixed memory model on verified delivered fact ids ("A-full": MEMORY_RULES uptake, forgetting, spacing and prerequisite absorption, keyed by pair and fact id; the exam is computed from the held facts), with Learner\'s live hook running the shipped default policy (LearningPolicySettings defaults: prerequisiteCount 2, prerequisiteDepth 2, spacedRepetition false, blindProbes false, progressionLinearity 60; foundationFirst false) plus the honest no-reading fallback. Arms: off (no hook), on (the shipped default), anchor (a true-state fact list, Learner off; no verdict). The result is about this testbed and this agent, not about real people.',

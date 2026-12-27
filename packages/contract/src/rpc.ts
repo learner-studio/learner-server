@@ -28,7 +28,7 @@ const ConceptMatch = z.object({
   outcome: z.enum(['demonstrated', 'partial', 'unclear', 'not_assessed']),
   reason: z.string(), remainingGap: z.string().optional(),
 })
-const PromptRevision = z.literal('task-teaching-v2')
+const PromptRevision = z.literal('task-teaching-v3')
 const OutcomeVersion = z.literal('v1.4')
 
 export const BeginLearningFeedbackTurnWire = z.object({
@@ -67,6 +67,9 @@ export const RPC = {
   getLearningIndexStatus: rpc(z.object({}), LearningIndexStatus, 'web'),
   getLearningGradingHealth: rpc(z.object({}), ReactiveGradingHealth, 'web'),
   startLearningIndex: rpc(z.object({}).passthrough(), z.object({ runId: z.string().uuid() }), 'web'),
+  /** Evidence drill-down in the concept view: find a citation's indexed chunk by its quote, then read it with two neighbours either side. */
+  searchLearningIndex: rpc(Admin.SearchLearningIndexInput, Admin.LearningIndexHits, 'web'),
+  hydrateLearningIndexSource: rpc(Admin.HydrateLearningIndexSourceInput, Admin.LearningIndexSource, 'web'),
   // The Learning admin pages: graph, curriculum builder, history, playground.
   getLearningGraph: rpc(Admin.GetLearningGraphInput, Admin.LearningGraph, 'web'),
   getConversationHistory: rpc(Admin.GetConversationHistoryInput, Admin.ConversationHistory, 'web'),
@@ -149,7 +152,7 @@ export class RpcError extends Error {
 export interface ClientOptions {
   /** Origin of the Learner server, e.g. `http://127.0.0.1:3010`. Empty for same-origin (the web app). */
   baseUrl?: string
-  /** Machine API key (hook). The web app authenticates with its session cookie instead. */
+  /** Device or machine API key (the hook, the uploader, the app). Without one the browser's session cookie authenticates. */
   apiKey?: string
   fetch?: typeof fetch
 }
@@ -158,7 +161,7 @@ export interface ClientOptions {
 export function createLearnerClient({ baseUrl = '', apiKey, fetch: doFetch = fetch }: ClientOptions = {}) {
   return async function call<N extends RpcName>(name: N, data: RpcInput<N>, options: { timeoutMs?: number; validate?: boolean } = {}): Promise<RpcOutput<N>> {
     const response = await doFetch(`${baseUrl}/rpc/${name}`, {
-      method: 'POST', credentials: 'include', redirect: 'error',
+      method: 'POST', credentials: apiKey ? 'omit' : 'include', redirect: 'error',
       headers: { 'content-type': 'application/json', ...(apiKey ? { 'x-api-key': apiKey } : {}) },
       body: JSON.stringify({ data }),
       ...(options.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
