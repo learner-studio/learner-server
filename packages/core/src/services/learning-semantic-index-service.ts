@@ -2,7 +2,7 @@ import { sql, type Kysely } from 'kysely'
 import type { DB } from '../db/db.types.js'
 import { LearningExposureService, canonicalIndexManifestQuery } from './learning-exposure-service.js'
 import { LearningExposureObservation } from '../lib/learning/learning-exposure-schemas.js'
-import { EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, embedPassages, embedQueries } from '../lib/learning/embedding.js'
+import { EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, embedPassages } from '../lib/learning/embedding.js'
 import {
   canonicalSemanticMessage, LearningIndexStatus,
   LearningSemanticHit, LearningSemanticHydration, LearningSemanticSource,
@@ -13,7 +13,7 @@ import { z } from 'zod'
 type IndexConfig = { enabled: boolean; scheduleEnabled?: boolean }
 type Embed = (texts: string[]) => Promise<number[][]>
 /** The model calls, replaceable in tests: passages and queries embed differently (BGE's query instruction). */
-type IndexModel = { embedPassages: Embed; embedQueries: Embed }
+type IndexModel = { embedPassages: Embed }
 type SourceRow = z.infer<typeof LearningSemanticSource>
 type ChunkRow = SourceRow & { chunkId: string; startOffset: number; endOffset: number; contentSha256: string }
 /** Recorded on a chunk with no letter or digit (a `.”` or `{}` tail of a split message): it is not embedded and is outside every coverage guard. */
@@ -46,7 +46,7 @@ function vectorLiterals(vectors: number[][], count: number) {
 export class LearningSemanticIndexService {
   readonly implementationVersion = 2
   constructor(private readonly kysely: Kysely<DB>, private readonly config: IndexConfig,
-    private readonly model: IndexModel = { embedPassages, embedQueries }) {}
+    private readonly model: IndexModel = { embedPassages }) {}
   get scheduleEnabled() { return this.config.enabled && this.config.scheduleEnabled === true }
   assertEnabled() { if (!this.config.enabled) throw new Error('Learning semantic index is disabled') }
   async withStartLock<T>(start: () => Promise<T>): Promise<T> {
@@ -304,7 +304,7 @@ export class LearningSemanticIndexService {
   async search({ query, limit = 12, conversationId, timeoutMs = 30000 }: { query: string; limit?: number | undefined; conversationId?: string | undefined; timeoutMs?: number }) {
     this.assertEnabled()
     const deadline = Date.now() + timeoutMs
-    const [embedding] = vectorLiterals(await this.model.embedQueries([query]), 1)
+    const [embedding] = vectorLiterals(await this.model.embedPassages([query]), 1)
     const conversation = conversationId ?? null
     const rows = await this.kysely.transaction().execute(async trx => {
       await sql`SELECT set_config('statement_timeout',${String(Math.max(1, deadline - Date.now()))},true)`.execute(trx)
