@@ -61,6 +61,7 @@ Each item's number is its entry in Learner's `CLEANUP.md`.
 |---|---|---|---|---|
 | 31 | kysely, core: recovery | A worker killed mid-unwind leaves the run `compensating` for good | fixed by patch | kysely, core |
 | — | core: replay | A failed queued step whose retry job is gone is parked for good | fixed by patch | core |
+| — | core: leases | The step and run leases are constants, so a crash test waits a minute per case | env read by patch, set only by the scenario run | core |
 | 33 | kysely: schema | The dropped kysely patch looked children up by `wire::jsonb->>'parentStepId'` | migration 0050; its index is now unused | — |
 | 28 | core: retry | A step's retry is two writes; a kill between them fails the run | fix-up in worker `beforeStart` | — |
 | 29 | deploy-standalone | `schedulerService` starts on every role and stops after pg-boss | rebinding in `services.ts` | — |
@@ -96,7 +97,7 @@ Both apply to the published `dist/` JS of the version named. Each is described i
 
 ```diff
 diff --git a/dist/wirings/workflow/pikku-workflow-service.js b/dist/wirings/workflow/pikku-workflow-service.js
-index 9897d79..578f75b 100644
+index 9897d79e3a2add72828b731c34b63c91a78e03f4..578f75b4e7bb820b3f8ffe6d9d3b7cdb43640df9 100644
 --- a/dist/wirings/workflow/pikku-workflow-service.js
 +++ b/dist/wirings/workflow/pikku-workflow-service.js
 @@ -608,7 +608,14 @@ export class PikkuWorkflowService {
@@ -130,6 +131,44 @@ index 9897d79..578f75b 100644
              }
          }
          if (stepState.status === 'scheduled') {
+diff --git a/dist/wirings/workflow/workflow-constants.js b/dist/wirings/workflow/workflow-constants.js
+index 7205d07055f9d754d44e911dc7b70caabfb94734..096aaad5bff17c617dce1da0568597c28b006c19 100644
+--- a/dist/wirings/workflow/workflow-constants.js
++++ b/dist/wirings/workflow/workflow-constants.js
+@@ -85,7 +85,9 @@ export const REDISPATCH_BACKOFF_MAX_MS = 10 * 60_000;
+  * through declares no duration of its own. Sits above the queue's own lock so
+  * the two never disagree about who owns the job.
+  */
+-export const DEFAULT_STEP_LEASE_MS = 60_000;
++// LEARNER PATCH (docs/upstream/pikku-workflow-lease-configurable.md): the stock value is a constant. The scenario
++// run (scripts/scenarios.ts) names a shorter one, so a killed worker's step is taken back in seconds; unset, it is 60 s.
++export const DEFAULT_STEP_LEASE_MS = Number(process.env.PIKKU_WORKFLOW_STEP_LEASE_MS) || 60_000;
+ /**
+  * The refresh interval below which a lease is short enough to be worth saying
+  * so. It is a warning threshold, not a floor: applied as one it would push the
+diff --git a/dist/wirings/workflow/workflow-run-lease.js b/dist/wirings/workflow/workflow-run-lease.js
+index 6ba24239ef2c532e42784ebb15bfc3c29dc3c674..2fe0ace3942d91cfe802c7e689916f1983cf8cde 100644
+--- a/dist/wirings/workflow/workflow-run-lease.js
++++ b/dist/wirings/workflow/workflow-run-lease.js
+@@ -1,6 +1,6 @@
+ import { pikkuState } from '../../pikku-state.js';
+ import { mapConcurrent } from '../../utils/map-concurrent.js';
+-import { RUN_LEASE_RETRY_MS, WORKFLOW_TERMINAL_STATES, } from './workflow-constants.js';
++import { DEFAULT_STEP_LEASE_MS, RUN_LEASE_RETRY_MS, WORKFLOW_TERMINAL_STATES, } from './workflow-constants.js';
+ import { holdLease, LeaseLostError, LeaseTakenError, } from '../../services/lease-service.js';
+ /** The run is, or was meanwhile, orchestrated by someone else. */
+ export const isRunLeaseError = (error) => error instanceof LeaseTakenError || error instanceof LeaseLostError;
+@@ -12,7 +12,9 @@ export const holdWorkflowLease = (service, leases, key, fn, options = {}) => {
+     if (!leases) {
+         throw new Error(`${service.constructor.name} was constructed without a leaseService, so it cannot exclude a second process from a run or step. Pass the app's leaseService to its constructor.`);
+     }
+-    return holdLease(leases, key, (_lease, signal) => fn(signal), options);
++    // LEARNER PATCH (docs/upstream/pikku-workflow-lease-configurable.md): a run's lease is half a step's, as stock
++    // (30 s to 60 s), so it shortens with it.
++    return holdLease(leases, key, (_lease, signal) => fn(signal), { ttlMs: DEFAULT_STEP_LEASE_MS / 2, ...options });
+ };
+ /** A step whose lease is held elsewhere belongs to another dispatch. */
+ export const nullWhenStepHeld = async (claim) => {
 ```
 
 ### 3.2 `patches/@pikku%2Fkysely@0.13.58.patch`
@@ -155,7 +194,7 @@ index e5e003c..d9cc917 100644
 
 ## 4. Bugs in the patches, and those upstream has fixed
 
-The tests named here are in `packages/functions/test/pikku-patches.test.ts`. On the stock packages exactly the three
+The tests named here are in `packages/functions/test/pikku-patches.test.ts`. On the stock packages exactly the four
 marked PATCHED fail.
 
 ### 4.1 A run left `compensating` for good (#31, kysely and core patches)
@@ -169,7 +208,14 @@ SIGKILLed is never driven again; and an unwind waits on a forward step whose chi
 Draft: `pikku-workflow-failed-step-parked.md`. **Upstream suggestion.** Re-dispatch the retry from the replay, or let
 recovery find such a step.
 
-### 4.3 Fixed upstream: the patches Learner dropped at 0.12.225 (ALL-398)
+### 4.3 The step and run leases cannot be set (core patch, ALL-554)
+
+Draft: `pikku-workflow-lease-configurable.md`. Not a bug. The patch reads the step lease from
+`PIKKU_WORKFLOW_STEP_LEASE_MS` (60 s when unset) and makes a run's lease half of it (30 s when unset); only
+`scripts/scenarios.ts` sets it, so its 25 kill cases wait 15 s each, not 60 s. **Upstream suggestion.** Lease lengths
+in the `workflow` config, beside `recovery`.
+
+### 4.4 Fixed upstream: the patches Learner dropped at 0.12.225 (ALL-398)
 
 | Old patch | What upstream does now | Test that stays |
 |---|---|---|
@@ -322,7 +368,7 @@ the root tree's DB types from whatever database it migrated.
 ### 5.9 An index of Learner's on Pikku's `workflow_runs` (#33)
 
 Learner's migration `db/postgres/0050_workflow_runs_parent_step_index.sql` indexes `workflow_runs` by
-`(workflow, wire::jsonb ->> 'parentStepId')` for the child lookup of a kysely patch that is gone (4.3). No Learner code
+`(workflow, wire::jsonb ->> 'parentStepId')` for the child lookup of a kysely patch that is gone (4.4). No Learner code
 uses it now; a new migration can drop it.
 
 ### 5.10 `defineTables` column types (#11)
@@ -378,6 +424,7 @@ For each upstream fix, the matching Learner change, and the Learner test that mu
 |---|---|---|
 | recovery covers `compensating` (4.1) | Drop the kysely patch and the `runWorkflowJobInner` hunk of the core patch | pikku-patches "PATCHED (core, kysely)", "PATCHED (kysely)" |
 | a failed queued step is dispatched again (4.2) | Drop the other hunk of the core patch | pikku-patches "PATCHED (core)": the run must not stay `running` |
+| lease lengths in the `workflow` config (4.3) | Drop the `workflow-constants.js` and `workflow-run-lease.js` hunks; set the config in `config.ts` from the same variable | pikku-patches "PATCHED (core): a step's lease"; `bun run scenarios` |
 | core: retry in one write (5.1) | Delete `retryInterruptedSteps` and its call in `lifecycle.ts` | `workflow-runs.test.ts` "a step left failed between its error and its retry write" |
 | standalone scheduler contract (5.2) | Delete the `schedulerService.start` rebinding in `services.ts` | Standalone smoke run: API role runs no schedule; clean SIGTERM |
 | Standard Schema at run time (5.3) | Delete `parseInput` (23 calls) and the 7 step `parse` calls | Function input tests (422 on a refinement) |

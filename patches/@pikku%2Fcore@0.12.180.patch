@@ -1,5 +1,5 @@
 diff --git a/dist/wirings/workflow/pikku-workflow-service.js b/dist/wirings/workflow/pikku-workflow-service.js
-index 9897d79..578f75b 100644
+index 9897d79e3a2add72828b731c34b63c91a78e03f4..578f75b4e7bb820b3f8ffe6d9d3b7cdb43640df9 100644
 --- a/dist/wirings/workflow/pikku-workflow-service.js
 +++ b/dist/wirings/workflow/pikku-workflow-service.js
 @@ -608,7 +608,14 @@ export class PikkuWorkflowService {
@@ -33,3 +33,41 @@ index 9897d79..578f75b 100644
              }
          }
          if (stepState.status === 'scheduled') {
+diff --git a/dist/wirings/workflow/workflow-constants.js b/dist/wirings/workflow/workflow-constants.js
+index 7205d07055f9d754d44e911dc7b70caabfb94734..096aaad5bff17c617dce1da0568597c28b006c19 100644
+--- a/dist/wirings/workflow/workflow-constants.js
++++ b/dist/wirings/workflow/workflow-constants.js
+@@ -85,7 +85,9 @@ export const REDISPATCH_BACKOFF_MAX_MS = 10 * 60_000;
+  * through declares no duration of its own. Sits above the queue's own lock so
+  * the two never disagree about who owns the job.
+  */
+-export const DEFAULT_STEP_LEASE_MS = 60_000;
++// LEARNER PATCH (docs/upstream/pikku-workflow-lease-configurable.md): the stock value is a constant. The scenario
++// run (scripts/scenarios.ts) names a shorter one, so a killed worker's step is taken back in seconds; unset, it is 60 s.
++export const DEFAULT_STEP_LEASE_MS = Number(process.env.PIKKU_WORKFLOW_STEP_LEASE_MS) || 60_000;
+ /**
+  * The refresh interval below which a lease is short enough to be worth saying
+  * so. It is a warning threshold, not a floor: applied as one it would push the
+diff --git a/dist/wirings/workflow/workflow-run-lease.js b/dist/wirings/workflow/workflow-run-lease.js
+index 6ba24239ef2c532e42784ebb15bfc3c29dc3c674..2fe0ace3942d91cfe802c7e689916f1983cf8cde 100644
+--- a/dist/wirings/workflow/workflow-run-lease.js
++++ b/dist/wirings/workflow/workflow-run-lease.js
+@@ -1,6 +1,6 @@
+ import { pikkuState } from '../../pikku-state.js';
+ import { mapConcurrent } from '../../utils/map-concurrent.js';
+-import { RUN_LEASE_RETRY_MS, WORKFLOW_TERMINAL_STATES, } from './workflow-constants.js';
++import { DEFAULT_STEP_LEASE_MS, RUN_LEASE_RETRY_MS, WORKFLOW_TERMINAL_STATES, } from './workflow-constants.js';
+ import { holdLease, LeaseLostError, LeaseTakenError, } from '../../services/lease-service.js';
+ /** The run is, or was meanwhile, orchestrated by someone else. */
+ export const isRunLeaseError = (error) => error instanceof LeaseTakenError || error instanceof LeaseLostError;
+@@ -12,7 +12,9 @@ export const holdWorkflowLease = (service, leases, key, fn, options = {}) => {
+     if (!leases) {
+         throw new Error(`${service.constructor.name} was constructed without a leaseService, so it cannot exclude a second process from a run or step. Pass the app's leaseService to its constructor.`);
+     }
+-    return holdLease(leases, key, (_lease, signal) => fn(signal), options);
++    // LEARNER PATCH (docs/upstream/pikku-workflow-lease-configurable.md): a run's lease is half a step's, as stock
++    // (30 s to 60 s), so it shortens with it.
++    return holdLease(leases, key, (_lease, signal) => fn(signal), { ttlMs: DEFAULT_STEP_LEASE_MS / 2, ...options });
+ };
+ /** A step whose lease is held elsewhere belongs to another dispatch. */
+ export const nullWhenStepHeld = async (claim) => {

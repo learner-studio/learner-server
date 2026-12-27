@@ -1,13 +1,21 @@
 // Learner's scenarios (packages/functions/test/scenarios) against a running server: an API (`pikku dev`, virtual-user
 // sign-in on) and a worker, both on DATABASE_URL, then `pikku scenario run local`. Every assertion goes through the API.
 //
-//   DATABASE_URL=postgres://…/<throwaway> bun scripts/scenarios.ts [--flows a,b] [--features f] [--crash tag,…] [--no-crash]
+//   DATABASE_URL=postgres://…/<throwaway> bun scripts/scenarios.ts [--flows a,b] [--features f] [--crash tag,…] [--no-crash] [--lanes n]
 //
-// --flows / --features run only those, with no crash proof unless --crash names the crash tags to run (`stall-check`
-// names the stall check's phase).
+// --flows / --features run only those, with no crash proof unless --crash names the crash cases to run (a tag, or
+// `tag:SIGKILL` for one signal; `stall-check` names the stall check's phase).
 //
 // DATABASE_URL must be a throwaway database (it is migrated, and the scenarios write to it): never the live `learner`,
 // `learner_test` or `learner_sim`. LEARNER_PORT (default 3019) is the API's port; the dev API holds 3010.
+//
+// The crash cases run in --lanes lanes at once (default 4; 1 for none), each a stack of its own: lane n serves
+// LEARNER_PORT + n - 1 on a copy of the migrated database (`<name>_lane<n>_test`, made from it as a template and
+// dropped at the end, so the role needs CREATEDB and a `postgres` database to connect to). About 10 connections a lane.
+//
+// Its servers hold a workflow step for 15 s, not 60 s (PIKKU_WORKFLOW_STEP_LEASE_MS, renewed every 5 s as any lease
+// is at a third of its length; docs/upstream/pikku-workflow-lease-configurable.md), and sweep for lost work every 3 s
+// (LEARNER_WORKFLOW_RECOVERY_MS), so a killed worker's step is taken back in seconds. Production sets neither.
 //
 // Every scenario runs once on a healthy stack. Then the crash proof, per entry of CRASHES and per signal: the worker (or
 // the API) is started holding mid-step, after an effect and before what records it, that entry's scenarios (its tag)
@@ -23,9 +31,10 @@
 // needs vector-turn evidence of the session user's, and runLearningDriftPanel starts once a week, so a second signal's
 // case would read `existing: true`.)
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { randomBytes } from 'node:crypto'
+import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { connect, createServer, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { Client } from 'pg'
 import { fakeCli } from '../packages/llm/src/lib/cli/testing/crash-harness.js'
 import { fixtureModelDirectory } from '../packages/core/src/lib/learning/embedding-model.fixture.js'
 import type { Seeded } from '../packages/functions/test/scenarios/seed.fixture.js'
@@ -72,7 +81,8 @@ function dbHold(target: string, fate: 'before' | 'after') {
  */
 type Hold = { env: Record<string, string>; held: (out: string) => boolean; close?: () => void; after?: Record<string, string>; runs?: Record<string, string>
   group?: { pidFile: string; when: 'before' | 'after' }; check?: (out: string, killed: Set<number>, next: string) => string | undefined }
-type Crash = { tag: string; victim: 'worker' | 'api'; signals?: ('SIGKILL' | 'SIGTERM')[]; hold: () => Hold }
+const SIGNALS = ['SIGKILL', 'SIGTERM'] as const
+type Crash = { tag: string; victim: 'worker' | 'api'; signals?: (typeof SIGNALS[number])[]; hold: () => Hold }
 const pausedAfter = (step: string, check?: Hold['check']) => (): Hold => ({ env: { LEARNER_FAULT_PAUSE_AFTER_STEP_RPC: `${step}:600000` }, held: (out) => /workflow-step-pause/.test(out), check })
 const heldDecision = (fate: 'before' | 'after') => (): Hold => {
   const hop = dbHold(url!, fate)
@@ -163,7 +173,58 @@ if (await fetch(`${BASE}/api/health`).then(() => true, () => false)) {
   process.exit(2)
 }
 
-const WORK = join('/var/tmp/learner-scenarios', `${Date.now()}`)
+
+const only = [...(flag('--flows') ? ['--flows', flag('--flows')!] : []), ...(flag('--features') ? ['--features', flag('--features')!] : [])]
+// The crash cases to run, each `tag:SIGNAL` (a tag alone names its signals), and `stall-check`.
+const crashes = (flag('--crash')?.split(',').filter(Boolean) ?? (only.length || args.includes('--no-crash') ? [] : [...CRASHES.map((c) => c.tag), 'stall-check']))
+  .flatMap((name) => { const crash = CRASHES.find((c) => c.tag === name); return crash ? (crash.signals ?? SIGNALS).map((signal) => `${name}:${signal}`) : [name] })
+const started = Date.now()
+const seconds = (since: number) => `${Math.round((Date.now() - since) / 1000)} s`
+
+// The lanes: the crash cases dealt out in turn, each lane this script again (`--lane`) with a stack of its own on the
+// next port and a copy of the migrated database, dropped after. The first lane has DATABASE_URL and the plain run,
+// which counts as its first case.
+const lanes = args.includes('--lane') ? 1 : Math.max(1, Math.min(Number(flag('--lanes') ?? 4), crashes.length))
+if (lanes > 1) {
+  await migrate(url)
+  const migrated = seconds(started)
+  const copies = Array.from({ length: lanes - 1 }, (_, i) => `${database.slice(0, -5)}_lane${i + 1}_test`)
+  const admin = new Client({ connectionString: url.replace(/\w+$/, 'postgres') })
+  await admin.connect()
+  let failed: string[] = []
+  const summary: string[][] = []
+  try {
+    for (const copy of copies) {
+      await admin.query(`DROP DATABASE IF EXISTS ${copy} WITH (FORCE)`)
+      await admin.query(`CREATE DATABASE ${copy} TEMPLATE ${database}`)
+    }
+    // One sign-in key for every lane's server and runner: `pikku dev` would each write the checkout's first one.
+    const VIRTUAL_USER_SIGNING_KEY = generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')
+    const procs = Array.from({ length: lanes }, (_, i) => Bun.spawn(
+      ['bun', import.meta.path, '--lane', ...(i ? ['--no-plain'] : only), '--crash', crashes.filter((_, n) => (n + 1) % lanes === i).join(',')],
+      { env: { ...process.env, VIRTUAL_USER_SIGNING_KEY, LEARNER_PORT: String(PORT + i), DATABASE_URL: i ? url.replace(/\w+$/, copies[i - 1]!) : url }, stdout: 'pipe', stderr: 'inherit' }))
+    killOnInterrupt(() => { for (const proc of procs) proc.kill() })
+    await Promise.all(procs.map(async (proc, i) => {
+      let out = ''
+      const text = new TextDecoder()
+      await proc.stdout.pipeTo(new WritableStream({ write(chunk) { out += text.decode(chunk, { stream: true }); process.stdout.write(chunk) } }))
+      const results = out.match(/^(ok  |FAIL) .* \(\d+ s\)$/gm) ?? []
+      summary[i] = results.map((line) => `${line}  [lane ${i + 1}]`)
+      if (await proc.exited !== 0) failed.push(`lane ${i + 1} (port ${PORT + i}) exited ${proc.exitCode}`)
+    }))
+  } catch (error) {
+    failed = [(error as Error).message]
+  } finally {
+    for (const copy of copies) await admin.query(`DROP DATABASE IF EXISTS ${copy} WITH (FORCE)`).catch((error) => console.log(`scenarios: ${copy} was not dropped: ${(error as Error).message}`))
+    await admin.end()
+  }
+  console.log(`\n${summary.flat().join('\n')}`)
+  for (const line of failed) console.log(`FAIL ${line}`)
+  console.log(`scenarios: ${lanes} lanes in ${seconds(started)} (migrate ${migrated})`)
+  process.exit(failed.length ? 1 : 0)
+}
+
+const WORK = join('/var/tmp/learner-scenarios', `${Date.now()}-${PORT}`)
 for (const dir of ['home', 'uploads', 'attempts', 'runtime']) mkdirSync(join(WORK, dir), { recursive: true })
 // The embedding model is a fixture file (the words the index case archives), read by the real runtime.
 fixtureModelDirectory(join(WORK, 'embedding-model'), ['scenario', 'question', 'answer', 'about', 'tide', 'tables', '.', '1', '2'])
@@ -176,7 +237,9 @@ const ENV: Record<string, string | undefined> = {
   LEARNER_TRANSCRIPT_UPLOAD_ROOT: join(WORK, 'uploads'), LEARNER_LLM_ATTEMPT_DIR: join(WORK, 'attempts'), LEARNER_RUNTIME_DIRECTORY: join(WORK, 'runtime'),
   LEARNING_PAUSE_FILE: join(WORK, 'no-pause'), LEARNER_LANGFUSE_ENV_FILE: join(WORK, 'no-langfuse.env'), LEARNER_ATTEMPT_POLL_MS: '100',
   LEARNER_POOL_MAX: '6', LEARNER_BOSS_POOL_MAX: '3', PIKKU_MAX_CPUS: process.env.PIKKU_MAX_CPUS ?? '2',
+  PIKKU_WORKFLOW_STEP_LEASE_MS: process.env.PIKKU_WORKFLOW_STEP_LEASE_MS ?? '15000', LEARNER_WORKFLOW_RECOVERY_MS: process.env.LEARNER_WORKFLOW_RECOVERY_MS ?? '3000',
   // No paid CLI ever runs here: `claude` and `codex` fail every call.
+  VIRTUAL_USER_SIGNING_KEY: process.env.VIRTUAL_USER_SIGNING_KEY,
   CLAUDE_CLI_BIN: '/bin/false', CODEX_CLI_BIN: '/bin/false', AGY_CLI_BIN: '/bin/false', LEARNING_ANTHROPIC_LOG_ROOT: join(WORK, 'home/.claude/projects'),
 }
 
@@ -212,6 +275,7 @@ const runScenarios = (filters: string[], runs: Record<string, string> = {}) => {
 }
 /** One case: `body` passes, or its failure (a check's or an exception) is reported; then nothing of it is left running. */
 const runCase = async (name: string, body: (cleanup: (fn: () => unknown) => void) => Promise<string | undefined>) => {
+  const began = Date.now()
   const cleanups: (() => unknown)[] = []
   let failed: string | undefined
   try {
@@ -226,23 +290,21 @@ const runCase = async (name: string, body: (cleanup: (fn: () => unknown) => void
     if (down(worker)) await startWorker()
   }
   if (failed) console.log(`FAIL ${name}: ${failed}`)
-  outcomes.push({ name, ok: !failed })
+  outcomes.push({ name: `${name} (${seconds(began)})`, ok: !failed })
 }
 
 killOnInterrupt()
 const outcomes: { name: string; ok: boolean }[] = []
 try {
-  await migrate(url)
+  if (!args.includes('--lane')) await migrate(url)
   await startApi()
   await startWorker()
+  outcomes.push({ name: `stack up (${seconds(started)})`, ok: true })
 
-  const only = [...(flag('--flows') ? ['--flows', flag('--flows')!] : []), ...(flag('--features') ? ['--features', flag('--features')!] : [])]
   // The grading cases need a worker on the fake model: only their crash cases run them.
-  const plain = await runScenarios([...only, '--exclude-tags', 'graded,stall-check']).done
-  outcomes.push({ name: 'scenarios', ok: plain.code === 0 })
+  if (!args.includes('--no-plain')) await runCase('scenarios', async () => (await runScenarios([...only, '--exclude-tags', 'graded,stall-check']).done).code === 0 ? undefined : 'a scenario failed')
 
-  const crashes = flag('--crash')?.split(',') ?? (only.length || args.includes('--no-crash') ? [] : [...CRASHES.map((c) => c.tag), 'stall-check'])
-  for (const crash of CRASHES.filter((c) => crashes.includes(c.tag))) for (const signal of crash.signals ?? ['SIGKILL', 'SIGTERM'] as const) {
+  for (const crash of CRASHES) for (const signal of SIGNALS.filter((s) => crashes.includes(`${crash.tag}:${s}`))) {
     await runCase(`${crash.tag} ${signal}`, async (cleanup) => {
       // A victim that holds the step after its effect, before what records it, for 10 minutes.
       const start = crash.victim === 'api' ? startApi : startWorker
@@ -271,7 +333,7 @@ try {
   })
 } catch (error) {
   console.log(`FAIL stack: ${(error as Error).message} (logs: ${WORK})`)
-  outcomes.push({ name: 'stack', ok: false })
+  outcomes.push({ name: `stack (${seconds(started)})`, ok: false })
 } finally {
   await stop(worker)
   await stop(api)

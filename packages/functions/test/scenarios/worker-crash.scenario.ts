@@ -14,7 +14,7 @@ export const workerCrashScenario = pikkuScenario({
   func: async (_services, _data, { scenario, virtualUsers }) => {
     if (!virtualUsers?.operator || !virtualUsers.otherOperator) throw new Error('workerCrashScenario needs the operator and otherOperator virtual users: run it with `bun scripts/scenarios.ts`')
     const probe = await scenario.do('starts a worker probe', 'startLearningWorkerProbe', { delay: '5s' }, { virtualUser: virtualUsers.operator })
-    // A killed worker's step is re-run once its lease lapses (60 s) and a recovery pass sees it.
+    // A killed worker's step is re-run once its lease lapses (60 s; 15 s on the runner's servers) and a recovery pass sees it.
     // The probe has no owner: another operator reads it.
     const done = await scenario.expectEventually('another operator sees the probe complete on its own', 'getLearningWorkerProbe', { runId: probe.runId },
       (r) => r.status === 'completed' || r.status === 'failed', { virtualUser: virtualUsers.otherOperator, within: '5m', interval: '2s' })
