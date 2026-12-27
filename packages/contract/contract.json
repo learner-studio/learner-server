@@ -119,7 +119,7 @@
             "type": "string",
             "enum": [
               "foundation-first-v1",
-              "task-teaching-v2"
+              "task-teaching-v3"
             ]
           },
           "durationMs": {
@@ -490,7 +490,7 @@
                 "type": "string",
                 "enum": [
                   "foundation-first-v1",
-                  "task-teaching-v2"
+                  "task-teaching-v3"
                 ]
               },
               "durationMs": {
@@ -561,7 +561,7 @@
           },
           "promptRevision": {
             "type": "string",
-            "const": "task-teaching-v2"
+            "const": "task-teaching-v3"
           },
           "outcomeVersion": {
             "type": "string",
