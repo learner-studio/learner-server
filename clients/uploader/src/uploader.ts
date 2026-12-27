@@ -26,6 +26,11 @@ export interface UploaderOptions {
   rpc: LearnerClient
   clientId: string
   roots: Partial<Record<Provider, string>>
+  /**
+   * Claude desktop's `local-agent-mode-sessions` folder. Each Cowork session keeps Claude Code
+   * transcripts under its own `<id>/<id>/local_<id>/.claude/projects`; every one is a further claude root.
+   */
+  coworkDir?: string
   stateDir: string
   /** Chunk ceiling (bytes); the server caps at TRANSCRIPT_UPLOAD_MAX_BYTES. */
   maxChunkBytes?: number
@@ -100,22 +105,28 @@ async function loadState(dir: string, clientId: string): Promise<{ state: State;
 interface LocalFile { provider: Provider; path: string; abs: string; size: number; mtimeMs: number }
 
 /** Every `.jsonl` under the provider roots, most recently written first (live sessions go before backfill). */
-async function scan(roots: UploaderOptions['roots']): Promise<{ files: LocalFile[]; skipped: number; unreadable: Set<Provider> }> {
+async function scan({ roots, coworkDir }: Pick<UploaderOptions, 'roots' | 'coworkDir'>): Promise<{ files: LocalFile[]; skipped: number; unreadable: Set<Provider> }> {
   const files: LocalFile[] = []
   const unreadable = new Set<Provider>()
+  const seen = new Set<string>()
   let skipped = 0
   for (const provider of ['claude', 'codex'] as const) {
-    const root = roots[provider]
-    if (!root) continue
-    // An unreadable (or not yet created) root lists nothing, but its files are not gone: keep their offsets.
-    const entries = await readdir(root, { recursive: true, withFileTypes: true }).catch(() => { unreadable.add(provider); return [] })
-    for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue
-      const abs = join(entry.parentPath, entry.name)
-      const path = relative(root, abs).split(sep).join('/')
-      if (!UploadTranscriptInput.shape.path.safeParse(path).success) { skipped++; continue }
-      const info = await stat(abs).catch(() => null)
-      if (info) files.push({ provider, path, abs, size: info.size, mtimeMs: info.mtimeMs })
+    const dirs = roots[provider] ? [roots[provider]] : []
+    // Found again on every pass, so a new Cowork session is picked up. Its `audit.jsonl` sits outside the root.
+    if (provider === 'claude' && coworkDir) dirs.push(...(await Array.fromAsync(new Bun.Glob('*/*/local_*/.claude/projects').scan({ cwd: coworkDir, dot: true, onlyFiles: false, absolute: true })).catch(() => [])).sort())
+    for (const root of dirs) {
+      // An unreadable (or not yet created) root lists nothing, but its files are not gone: keep their offsets.
+      const entries = await readdir(root, { recursive: true, withFileTypes: true }).catch(() => { unreadable.add(provider); return [] })
+      for (const entry of entries) {
+        if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue
+        const abs = join(entry.parentPath, entry.name)
+        const path = relative(root, abs).split(sep).join('/')
+        if (!UploadTranscriptInput.shape.path.safeParse(path).success) { skipped++; continue }
+        // The path is the file's name on the server: the same one under a second root is not a second file.
+        if (seen.has(key(provider, path))) continue
+        const info = await stat(abs).catch(() => null)
+        if (info) { seen.add(key(provider, path)); files.push({ provider, path, abs, size: info.size, mtimeMs: info.mtimeMs }) }
+      }
     }
   }
   files.sort((a, b) => b.mtimeMs - a.mtimeMs)
@@ -177,7 +188,7 @@ export async function syncOnce(options: UploaderOptions): Promise<PassResult> {
   const timeoutMs = options.timeoutMs ?? 60_000
   const { state } = await loadState(stateDir, clientId)
   const save = () => writeAtomic(statePath(stateDir), JSON.stringify(state))
-  const { files, skipped, unreadable } = await scan(options.roots)
+  const { files, skipped, unreadable } = await scan(options)
   const result: PassResult = { files: files.length, pendingFiles: 0, pendingBytes: 0, uploadedBytes: 0, chunks: 0, healed: 0, diverged: [], failed: [], skippedPaths: skipped }
   const call = async <T>(fn: () => Promise<T>): Promise<T> => { try { return await fn() } catch (e) { throw classify(e) } }
 

@@ -17,7 +17,7 @@ import { acquireLock, runUploader } from './uploader.js'
  * Settings: `$LEARNER_UPLOAD_CONFIG` (default `~/.learner/uploader.json`):
  *   { "serverUrl": "https://host/learner-api", "keyFile": "~/.learner/device-key.env", "clientId": "my-mac" }
  * `LEARNER_URL`, `LEARNER_API_KEY`, `LEARNER_CLIENT_ID`, `LEARNER_UPLOAD_STATE_DIR`,
- * `LEARNER_CLAUDE_ROOT` and `LEARNER_CODEX_ROOT` override it (`LEARNER_UPLOAD_CHUNK_BYTES`
+ * `LEARNER_CLAUDE_ROOT`, `LEARNER_CODEX_ROOT` and `LEARNER_COWORK_ROOT` override it (`LEARNER_UPLOAD_CHUNK_BYTES`
  * lowers the chunk size, for tests). The key is a
  * device key (`mint-api-key.ts --device <clientId>`) whose clientId matches.
  */
@@ -62,6 +62,8 @@ try {
     rpc: async (...call) => createLearnerClient({ baseUrl: serverUrl.replace(/\/$/, ''), apiKey: await apiKey() })(...call),
     clientId, stateDir,
     roots: { claude: expand(process.env.LEARNER_CLAUDE_ROOT ?? settings.claudeRoot ?? '~/.claude/projects'), codex: expand(process.env.LEARNER_CODEX_ROOT ?? settings.codexRoot ?? '~/.codex/sessions') },
+    // Claude desktop's Cowork sessions (macOS): their transcripts never reach ~/.claude/projects.
+    coworkDir: process.env.LEARNER_COWORK_ROOT ?? (process.platform === 'darwin' ? join(home, 'Library/Application Support/Claude/local-agent-mode-sessions') : undefined),
     ...(process.env.LEARNER_UPLOAD_CHUNK_BYTES ? { maxChunkBytes: Number(process.env.LEARNER_UPLOAD_CHUNK_BYTES) } : {}),
     intervalMs,
     once: process.argv.includes('--once'),
