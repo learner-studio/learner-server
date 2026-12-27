@@ -40,9 +40,7 @@ const HELP = `./install.sh                 asks; every answer also has a flag:
   --hook claude,agy|none       live feedback in Claude Code / Antigravity CLI on this machine
   --uploader yes|no            send this machine's Claude and Codex sessions to a server elsewhere
   --client-id ID               this machine's name on a server elsewhere (default: its host name)
-  --mac-features LIST          on a Mac, what these features of the app need (coach, capture, chats): ai-vault for chats is
-                               installed; for coach and capture you install screenpipe while setup waits (a line on stdin,
-                               or its end, skips that)
+  --mac-features chats|none    on a Mac, what the app needs to export your ChatGPT and Claude chats: installs ai-vault
 
   --yes        no questions and no confirmation
   --dry-run    show what would be done, change nothing
@@ -134,7 +132,7 @@ function questions(f: Flags): Flags {
     f.hook ??= choose('Live feedback in which CLI on this machine?', [['claude', 'Claude Code'], ['agy', 'Antigravity CLI'], ['claude,agy', 'Both'], ['none', 'None']])
     if (f.server !== 'local') f.uploader ??= choose('Send this machine\'s Claude and Codex sessions to the server?', [['yes', 'Yes'], ['no', 'No']])
   }
-  if (MAC) f['mac-features'] ??= choose('Which features of the Learner app will you use on this Mac? They need other programs.', [['none', 'None'], ['coach', 'Coaching while you talk (screenpipe)'], ['chats', 'Exporting your ChatGPT and Claude chats (ai-vault)'], ['coach,chats', 'Both']])
+  if (MAC) f['mac-features'] ??= choose('Export your ChatGPT and Claude chats from this Mac? It installs ai-vault.', [['none', 'No'], ['chats', 'Yes']])
   return f
 }
 
@@ -424,7 +422,7 @@ async function plan(f: Flags, interactive: boolean): Promise<PlanStep[]> {
   const server = m ? await serverSteps(f, m) : [], here = clientSteps(f, m, interactive)
   // Compiled, everything is inside, and only what stays on this machine needs a lasting place.
   const first = COMPILED ? [] : here.length || (m && !f['release-dir']) ? [dependencies] : []
-  return [...first, ...server, ...(COMPILED && (hookList(f.hook).length || f.uploader === 'yes') ? [program] : []), ...here, ...macToolSteps(macFeatures(f), say)]
+  return [...first, ...server, ...(COMPILED && (hookList(f.hook).length || f.uploader === 'yes') ? [program] : []), ...here, ...macToolSteps(macFeatures(f))]
 }
 
 async function approveFlag(f: Flags, interactive: boolean) {
@@ -478,7 +476,7 @@ async function json(argv: string[]) {
     }
     say = (line) => print({ event: 'log', line: line.trim() })
     sendOutputTo((line) => print({ event: 'log', line: Bun.stripANSI(line) })) // Homebrew colours its lines here too
-    const states: Partial<Record<State, string>> = { checking: 'start', ok: 'done', done: 'done', skipped: 'skipped', failed: 'failed' }
+    const states: Partial<Record<State, string>> = { checking: 'start', ok: 'done', done: 'done', failed: 'failed' }
     if (f['approve-code']) await approveFlag(f, false)
     else await runSteps(await plan(f, false), 'apply', (step, state, reason) => {
       if (states[state]) print({ event: 'step', id: step.id, state: states[state], message: state === 'ok' ? 'already in place' : reason })
