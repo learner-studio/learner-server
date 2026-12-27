@@ -101,11 +101,12 @@ const Tools = ({ steps }: { readonly steps: Setup['chatTools'] }) => <>{steps.ma
 function MachineScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
   // The release candidate's line, in place of what a choice would do: it is off and stays off.
   const testOnly = setup.candidate ? setup.helperBlocked ?? undefined : undefined
+  const flagged = setup.candidate ? <>Flag a chat to the release candidate with <code>hook:target rc</code>; it does not turn on live feedback for every session.</> : undefined
   return (<Place where={`On ${thisMachine(setup)}`}>
     <Field label="Name of this machine"><Input value={a.deviceName} spellCheck={false} autoComplete="off" onChange={(e) => set({ deviceName: e.target.value })} data-testid="setup-device-name" /></Field>
     <Hint>How the server lists it. Lowercase letters, digits and dashes.</Hint>
-    <Switch label={<Optional>Live feedback in Claude Code</Optional>} description="Adds a hook to Claude Code. Without it: no feedback while you work there." checked={a.hookClaude} onCheckedChange={(hookClaude) => set({ hookClaude })} />
-    <Switch label={<Optional>Live feedback in Antigravity CLI</Optional>} description="Adds a hook to Antigravity CLI. Without it: no feedback while you work there." checked={a.hookAgy} onCheckedChange={(hookAgy) => set({ hookAgy })} />
+    <Switch label={<Optional>Live feedback in Claude Code</Optional>} description={flagged ?? 'Adds a hook to Claude Code. Without it: no feedback while you work there.'} disabled={setup.candidate} checked={a.hookClaude && !setup.candidate} onCheckedChange={(hookClaude) => set({ hookClaude })} />
+    <Switch label={<Optional>Live feedback in Antigravity CLI</Optional>} description={flagged ?? 'Adds a hook to Antigravity CLI. Without it: no feedback while you work there.'} disabled={setup.candidate} checked={a.hookAgy && !setup.candidate} onCheckedChange={(hookAgy) => set({ hookAgy })} />
     {a.server !== 'local' && <Switch label={<Optional>Send Claude and Codex sessions to the server</Optional>} description={testOnly ?? 'They go only to your server. Without it: the server cannot see what you learned in them.'} disabled={setup.candidate} checked={a.uploader && !setup.candidate} onCheckedChange={(uploader) => set({ uploader })} />}
     {setup.os === 'macos' && <>
       <Switch label={<Optional>Coaching while you talk</Optional>} description={setup.helperBlocked ?? 'Times how long you talk without a pause and cues you at 30 and 60 seconds. macOS asks to use the microphone. Without it: no cues. You can turn it off in Settings.'} disabled={Boolean(setup.helperBlocked)} checked={a.coaching} onCheckedChange={(coaching) => set({ coaching })} />
