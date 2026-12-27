@@ -136,7 +136,7 @@ function questions(f: Flags): Flags {
     if (f.server !== 'local') f.uploader ??= choose('Send this machine\'s Claude and Codex sessions to the server?', [['yes', 'Yes'], ['no', 'No']])
   }
   if (MAC && f['mac-features'] === undefined) {
-    const imports = choose('Import the data exports you request from ChatGPT and Claude on this Mac? It installs ai-vault: no browser, no sign-in.', [['imports', 'Yes'], ['', 'No']])
+    const imports = choose('Import the data exports you request from ChatGPT and Claude on this Mac? It installs ai-vault: no browser, no sign-in.', [['', 'No'], ['imports', 'Yes']])
     const chats = choose('Also fetch new chats every hour with your browser sign-in? ai-vault then signs in to ChatGPT and Claude as you, with cookies copied from your browser and kept in ~/.ai-vault. '
       + "Automated access is against both providers' consumer terms: your accounts are at your own risk.", [['', 'No'], ['chats', 'Yes']])
     f['mac-features'] = [imports, chats].filter(Boolean).join(',') || 'none'
