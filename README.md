@@ -100,6 +100,13 @@ what differs, and a newer checkout upgrades the server.
 - **The server** needs Linux with systemd and Postgres 17. A missing system
   package is reported with the command that installs it, not installed for you. It
   runs the standalone build from `/opt/learner`, with settings in `/etc/learner`.
+- **Hindsight comes with it**: the local vector store behind the semantic index,
+  as the unit `learner-hindsight` on 127.0.0.1:18925. The installer builds its
+  runtime on the server with [uv](https://docs.astral.sh/uv/) and fetches its
+  130 MB embedding model then, not at first use; it runs offline afterwards. It
+  takes 2.1 GB of disk and 0.6 GB of memory, needs 3 GB free to build, and keeps
+  its vectors in a database `hindsight` on the server's own Postgres, which needs
+  pgvector (Debian 13: `postgresql-17-pgvector`).
 - **Over SSH**, your own configuration and known hosts apply; an unknown host key stops it.
 - **nginx is yours**: for a public URL the server gets ready files in
   `/etc/learner/nginx`, and the installer says where to include them. The web app

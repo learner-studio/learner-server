@@ -16,6 +16,8 @@ import type { Component } from './index.js'
 
 const UNIT = 'learner-hindsight', PORT = 18925, LINK = '/opt/learner-hindsight', HOME = '/var/lib/learner-hindsight', ENV = `${ETC}/hindsight.env`
 const READER = 'learner_vectors'
+/** GB free that a build needs: a build is 2.1 GB, and the one it replaces stays until the new one is healthy. */
+const DISK = 3
 /** The snapshot of the embedding model the server's tokenizer is pinned to (LEARNING_BGE_TOKENIZER). */
 export const MODEL = { id: 'BAAI/bge-small-en-v1.5', revision: '5c38ec7c405ec4b44b94cc5a9bb96e735b38267a' }
 const MODEL_DIR = `${HOME}/cache/huggingface/hub/models--${MODEL.id.replace('/', '--')}`
@@ -47,7 +49,7 @@ function asReader(url: string | undefined, sql: string) {
 
 export const hindsight: Component = {
   name: 'Hindsight',
-  cost: 'COST',
+  cost: '2.1 GB of disk, 0.6 GB of memory while it runs, and a download of its Python packages and a 130 MB embedding model: under a minute on a fast line, several on a slow one',
   ships: [
     'vendor/hindsight', 'deploy/hindsight', 'deploy/systemd/learner-hindsight.service',
     // What the server runs with Hindsight's Python (repoRoot in packages/core).
@@ -104,7 +106,7 @@ export const hindsight: Component = {
       {
         title: 'the Hindsight runtime, built here from the release (Python and its packages; the one that runs stays)',
         ok: () => built(buildDir(release)),
-        run: () => sh(alone('bash', join(release, 'deploy/hindsight/install.sh'), '--build')),
+        run: () => sh(alone('bash', join(release, 'deploy/hindsight/install.sh'), '--build')).catch(() => { throw new Error('its runtime could not be built (see above); a Hindsight that ran before still runs') }),
       },
       {
         title: `the embedding model ${MODEL.id}, in ${HOME}/cache`,
@@ -150,5 +152,3 @@ ref = pathlib.Path('${MODEL_DIR}/refs/main'); ref.parent.mkdir(exist_ok=True); r
     ]
   },
 }
-/** GB free that a build needs: the runtime and, while it is built, the packages it unpacks. */
-const DISK = 4
