@@ -59,7 +59,8 @@ final class VaultExport: Sendable {
         case failed(String)
     }
 
-    static let loginExpiredPattern = "Authentication failed|cookies appear to be expired|Organization ID not available|API request failed: 40[13]"
+    /// "configured": nobody has signed in yet, which the same sign-in fixes.
+    static let loginExpiredPattern = "No providers configured|is not configured|Authentication failed|cookies appear to be expired|Organization ID not available|API request failed: 40[13]"
     static let rateLimitPattern = "API request failed: 429"
     /// No network (the Mac asleep or offline). ai-vault then also prints "Authentication
     /// failed", which must not read as an expired login: it is checked first and retried.

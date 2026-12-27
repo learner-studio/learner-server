@@ -23,7 +23,9 @@ use std::sync::{Arc, Mutex};
 
 const FILE: &str = "setup.json";
 const LOG_LINES: usize = 300;
-/// Why the coaching cannot be chosen on a Mac whose app was built without the helper.
+/// What the chat export needs on this Mac.
+const CHAT_TOOLS: [&str; 2] = ["--mac-features", "chats"];
+/// Why the helper's features cannot be chosen on a Mac whose app was built without the helper.
 const NO_HELPER: &str = "Not in this build of the app.";
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
@@ -68,6 +70,7 @@ pub struct Answers {
     pub hook_agy: bool,
     pub uploader: bool,
     pub coaching: bool,
+    pub chats: bool,
 }
 
 impl Default for Answers {
@@ -86,6 +89,7 @@ impl Default for Answers {
             hook_agy: false,
             uploader: true,
             coaching: false,
+            chats: false,
         }
     }
 }
@@ -146,7 +150,15 @@ impl Answers {
             f.extend(self.without.iter().map(|id| format!("--without-{id}")));
             f.extend(self.with.iter().map(|id| format!("--with-{id}")));
         }
+        if self.chats {
+            f.extend(CHAT_TOOLS.map(str::to_string));
+        }
         f
+    }
+
+    /// Whether `learner-setup` has anything to do.
+    fn installs(&self) -> bool {
+        self.server != Where::Existing || self.chats
     }
 
     /// The server's URL when `learner-setup` does not name one.
@@ -173,6 +185,9 @@ impl Answers {
         if self.coaching {
             then.push("Turn on coaching while you talk; macOS then asks to use the microphone".into());
         }
+        if self.chats {
+            then.push("Export your ChatGPT and Claude chats every hour and send them to the server".into());
+        }
         then
     }
 }
@@ -181,8 +196,8 @@ impl Answers {
 #[serde(rename_all = "camelCase", default)]
 struct Saved {
     screen: Screen,
-    /// Coaching on or off, as chosen in this run of setup: applied once, when paired.
-    coaching: Option<bool>,
+    /// The helper's features were chosen in this run of setup: applied once, when paired.
+    features: bool,
     answers: Answers,
     /// The parts (ids) this server was set up without, as its last plan said.
     left_out: Vec<String>,
@@ -348,6 +363,8 @@ struct State {
     work: Work,
     /// None: not known yet.
     offers: Option<Offers>,
+    /// What `CHAT_TOOLS` would install, each with its full text.
+    chat_tools: Vec<Step>,
     approval: Approval,
     /// Raised by every new plan or run: an older one's result is dropped.
     turn: u64,
@@ -377,10 +394,11 @@ pub struct WizardView {
     screen: Screen,
     answers: Answers,
     os: &'static str,
-    coaching_blocked: Option<&'static str>,
+    helper_blocked: Option<&'static str>,
     installed: bool,
     left_out: Vec<String>,
     offers: Option<Offers>,
+    chat_tools: Vec<Step>,
     work: Work,
     afterwards: Vec<String>,
     approval: Approval,
@@ -427,6 +445,12 @@ fn offer(server: &str) -> Offer {
     serde_json::from_value(reply).unwrap_or_default()
 }
 
+/// The steps of a dry run's answer.
+fn steps(reply: &Value) -> Vec<Step> {
+    let text = |s: &Value, k: &str| s[k].as_str().unwrap_or_default().to_string();
+    reply["steps"].as_array().into_iter().flatten().map(|s| Step { id: text(s, "id"), title: text(s, "title"), detail: text(s, "detail"), ..Step::default() }).collect()
+}
+
 type Plan = Result<(Vec<Step>, Vec<String>), String>;
 
 /// The plan: (steps, notes), or why there is none; and the parts the server was set up without,
@@ -437,7 +461,9 @@ fn plan(answers: &Answers) -> (Plan, Option<Vec<String>>) {
         let found = rpc::check_server(&answers.existing_url)
             .map(|_| Default::default())
             .map_err(|e| format!("No Learner server answers at {} ({e}). Check the URL and that the server runs, then try again.", answers.existing_url));
-        return (found, None);
+        if found.is_err() || !answers.installs() {
+            return (found, None);
+        }
     }
     let reply = match dry_run(&answers.flags()) {
         Ok(reply) => reply,
@@ -445,13 +471,10 @@ fn plan(answers: &Answers) -> (Plan, Option<Vec<String>>) {
     };
     let parts = serde_json::from_value::<Offer>(reply.clone()).unwrap_or_default().parts;
     let left_out = parts.iter().any(|p| !p.state.is_empty()).then(|| parts.into_iter().filter(|p| p.state == "leftOut").map(|p| p.id).collect());
-    let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
     if reply["ok"] != Value::Bool(true) {
-        return (Err(text(&reply, "problem")), left_out);
+        return (Err(reply["problem"].as_str().unwrap_or_default().to_string()), left_out);
     }
-    let list = |k: &str| reply.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
-    let steps = list("steps").iter().map(|s| Step { id: text(s, "id"), title: text(s, "title"), detail: text(s, "detail"), ..Step::default() }).collect();
-    (Ok((steps, list("notes").iter().filter_map(Value::as_str).map(str::to_string).collect())), left_out)
+    (Ok((steps(&reply), serde_json::from_value(reply["notes"].clone()).unwrap_or_default())), left_out)
 }
 
 impl Core {
@@ -461,10 +484,11 @@ impl Core {
             screen: s.saved.screen,
             answers: s.saved.answers.clone(),
             os: std::env::consts::OS,
-            coaching_blocked: (!native::available()).then_some(NO_HELPER),
+            helper_blocked: (!native::available()).then_some(NO_HELPER),
             installed: s.saved.installed,
             left_out: s.saved.left_out.clone(),
             offers: s.offers.clone(),
+            chat_tools: s.chat_tools.clone(),
             work: s.work.clone(),
             afterwards: s.saved.answers.afterwards(),
             approval: s.approval.clone(),
@@ -502,6 +526,7 @@ impl Core {
     pub fn wizard_next(self: &Arc<Self>, answers: Answers) -> Result<(), String> {
         let mut answers = answers.trimmed();
         answers.coaching &= native::available();
+        answers.chats &= native::available();
         let mut s = self.wizard.0.lock().unwrap();
         if let Some(why) = answers.problem(s.saved.screen) {
             return Err(why.into());
@@ -515,7 +540,7 @@ impl Core {
         let offers = s.offers.clone();
         self.wizard_save(&mut s, |v| {
             if v.screen == Screen::Machine {
-                v.coaching = native::available().then_some(answers.coaching);
+                v.features = native::available();
             }
             v.answer(answers, offers.as_ref());
             v.screen = to;
@@ -554,7 +579,8 @@ impl Core {
         self.wizard_offers();
         self.wizard_save(&mut self.wizard.0.lock().unwrap(), |v| {
             v.screen = Screen::Server;
-            v.answers.coaching = native::coaching();
+            v.answers.coaching = native::has("coach");
+            v.answers.chats = native::has("chats");
         })
     }
 
@@ -566,7 +592,7 @@ impl Core {
         }
         self.wizard_save(&mut s, |v| {
             v.screen = Screen::Done;
-            v.coaching = None;
+            v.features = false;
         })?;
         drop(s);
         self.cancel_pairing();
@@ -579,6 +605,11 @@ impl Core {
         std::thread::spawn(move || {
             let offers = Offers { ssh: offer("ssh"), existing: offer("existing"), local: offer("local") };
             core.wizard.0.lock().unwrap().offers = Some(offers);
+            if cfg!(target_os = "macos") {
+                let flags = ["--server", "skip", "--hook", "none", "--uploader", "no"].into_iter().chain(CHAT_TOOLS).map(str::to_string);
+                let tools = dry_run(&flags.collect::<Vec<_>>()).map(|reply| steps(&reply)).unwrap_or_default();
+                core.wizard.0.lock().unwrap().chat_tools = tools;
+            }
         });
     }
 
@@ -623,7 +654,7 @@ impl Core {
             return Ok(());
         }
         let answers = s.saved.answers.clone();
-        if answers.server == Where::Existing {
+        if !answers.installs() {
             drop(s);
             self.request_pairing(&answers.url(), &answers.device_name);
             return Ok(());
@@ -643,7 +674,7 @@ impl Core {
             let saved = match &result {
                 Ok(url) => core.wizard_save(&mut s, |v| {
                     v.running = false;
-                    v.installed = true;
+                    v.installed = answers.server != Where::Existing;
                     v.left_out.retain(|id| answers.without.contains(id));
                     v.screen = Screen::Pair;
                     v.url = url.clone();
@@ -738,12 +769,15 @@ impl Core {
     /// Paired. Saved before the pairing's own progress goes, so a kill between them resumes it.
     pub fn wizard_paired(&self) {
         let mut s = self.wizard.0.lock().unwrap();
-        if let Some(Err(why)) = s.saved.coaching.map(native::set_coaching) {
-            eprintln!("setup: coaching: {why}");
+        if s.saved.features {
+            let a = &s.saved.answers;
+            if let Err(why) = native::choose(&[("coach", a.coaching), ("chats", a.chats)]) {
+                eprintln!("setup: the macOS helper: {why}");
+            }
         }
         let done = self.wizard_save(&mut s, |v| {
             v.screen = Screen::Done;
-            v.coaching = None;
+            v.features = false;
         });
         if let Err(why) = done {
             eprintln!("setup: {why}");
@@ -766,7 +800,7 @@ mod tests {
     }
 
     #[test]
-    fn the_coaching_choice_is_applied_once_when_paired() {
+    fn the_helper_choices_are_applied_once_when_paired() {
         std::env::set_var("LEARNER_NATIVE_BIN", "/bin/sh"); // any program there is: only the choice is tested
         let dir = tempfile::tempdir().unwrap();
         let store = crate::store::Store::at(dir.path().into());
@@ -775,15 +809,15 @@ mod tests {
         let mut s = core.wizard.0.lock().unwrap();
         core.wizard_save(&mut s, |v| v.screen = Screen::Machine).unwrap();
         drop(s);
-        core.wizard_next(Answers { coaching: true, ..ssh() }).unwrap();
-        assert!(!native::coaching(), "nothing is on before pairing");
+        core.wizard_next(Answers { coaching: true, chats: true, ..ssh() }).unwrap();
+        assert!(!native::has("coach") && !native::has("chats"), "nothing is on before pairing");
         core.wizard_paired();
-        assert!(native::coaching());
+        assert!(native::has("coach") && native::has("chats"));
         // Switched off elsewhere, then paired again without setup: it stays off.
-        native::set_coaching(false).unwrap();
+        native::choose(&[("coach", false)]).unwrap();
         core.wizard_pairing("https://learner.example.org/learner-api", "laptop");
         core.wizard_paired();
-        assert!(!native::coaching());
+        assert!(!native::has("coach") && native::has("chats"));
     }
 
     #[test]
@@ -803,6 +837,14 @@ mod tests {
         let chosen = Answers { without: vec!["growthbook".into()], with: vec!["hindsight".into()], ..ssh() };
         assert_eq!(said(chosen.clone()), ["--without-growthbook", "--with-hindsight"]);
         assert!(said(Answers { server: Where::Existing, ..chosen }).is_empty());
+    }
+
+    #[test]
+    fn the_chat_export_has_its_tools_installed_even_when_the_server_already_runs() {
+        let existing = Answers { server: Where::Existing, ..ssh() };
+        assert!(!existing.installs() && !existing.flags().contains(&"--mac-features".to_string()));
+        let chats = Answers { chats: true, ..existing };
+        assert!(chats.installs() && chats.flags().ends_with(&CHAT_TOOLS.map(str::to_string)));
     }
 
     #[test]

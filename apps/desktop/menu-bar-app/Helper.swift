@@ -136,6 +136,8 @@ struct HelperState: Encodable, Equatable {
     }
 
     var features: [String]
+    /// Left out until it was checked, and without a feature that needs it.
+    var screenpipe: String?
     var capture: Capture?
     var coach: Coach?
     var wristband: Wristband?
@@ -310,6 +312,7 @@ final class HelperApp: NSObject, NSApplicationDelegate {
     private let trials: TrialRelay
     private let log = Log("Helper")
     private var features: Set<HelperFeature>?
+    private var screenpipe: ScreenpipeAccess?
     private var capture: HelperState.Capture?
     private var counts = HelperState.Trials()
     private var problems: [Problem] = []
@@ -393,9 +396,11 @@ final class HelperApp: NSObject, NSApplicationDelegate {
             VaultExport.shared.onFinished = { [link] in link.send("chats", ["summary": VaultExport.shared.lastSummary]) }
         }
         let watchCapture = wanted.contains(.capture)
+        let needsScreenpipe = watchCapture || wanted.contains(.coach)
         let logged = Locked((capture: CaptureState.unknown, problems: [Problem]()))
         status = Job("Status", period: 8, backoff: Backoff(base: 8, max: 60), quiet: true) { [weak self] _ in
             guard let self else { return .idle }
+            let access = needsScreenpipe ? StatusProbe.access() : nil
             let seen = watchCapture ? StatusProbe.screenpipe() : nil
             let pid = watchCapture ? NSRunningApplication.runningApplications(withBundleIdentifier: "screenpi.pe").first?.processIdentifier : nil
             if watchCapture, let v = CaptureEnvironment.installedAppVersion() { CaptureEnvironment.screenpipeAppVersion = v }
@@ -407,6 +412,8 @@ final class HelperApp: NSObject, NSApplicationDelegate {
             logged.value = now
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    if access != self.screenpipe, let access { self.log.info("screenpipe access: \(access.rawValue)") }
+                    self.screenpipe = access
                     if let seen {
                         ScreenpipeSignIn.ensureSkipped(pid: pid)
                         self.capture = .init(seen, version: CaptureEnvironment.screenpipeVersion, phase: CaptureEnvironment.capturePhase)
@@ -429,7 +436,7 @@ final class HelperApp: NSObject, NSApplicationDelegate {
     /// Sends the state when it differs from the last one sent.
     private func push() {
         guard let features, !quitting else { return }
-        var s = HelperState(features: features.map(\.rawValue).sorted(), capture: capture, trials: counts,
+        var s = HelperState(features: features.map(\.rawValue).sorted(), screenpipe: screenpipe?.rawValue, capture: capture, trials: counts,
                             settings: CoachSettings.shared.helperSettings,
                             problems: problems.map { .init(source: $0.source, text: $0.text, waiting: $0.waiting) })
         if features.contains(.coach) {

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 // MARK: - Status
@@ -7,6 +8,20 @@ enum CaptureState: Equatable {
     case unknown, recording
     case degraded(String)
     case stopped(String)
+}
+
+/// `screenpipe` in the state event. The user installs and runs it; the app tells them when
+/// one of these is not `ok`.
+enum ScreenpipeAccess: String {
+    case ok, notInstalled = "not_installed", notRunning = "not_running", notReading = "not_reading"
+
+    /// `read` and `health` are HTTP statuses, 0 for no answer. A busy database alone is not a
+    /// screenpipe that is down.
+    init(read: Int, health: Int, installed: Bool) {
+        if read == 401 || read == 403 { self = .notReading }
+        else if read != 0 || health != 0 { self = .ok }
+        else { self = installed ? .notRunning : .notInstalled }
+    }
 }
 
 struct Problem: Equatable {
@@ -71,6 +86,13 @@ enum StatusProbe {
         Job.all.compactMap { j in j.problem.map { Problem(source: j.name, text: $0) } }
             + Job.all.compactMap { j in j.waiting.map { Problem(source: j.name, text: $0, waiting: true) } }
             + (HabitEventLogger.shared.problem.map { [Problem(source: "Trials", text: $0)] } ?? [])
+    }
+
+    /// Can the features that need screenpipe use it? Asked the way the coach reads it.
+    static func access() -> ScreenpipeAccess {
+        .init(read: HTTPProbe.postJSON(screenpipeURL + "/raw_sql", ["query": "SELECT 1"]).status,
+              health: HTTPProbe.get(screenpipeURL + "/health").status,
+              installed: NSWorkspace.shared.urlForApplication(withBundleIdentifier: "screenpi.pe") != nil)
     }
 
     /// screenpipe's /health. Restarts its audio devices when it reports none active.

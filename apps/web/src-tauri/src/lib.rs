@@ -14,6 +14,7 @@ mod pairing;
 mod pikku;
 mod platform;
 mod rpc;
+mod screenpipe;
 mod store;
 mod wizard;
 
@@ -105,6 +106,7 @@ pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show(app)));
     pikku::plugins(builder)
         .plugin(platform::autostart())
+        .plugin(tauri_plugin_opener::init())
         // Closing the window keeps the app in the tray, as the menu-bar app.
         .on_window_event(|w, e| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {
@@ -113,7 +115,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            view, start_pairing, open_notification, web_session, wizard_view, wizard_next, wizard_do, native::native_status, native::native_command
+            view, start_pairing, open_notification, web_session, wizard_view, wizard_next, wizard_do, native::native_status, native::native_command,
+            screenpipe::screenpipe_open
         ])
         .manage(Core::new(store))
         .setup(move |app| {
@@ -127,10 +130,11 @@ pub fn run() {
             let open = MenuItem::with_id(app, "show", "Open Learner", true, None::<&str>)?;
             let login = platform::login_item(app.handle())?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &login, &quit])?;
             let tray = TrayIconBuilder::with_id("health")
                 .icon(red.clone())
                 .tooltip("Learner: starting")
-                .menu(&Menu::with_items(app, &[&open, &login, &quit])?)
+                .menu(&menu)
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "show" => show(app),
                     "quit" => app.exit(0),
@@ -138,6 +142,7 @@ pub fn run() {
                 })
                 .build(app)?;
             native::start(core.store.clone());
+            screenpipe::watch(app.handle(), menu, core.store.clone())?;
             core.wizard_resume();
             std::thread::spawn(move || {
                 core.run(move |v| {

@@ -84,6 +84,7 @@ it is answered for, so a crash on either side only sends a row twice, and the se
 | Field | Value |
 |---|---|
 | `features` | What `start` switched on |
+| `screenpipe` | With `coach` or `capture`, checked every 8 s: `ok`, `not_installed`, `not_running` (its port 3030 does not answer), `not_reading` (it refuses the helper: its API wants a token, and the helper has none). The app tells the user, with the way to fix it. Left out until the first check |
 | `capture` | `state` (`unknown`, `recording`, `degraded`, `stopped`), `detail`, `version`, `phase` |
 | `coach` | `level` (`quiet`, `warning`, `alert`), `talkSec` (with a warning or alert), `call`, `arm`, `listening`, `problem` |
 | `wristband` | `status` (text), `connected` |
