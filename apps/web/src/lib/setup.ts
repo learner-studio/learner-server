@@ -20,6 +20,8 @@ export interface Setup {
   answers: Answers
   os: string
   helperBlocked: string | null
+  /** The release candidate: it pairs with a server that exists and sends nothing of this machine's by itself. `helperBlocked` then says so. */
+  candidate: boolean
   installed: boolean
   /** Ids of the parts this server was set up without, once it has answered. */
   leftOut: string[]
