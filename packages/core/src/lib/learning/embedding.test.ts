@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from 'bun:test'
-import { countTokens, embedWith, EMBEDDING_DIMENSIONS, EMBEDDING_MAX_TOKENS, EMBEDDING_QUERY_INSTRUCTION, tokenize } from './embedding.js'
+import { countTokens, embedWith, EMBEDDING_DIMENSIONS, EMBEDDING_MAX_TOKENS, tokenize } from './embedding.js'
 import { fixtureVocabulary } from './embedding.fixture.js'
 
 const VOCABULARY = ['hello', 'world', ',', '!', 'cafe', 'un', '##believ', '##able', '中', '文', '[', ']', 'sep', 'ab']
@@ -19,14 +19,13 @@ test('tokenizes as the model does: lowercased, accents stripped, punctuation and
   expect(countTokens('')).toBe(2)
 })
 
-test('embeds in order: instruction in front, cut at the model limit, between [CLS] and [SEP], L2-normalised', async () => {
+test('embeds in order: cut at the model limit, between [CLS] and [SEP], L2-normalised', async () => {
   const seen: number[][] = []
-  const vectors = await embedWith((ids) => { seen.push(ids); return new Float32Array(EMBEDDING_DIMENSIONS).fill(ids.length) }, ['hello', 'world '.repeat(600)], 'hello, ')
+  const vectors = await embedWith((ids) => { seen.push(ids); return new Float32Array(EMBEDDING_DIMENSIONS).fill(ids.length) }, ['hello, hello', 'world '.repeat(600)])
   expect(seen[0]).toEqual([101, id('hello'), id(','), id('hello'), 102])
   expect(seen[1]!.length).toBe(EMBEDDING_MAX_TOKENS)
   expect([seen[1]![0], seen[1]!.at(-1)]).toEqual([101, 102])
   expect(vectors.map(vector => vector.length)).toEqual([EMBEDDING_DIMENSIONS, EMBEDDING_DIMENSIONS])
   for (const vector of vectors) expect(Math.hypot(...vector)).toBeCloseTo(1, 6)
-  expect(EMBEDDING_QUERY_INSTRUCTION).toBe('Represent this sentence for searching relevant passages: ')
   await expect(embedWith(() => new Float32Array(EMBEDDING_DIMENSIONS), ['hello'])).rejects.toThrow('zero or non-finite')
 })

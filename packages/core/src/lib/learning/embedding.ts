@@ -15,8 +15,6 @@ import { dirname, join } from 'node:path'
 
 export const EMBEDDING_MODEL = 'BAAI/bge-small-en-v1.5'
 export const EMBEDDING_DIMENSIONS = 384
-/** The instruction BGE v1.5 expects in front of a short query that searches passages. */
-export const EMBEDDING_QUERY_INSTRUCTION = 'Represent this sentence for searching relevant passages: '
 /** The model's position limit, special tokens included; longer input is cut here. */
 export const EMBEDDING_MAX_TOKENS = 512
 
@@ -115,13 +113,13 @@ export const countTokens = (text: string): number => tokenize(text).ids.length +
 export type EmbeddingModel = (ids: number[]) => Float32Array
 
 /**
- * Embeds `texts` in order with `model`: instruction + text, cut at the model's limit, [CLS] vector, L2-normalised.
+ * Embeds `texts` in order with `model`: cut at the model's limit, [CLS] vector, L2-normalised.
  * One sequence per run: on CPU that is faster than a padded batch, and the event loop gets a turn between runs.
  */
-export async function embedWith(model: EmbeddingModel, texts: string[], instruction = ''): Promise<number[][]> {
+export async function embedWith(model: EmbeddingModel, texts: string[]): Promise<number[][]> {
   const vectors: number[][] = []
   for (const text of texts) {
-    const ids = [CLS, ...tokenize(instruction + text).ids.slice(0, EMBEDDING_MAX_TOKENS - 2), SEP]
+    const ids = [CLS, ...tokenize(text).ids.slice(0, EMBEDDING_MAX_TOKENS - 2), SEP]
     const vector = model(ids)
     if (vector.length !== EMBEDDING_DIMENSIONS) throw new Error(`The embedding model returned ${vector.length} dimensions, not ${EMBEDDING_DIMENSIONS}`)
     const norm = Math.hypot(...vector)
@@ -165,8 +163,8 @@ function loadModel(): EmbeddingModel {
   }
 }
 
-/** Embeds passages (no instruction); one L2-normalised vector of EMBEDDING_DIMENSIONS per text, in order. */
+/**
+ * One L2-normalised vector of EMBEDDING_DIMENSIONS per text, in order. The one embedding there is: passages and
+ * queries alike are plain BGE vectors, with no query instruction (what the grading threshold was tuned on).
+ */
 export const embedPassages = (texts: string[]): Promise<number[][]> => embedWith(loadModel(), texts)
-
-/** Embeds search queries (BGE's query instruction applied here); L2-normalised, in order. */
-export const embedQueries = (texts: string[]): Promise<number[][]> => embedWith(loadModel(), texts, EMBEDDING_QUERY_INSTRUCTION)
