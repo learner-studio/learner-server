@@ -16,7 +16,7 @@
  * starts each wrapper in its own transient scope so a service restart leaves it running too
  * (docs/operations/reactive-grading-runbook.md, "Restarts"). Without it a restart costs a re-run, never a loss.
  */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, closeSync, accessSync, constants, readdirSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -108,6 +108,10 @@ export function wrapperAlive(dir: string): boolean {
   try { pid = Number(readFileSync(join(dir, DURABLE_PID), 'utf8').trim()) } catch { return false }
   if (!Number.isInteger(pid) || pid <= 1) return false
   try { process.kill(pid, 0) } catch { return false }
+  if (process.platform === 'darwin') { // no /proc; after a reboot the pid can be another program's
+    const ps = spawnSync('/bin/ps', ['-ww', '-o', 'stat=', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' })
+    return ps.error ? true : !ps.stdout.trimStart().startsWith('Z') && ps.stdout.includes(dir)
+  }
   try {
     if (/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, 'utf8'))) return false
     return readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(dir)

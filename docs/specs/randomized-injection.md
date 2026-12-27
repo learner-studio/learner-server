@@ -44,6 +44,32 @@ On `learning_live_feedback_turns`, written once with the decision, in both modes
 | `injection_eligible` | there was something worth teaching: the turn was a candidate |
 | `injection_mode` | `quota` or `randomized`: how the candidate was decided |
 | `injection_rate` | the slider at the time (the coin's probability, in percent) |
+| `guidance_variant` | the guidance variant the turn was assigned to (migration 0054), injected or not |
+
+### Guidance variants
+
+The coin compares guidance with none. To compare one guidance with another, the policy
+lists `guidanceVariants` (each variant once, with its share in percent; the shares add
+up to 100; default: `baseline` at 100, so nothing is compared). A turn's variant is a
+second pure draw, `turnDraw('learning-guidance-variant', id)`, laid over the shares in
+the policy's order (`drawGuidanceVariant`; SQL twin `guidanceVariantSql`). `id` is the
+turn id, or the session id when `guidanceVariantUnit` is `session`, for a variant that
+must hold for a whole session. `submitLiveTurnFeedback` draws it, builds the guidance
+under it, and `decideTurnInjection` stores it in the statement that claims the
+decision. `learning-policy.integration.test.ts` recomputes every stored assignment.
+
+| Variant | Guidance |
+|---|---|
+| `baseline` | the shipped guidance: each target node is `conceptId`, `title`, `understandingPercent`, `remainingGap` and its role fields |
+| `interpretation` | each target with a usable reading (one `assessmentScores` accepts) also carries the grader's reading: `confidence`, `evidenceAt` (the day of the newest evidence, null when undated), at most 2 `gaps` (`kind`, `description`), `nextCheck` and at most 2 cited `sourceIds`; one line (`READING_GUIDANCE`) says how to treat them |
+
+The reading is an enrichment (`nodeInterpretation`, `learning-teaching-default.ts`). Under the
+4,000-character ceiling it gives way before any target does, a part at a time: cited ids, the
+second gap, the next check, the last gap, then the reading itself; within a step the reading
+with the oldest evidence first. The shipped policy text is about 2,500 characters and a bare
+node about 150, so five targets leave room for little more than each reading's confidence and
+date; two or three targets leave room for a gap and a next check each. Both variants are
+revision `task-teaching-v3`.
 
 ## Analysis
 
@@ -53,7 +79,7 @@ Outcome here: learner evidence (a `learner_evidence` match with outcome
 
 The query is `injectionAnalysisSql('turn')` in `learning-intervention-policy.ts`,
 tested in `learning-spaced-repetition-db.test.ts`. Parameters: the user id and N. One
-row per `injection_rate` and arm: `units` (turns), `sessions`, `evidence_per_unit`,
+row per `injection_rate`, `guidance_variant` and arm: `units` (turns), `sessions`, `evidence_per_unit`,
 `sd`, `se_clustered`, `share_with_evidence`, `turns_after`.
 
 ### Blind probes are kept out of it

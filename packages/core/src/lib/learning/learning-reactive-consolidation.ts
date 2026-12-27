@@ -13,6 +13,7 @@ import type { LearningVectorTurnService } from '../../services/learning-vector-t
 import type { LearningCurriculumStore } from '../../services/learning-curriculum-store.js'
 import { conceptFromGraphs, IDENTICAL_EVIDENCE_FAILED } from '../../services/learning-concept-assessment.js'
 import { persistAssessmentCache } from './learning-assessment-persistence.js'
+import { EVIDENCE_ROUTING_REVISION, textRoutes, unroutedTagRoutes } from './learning-evidence-routing.js'
 import type { LearningConceptAssessment } from './learning-concept-assessment.js'
 
 export const reactiveCoalescer=createLearningCoalescer('assessment')
@@ -47,7 +48,7 @@ export async function configureReactive(userId:string,raw:Config) {
   const config=ReactiveConfig.parse(raw)
   if((await q('SELECT 1 FROM learning_reactive_settings WHERE user_id<>$1 LIMIT 1',[userId])).rowCount)
     throw new Error('Canonical local archive currently supports one reactive learner owner')
-  const revision=assessmentHash({threshold:config.threshold,latestTurns:config.latestTurns,conceptIds:config.conceptIds,embedding:'BAAI/bge-small-en-v1.5:384',prompt:LIVE_INCREMENTAL_VARIANT.revision,model:ASSESSMENT_MODEL})
+  const revision=assessmentHash({threshold:config.threshold,latestTurns:config.latestTurns,conceptIds:config.conceptIds,embedding:'BAAI/bge-small-en-v1.5:384',routing:EVIDENCE_ROUTING_REVISION,prompt:LIVE_INCREMENTAL_VARIANT.revision,model:ASSESSMENT_MODEL})
   const existing=await reactiveSettings(userId)
   if(existing && existing.revision!==revision && (await q('SELECT 1 FROM learning_reactive_admission WHERE user_id=$1 AND requested_generation>captured_generation LIMIT 1',[userId])).rowCount)
     throw new Error('Drain or resolve pending concepts before changing retrieval configuration')
@@ -132,6 +133,10 @@ type RouteDeps={query?:MetaPgQueryFn;view?:ReactiveVectorView;userId?:string}
  * arrivals leave the pending window until due, so one bad item never blocks the
  * queue behind it; after REACTIVE_HOLD_BACKOFF_MINUTES they stay exhausted and
  * countable until released.
+ *
+ * An arrival routes to the concepts its chunks score against, and to those whose title it contains as a phrase
+ * (textRoutes). A live tag routes on its own, whenever it lands: after the arrivals, each tagged concept that its
+ * message's receipt does not list is marked dirty and added to that receipt (unroutedTagRoutes).
  */
 export async function routeReactive(vectors:LearningVectorTurnService,curricula:LearningCurriculumStore,deps:RouteDeps={}) {
   const q=deps.query??defaultQuery
@@ -144,7 +149,8 @@ export async function routeReactive(vectors:LearningVectorTurnService,curricula:
       AND NOT EXISTS(SELECT 1 FROM learning_reactive_route_holds h WHERE h.user_id=$1 AND h.event_id=a.event_id AND h.revision=$3
         AND (h.next_attempt_at IS NULL OR h.next_attempt_at > now()))
       ORDER BY a.created_at,a.event_id LIMIT 100`,[setting.user_id,setting.activated_at,setting.revision])).rows
-    if(!pending.length) continue
+    const tagged=await unroutedTagRoutes(q,setting.user_id,setting.revision)
+    if(!pending.length && !tagged.length) continue
     const graphs=await curricula.listGraphs()
     const allIds=new Set(graphs.flatMap(g=>g.concepts.map(c=>c.id)))
     if(setting.config.conceptIds?.some(id=>!allIds.has(id))) throw new Error('Configured reactive concept no longer exists')
@@ -168,6 +174,7 @@ export async function routeReactive(vectors:LearningVectorTurnService,curricula:
     const verified=chunks.filter(c=>covered.has(c.chunk_id))
     const hits=await view.hits(encoded,verified.map(c=>c.chunk_id),setting.config.threshold)
     const owners=new Map(verified.map(c=>[c.chunk_id,c.message_id]))
+    const titled=await textRoutes(q,catalog.map(c=>({id:c.conceptId,title:c.title})),pending.map(m=>m.message_id))
     for(const message of pending) {
       const unverified=missingByMessage.get(message.message_id)
       if(unverified) {
@@ -182,7 +189,7 @@ export async function routeReactive(vectors:LearningVectorTurnService,curricula:
         held++;if(hold && hold.next_attempt_at===null) exhausted++
         continue
       }
-      const matches=[...new Set(hits.filter(h=>owners.get(h.document_id)===message.message_id).map(h=>h.concept_id))]
+      const matches=[...new Set([...hits.filter(h=>owners.get(h.document_id)===message.message_id).map(h=>h.concept_id),...titled.filter(t=>t.message_id===message.message_id).map(t=>t.concept_id)])]
       for(const conceptId of matches) {
         const sessionId=reactiveIdentity(setting.user_id,conceptId)
         await q('INSERT INTO learning_reactive_targets(user_id,session_id,concept_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[setting.user_id,sessionId,conceptId])
@@ -193,6 +200,17 @@ export async function routeReactive(vectors:LearningVectorTurnService,curricula:
       await q('INSERT INTO learning_reactive_routes(user_id,message_id,revision,matches,event_id) VALUES($1,$2,$3,$4::text::jsonb,$5) ON CONFLICT DO NOTHING',[setting.user_id,message.message_id,setting.revision,JSON.stringify({embeddingRevision,conceptIds:matches}),message.event_id])
       await q('DELETE FROM learning_reactive_route_holds WHERE user_id=$1 AND event_id=$2 AND revision=$3',[setting.user_id,message.event_id,setting.revision])
       messages++;concepts+=matches.length
+    }
+    // Live tags whose message was routed before this pass (one routed just above comes back on the next).
+    // The receipt is extended LAST, as above: a replay repeats the same notification ID.
+    const scope=new Set(catalog.map(c=>c.conceptId))
+    for(const tag of tagged.filter(t=>scope.has(t.concept_id))) {
+      const sessionId=reactiveIdentity(setting.user_id,tag.concept_id)
+      await q('INSERT INTO learning_reactive_targets(user_id,session_id,concept_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[setting.user_id,sessionId,tag.concept_id])
+      await reactiveCoalescer.markArchiveDirty(setting.user_id,sessionId,reactiveIdentity(setting.user_id,setting.revision,'live-tag',tag.message_id,tag.concept_id),q)
+      await q(`UPDATE learning_reactive_routes SET matches=jsonb_set(matches,'{conceptIds}',COALESCE(matches->'conceptIds','[]'::jsonb)||to_jsonb($4::text))
+        WHERE user_id=$1 AND message_id=$2 AND revision=$3 AND NOT COALESCE(matches->'conceptIds','[]'::jsonb) ? $4`,[setting.user_id,tag.message_id,setting.revision,tag.concept_id])
+      concepts++
     }
   }
   return {messages,concepts,held,exhausted}

@@ -5,6 +5,7 @@
 
 use crate::feed::{self, Feed};
 use crate::pairing::{self, Next, Pin, Progress};
+use crate::platform;
 use crate::rpc::{self, Kind, Rpc};
 use crate::store::Store;
 use crate::{chats, helpers};
@@ -182,14 +183,10 @@ impl Core {
 }
 
 fn default_client_id() -> String {
-    let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().to_lowercase();
-    let id: String = host.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).take(55).collect();
+    let id: String = platform::hostname().to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).take(55).collect();
     let id = id.trim_matches('-');
-    if id.is_empty() { "linux-desktop".into() } else { format!("{id}-linux") }
-}
-
-fn hostname() -> String {
-    std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().chars().take(255).collect()
+    let suffix = platform::CLIENT_SUFFIX;
+    if id.is_empty() { format!("{suffix}-desktop") } else { format!("{id}-{suffix}") }
 }
 
 struct Worker {
@@ -408,10 +405,9 @@ impl Worker {
     }
 
     fn save_flow(&mut self, p: &Progress) {
-        if self.flow.as_ref() != Some(p) {
-            if let Err(e) = self.core.store.write(pairing::PROGRESS, p) {
-                eprintln!("pairing: could not save progress: {e}");
-            }
+        // Written every time: the step in memory may never have reached the disk (a retry).
+        if let Err(e) = self.core.store.write(pairing::PROGRESS, p) {
+            eprintln!("pairing: could not save progress: {e}");
         }
         self.flow = Some(p.clone());
     }
@@ -484,11 +480,11 @@ impl Worker {
         let held_version = held.as_ref().and_then(|e| e.get("endpointsVersion")).cloned().unwrap_or(Value::Null);
         let input = json!({
             "clientId": rpc.client_id,
-            "appVersion": format!("linux-{}", env!("CARGO_PKG_VERSION")),
+            "appVersion": format!("{}-{}", platform::NAME, env!("CARGO_PKG_VERSION")),
             "captureState": "stopped",
             "outboxDepth": self.feed_state.queue.len(),
-            "detail": { "platform": "linux" },
-            "pairing": { "apiUrlInUse": rpc.base, "endpointsVersionHeld": held_version, "hostname": hostname(), "services": [] },
+            "detail": { "platform": platform::NAME },
+            "pairing": { "apiUrlInUse": rpc.base, "endpointsVersionHeld": held_version, "hostname": platform::hostname(), "services": [] },
         });
         let r = rpc.call("recordAppHeartbeat", input);
         if !r.ok() {
@@ -529,7 +525,7 @@ impl Worker {
         let reason = if pin.is_none() {
             Some("not paired".to_string())
         } else if self.rpc.is_none() {
-            Some(self.health.problem.clone().unwrap_or("no device key in the Secret Service".into()))
+            Some(self.health.problem.clone().unwrap_or(format!("no device key in the {}", platform::KEY_STORE)))
         } else {
             [&self.health, &self.heartbeat, &self.feed, &self.chats, &self.hook]
                 .iter()

@@ -7,6 +7,7 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { components } from './components/index.js'
 import { read, sh } from './steps.js'
 
 const ROOT = join(import.meta.dir, '..')
@@ -17,6 +18,7 @@ export const versionIn = (dir: string) => { try { return readFileSync(join(dir, 
 
 /** The commit, plus the working tree's own hash when it differs from it: one name per content. */
 export function sourceVersion(): string {
+  if (process.env.LEARNER_RELEASE_VERSION) return process.env.LEARNER_RELEASE_VERSION // a published release: release.yml
   const git = (args: string[], env?: Record<string, string>) => {
     const r = read(['git', ...args], { cwd: ROOT, env })
     if (r.code !== 0) throw new Error(`git ${args[0]} failed: the installer runs from a git clone (${r.err})`)
@@ -40,13 +42,14 @@ export async function buildRelease(target: Target): Promise<string> {
   await sh(['bun', 'run', '--cwd', 'packages/functions', 'generate'], { cwd: ROOT })
   await sh(['bun', 'run', 'build:web'], { cwd: ROOT })
   rmSync(join(ROOT, '.deploy/standalone'), { recursive: true, force: true }) // the build only adds: a deleted migration would still ship
-  await sh(['bun', 'run', 'build:release'], { cwd: ROOT, env: { PIKKU_COMPILE_TARGET: target } })
+  await sh(['bun', 'run', 'build:release'], { cwd: ROOT, env: { PIKKU_COMPILE_TARGET: target, ...(target === `bun-${process.platform}-${process.arch}` ? {} : { PIKKU_COMPILE_AOT: '0' }) } }) // AOT cannot cross-compile
   const dist = join(ROOT, '.deploy/standalone/learner-dist'), next = `${out}.next`
   rmSync(next, { recursive: true, force: true })
   mkdirSync(next, { recursive: true })
   await sh(['bun', 'build', '--compile', `--target=${target}`, '--minify', `--outfile=${join(next, 'install')}`, 'scripts/install.ts'], { cwd: ROOT })
   for (const [from, to] of [[join(dist, 'learner'), 'learner'], [join(dist, 'db'), 'db'], [join(ROOT, 'apps/web/dist'), 'web'],
     [join(ROOT, 'deploy/nginx'), 'deploy/nginx'], [join(ROOT, 'deploy/growthbook'), 'deploy/growthbook']] as const) cpSync(from, join(next, to), { recursive: true })
+  for (const path of components.flatMap((c) => c.ships ?? [])) cpSync(join(ROOT, path), join(next, path), { recursive: true, filter: (from) => !from.endsWith('__pycache__') })
   writeFileSync(join(next, 'VERSION'), `${version}\n`)
   if (existsSync(out)) rmSync(out, { recursive: true })
   renameSync(next, out)
