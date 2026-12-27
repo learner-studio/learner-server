@@ -8,7 +8,7 @@ use crate::pairing::{self, Next, Pin, Progress};
 use crate::platform;
 use crate::rpc::{self, Kind, Rpc};
 use crate::store::Store;
-use crate::{chats, helpers};
+use crate::{chats, helpers, native};
 use chrono::Utc;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -442,6 +442,9 @@ impl Worker {
             });
             self.feed.done(r.map(|_| ()), base);
         }
+        if native::take_chats_ready() {
+            self.chats.kick();
+        }
         if self.chats.due() {
             let store = self.core.store.clone();
             let r = chats::sweep(rpc, &chats::root(), &mut self.ledger, &mut |l| {
@@ -479,7 +482,7 @@ impl Worker {
     fn beat(&mut self, rpc: &Rpc) -> Result<(), String> {
         let held: Option<Value> = self.core.store.read(pairing::ENDPOINTS);
         let held_version = held.as_ref().and_then(|e| e.get("endpointsVersion")).cloned().unwrap_or(Value::Null);
-        let input = json!({
+        let mut input = json!({
             "clientId": rpc.client_id,
             "appVersion": format!("{}-{}", platform::NAME, env!("CARGO_PKG_VERSION")),
             "captureState": "stopped",
@@ -487,6 +490,7 @@ impl Worker {
             "detail": { "platform": platform::NAME },
             "pairing": { "apiUrlInUse": rpc.base, "endpointsVersionHeld": held_version, "hostname": platform::hostname(), "services": [] },
         });
+        native::add_to_heartbeat(&mut input);
         let r = rpc.call("recordAppHeartbeat", input);
         if !r.ok() {
             return Err(format!("heartbeat: {}", r.describe()));
@@ -532,6 +536,7 @@ impl Worker {
                 .iter()
                 .find_map(|j| j.problem.as_ref().map(|p| format!("{}: {p}", j.name)))
                 .or(self.uploader_problem.clone())
+                .or_else(native::problem)
         };
         let notes = self
             .feed_state
