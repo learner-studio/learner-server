@@ -25,7 +25,7 @@ type Edit = { readonly a: Answers; readonly set: (change: Partial<Answers>) => v
 
 /** Everything below it lands on that machine. */
 const Place = ({ where, children }: { readonly where: string; readonly children: ReactNode }) => (
-  <section className="flex flex-col gap-3" data-testid="setup-place"><h2 className="m-0 border-b border-glass-border pb-1 text-sm font-semibold">{where}</h2>{children}</section>
+  <section className="flex flex-col gap-3"><h2 className="m-0 border-b border-glass-border pb-1 text-sm font-semibold">{where}</h2>{children}</section>
 )
 const Tag = ({ children }: { readonly children: ReactNode }) => <span className="ml-1.5 rounded border border-glass-border px-1 text-xs font-normal text-ink-soft">{children}</span>
 const Optional = ({ children }: { readonly children: ReactNode }) => <>{children}<Tag>Optional</Tag></>
