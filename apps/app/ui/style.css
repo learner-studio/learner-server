@@ -7,3 +7,4 @@ input { width: 100%; box-sizing: border-box; }
 #notifications li { cursor: pointer; margin: 6px 0; }
 #notifications li[data-opened="true"] { color: #777; }
 .code:has(#user-code:empty) { display: none; }
+label.check input, #native input[type="number"], #native input[type="password"] { width: auto; }

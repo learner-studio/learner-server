@@ -6,6 +6,7 @@ mod chats;
 mod core;
 mod feed;
 mod helpers;
+mod native;
 mod pairing;
 mod platform;
 mod rpc;
@@ -70,7 +71,7 @@ fn main() {
                 let _ = w.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![view, start_pairing, open_notification])
+        .invoke_handler(tauri::generate_handler![view, start_pairing, open_notification, native::native_status, native::native_command])
         .setup(move |app| {
             let green = Image::from_bytes(include_bytes!("../icons/green.png"))?;
             let red = Image::from_bytes(include_bytes!("../icons/red.png"))?;
@@ -92,6 +93,7 @@ fn main() {
                     _ => {}
                 })
                 .build(app)?;
+            native::start(core.store.clone());
             std::thread::spawn(move || {
                 core.run(move |v| {
                     let text = if v.health == "green" { "Learner: OK".to_string() } else { format!("Learner: {}", v.health_reason) };
