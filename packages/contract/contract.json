@@ -1302,6 +1302,168 @@
         "additionalProperties": false
       }
     },
+    "searchLearningIndex": {
+      "client": "web",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "conversationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "hits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "chunkId": {
+                  "type": "string"
+                },
+                "messageId": {
+                  "type": "string"
+                },
+                "conversationId": {
+                  "type": "string"
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "chunkId",
+                "messageId",
+                "conversationId",
+                "snippet",
+                "score"
+              ],
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": [
+          "hits"
+        ],
+        "additionalProperties": {}
+      }
+    },
+    "hydrateLearningIndexSource": {
+      "client": "web",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "chunkId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "chunkId"
+        ]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": "string"
+          },
+          "conversationId": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ]
+          },
+          "observedAt": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "chunkId": {
+            "type": "string"
+          },
+          "chunkText": {
+            "type": "string"
+          },
+          "neighbors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "messageId": {
+                  "type": "string"
+                },
+                "conversationId": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "assistant"
+                  ]
+                },
+                "observedAt": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "messageId",
+                "conversationId",
+                "role",
+                "observedAt",
+                "text"
+              ],
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": [
+          "messageId",
+          "conversationId",
+          "role",
+          "observedAt",
+          "text",
+          "chunkId",
+          "chunkText",
+          "neighbors"
+        ],
+        "additionalProperties": {}
+      }
+    },
     "getLearningGraph": {
       "client": "web",
       "input": {
