@@ -6,6 +6,6 @@
 .claude
 .tmp
 apps/desktop
-apps/app
+apps/web/src-tauri
 **/.deploy
 **/.pikku-runtime

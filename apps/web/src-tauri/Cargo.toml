@@ -10,6 +10,11 @@ edition = "2021"
 name = "learner_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# What the hook runs as `learner-desktop key <clientId>`.
+[[bin]]
+name = "learner-desktop"
+path = "src/main.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -17,13 +22,31 @@ tauri-build = { version = "2", features = [] }
 # `upgrade` from the frontend's `native.plugins`. Add your own crates outside
 # them; delete a marker and pikku will refuse to touch this file.
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon", "image-png", "custom-protocol"] }
 # pikku:plugins:start
 tauri-plugin-notification = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-os = "2"
 tauri-plugin-store = "2"
 # pikku:plugins:end
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2", features = ["json"] }
+tauri-plugin-autostart = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+sha2 = "0.10"
+regex = "1"
+libc = "0.2"
+
+# The device key's store: the login Keychain on macOS, the Secret Service on Linux.
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 # Focusing an already-open window is a desktop concept, and the plugin has no
 # build for a mobile target.

@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { Field, Input } from '../../components/ui/input'
 import { startPairing, useAppView, type AppView } from '../../lib/native'
+import { RunSetupAgain } from './Setup'
 import { errorText } from '../learning/learning-model'
 
 const PAIR_STATE: Record<AppView['pairState'], string> = {
@@ -33,6 +34,7 @@ export default function AppSettingsPage() {
         <div className="flex items-center gap-3">
           <Button size="sm" disabled={!v || busy || !apiUrl || !clientId} onClick={pair} data-testid="app-pair">Pair</Button>
           {v && <span className="text-sm text-ink-soft" data-testid="app-pair-state" data-state={v.pairState}>{PAIR_STATE[v.pairState]}{v.pairMessage && `: ${v.pairMessage}`}</span>}
+          <RunSetupAgain />
         </div>
         {v?.pairState === 'waiting' && v.userCode && <Alert title="Approve this code on the server">
           <strong className="block font-mono text-2xl tracking-widest select-all" data-testid="app-user-code">{v.userCode}</strong>
