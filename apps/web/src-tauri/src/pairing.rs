@@ -14,6 +14,7 @@
 //! again (a 401 there means an earlier confirm got through, and the stored key stands).
 //! Only a 401 on the exchange (session confirmed or expired) needs a new code.
 
+use crate::channel::{is_candidate, service};
 use crate::platform::KEY_STORE;
 use crate::rpc::{self, Kind};
 use crate::store::Store;
@@ -25,6 +26,7 @@ pub const PROGRESS: &str = "pairing-progress.json";
 pub const PIN: &str = "pairing.json";
 pub const ENDPOINTS: &str = "pairing-endpoints.json";
 /// Secret Service attribute `service` (the Keychain service on macOS); `username` is the client id.
+/// The release candidate's two end in `-rc` (channel.rs).
 pub const SECRET_SERVICE: &str = "learner-server";
 /// Where the approved pairing session waits for the exchange (same `username`).
 const TOKEN_SERVICE: &str = "learner-server-pairing";
@@ -322,11 +324,11 @@ pub fn done(store: &Store, client_id: &str) {
 // The key store: the login Keychain on macOS, the Secret Service on Linux.
 
 fn entry(client_id: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SECRET_SERVICE, client_id).map_err(|e| format!("{KEY_STORE}: {e}"))
+    keyring::Entry::new(&service(SECRET_SERVICE, is_candidate()), client_id).map_err(|e| format!("{KEY_STORE}: {e}"))
 }
 
 fn token_entry(client_id: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(TOKEN_SERVICE, client_id).map_err(|e| format!("{KEY_STORE}: {e}"))
+    keyring::Entry::new(&service(TOKEN_SERVICE, is_candidate()), client_id).map_err(|e| format!("{KEY_STORE}: {e}"))
 }
 
 pub fn token_set(client_id: &str, token: &str) -> Result<(), String> {

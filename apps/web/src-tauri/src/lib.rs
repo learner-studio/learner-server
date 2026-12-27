@@ -5,6 +5,7 @@
 //! Written once by `pikku app native init`, ours since. The plugins in
 //! `frontends.learner.native` are initialised in pikku.rs, which pikku rewrites.
 
+mod channel;
 mod chats;
 mod core;
 mod feed;
@@ -82,6 +83,10 @@ fn show(app: &AppHandle) {
 }
 
 pub fn run() {
+    let context = tauri::generate_context!();
+    channel::start(&context.config().identifier);
+    let candidate = channel::is_candidate();
+    let name = context.package_info().name.clone();
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("key") {
         let Some(id) = args.get(2) else {
@@ -98,7 +103,10 @@ pub fn run() {
         return;
     }
 
-    let store = store::Store::from_env();
+    let store = store::Store::from_env().unwrap_or_else(|why| {
+        eprintln!("{why}");
+        std::process::exit(4);
+    });
     // One app per config folder: a second one would race the first on every file. Held until `run` ends.
     let lock = std::fs::File::create(store.path("app.lock")).expect("config folder is writable");
     let alone = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
@@ -123,19 +131,22 @@ pub fn run() {
         .manage(Core::new(store))
         .setup(move |app| {
             if !alone {
-                eprintln!("another Learner already runs on this config folder");
+                eprintln!("another {name} already runs on this config folder");
                 std::process::exit(3);
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_title(&name);
             }
             let core = app.state::<Arc<Core>>().inner().clone();
             let green = Image::from_bytes(include_bytes!("../icons/green.png"))?;
             let red = Image::from_bytes(include_bytes!("../icons/red.png"))?;
-            let open = MenuItem::with_id(app, "show", "Open Learner", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "show", format!("Open {name}"), true, None::<&str>)?;
             let login = platform::login_item(app.handle())?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &login, &quit])?;
             let tray = TrayIconBuilder::with_id("health")
                 .icon(red.clone())
-                .tooltip("Learner: starting")
+                .tooltip(format!("{name}: starting"))
                 .menu(&menu)
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "show" => show(app),
@@ -149,15 +160,15 @@ pub fn run() {
             core.wizard_resume();
             std::thread::spawn(move || {
                 core.run(move |v| {
-                    let text = if v.health == "green" { "Learner: OK".to_string() } else { format!("Learner: {}", v.health_reason) };
+                    let text = if v.health == "green" { format!("{name}: OK") } else { format!("{name}: {}", v.health_reason) };
                     let _ = tray.set_icon(Some(if v.health == "green" { green.clone() } else { red.clone() }));
-                    let _ = tray.set_title(platform::tray_title(&text));
+                    let _ = tray.set_title(platform::tray_title(&text, candidate));
                     let _ = tray.set_tooltip(Some(&text));
                 })
             });
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Learner failed to start")
         .run(platform::on_run_event);
 }

@@ -1,5 +1,6 @@
 //! The app's files under `$LEARNER_CONFIG_DIR` (default `~/Library/Application
-//! Support/Learner` on macOS, `$XDG_CONFIG_HOME/learner` on Linux). Every write is atomic
+//! Support/Learner` on macOS, `$XDG_CONFIG_HOME/learner` on Linux; `Learner RC` and
+//! `learner-rc` for the release candidate). Every write is atomic
 //! (temp file, fsync, rename) and mode 600, so a kill at any instant leaves either the old
 //! or the new file, never half of one.
 
@@ -15,9 +16,11 @@ pub struct Store {
 }
 
 impl Store {
-    pub fn from_env() -> Store {
-        let dir = std::env::var_os("LEARNER_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(crate::platform::config_dir);
-        Store::at(dir)
+    /// The release candidate refuses a folder outside its own (channel.rs).
+    pub fn from_env() -> Result<Store, String> {
+        let candidate = crate::channel::is_candidate();
+        let asked = std::env::var_os("LEARNER_CONFIG_DIR").map(PathBuf::from);
+        crate::channel::folder(asked, crate::platform::config_dir(candidate), candidate).map(Store::at)
     }
 
     pub fn at(dir: PathBuf) -> Store {
