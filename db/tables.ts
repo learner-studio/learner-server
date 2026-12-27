@@ -959,27 +959,6 @@ export const tables = defineTables({
       startedAt: {},
     },
   },
-  learningHookEvents: {
-    columns: {
-      eventId: { primaryKey: true, type: 'text', required: true },
-      provider: { type: 'text', required: true, enum: ['anthropic', 'openai'] },
-      sourceEvent: { type: 'text', required: true },
-      kind: { type: 'text', required: true, enum: ['turn', 'session'] },
-      role: { type: 'text', enum: ['user', 'assistant'] },
-      text: { type: 'text' },
-      threadId: { type: 'text', required: true },
-      exchangeId: { type: 'text', required: true },
-      agent: { type: 'text', required: true },
-      agentId: { type: 'text' },
-      transcriptPath: { type: 'text' },
-      cwd: { type: 'text' },
-      occurredAt: { type: 'timestamptz', required: true },
-      receivedAt: { type: 'timestamptz', required: true },
-      payload: { type: 'json', required: true },
-      createdAt: { type: 'timestamptz', required: true, default: { now: true } },
-      model: { type: 'text' },
-    },
-  },
   // declareOnly: event_id bigint identity has no declared type
   learningHookHealthEvents: {
     declareOnly: true,
@@ -1097,6 +1076,7 @@ export const tables = defineTables({
       probeConceptHops: {},
       guidanceConceptIds: {},
       guidanceContext: {},
+      guidanceVariant: {},
     },
   },
   learningLlmAttemptLeases: {

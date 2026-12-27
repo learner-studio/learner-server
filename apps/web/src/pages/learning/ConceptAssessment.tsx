@@ -7,6 +7,7 @@ import { Field, Select } from '../../components/ui/input'
 import { Progress, Spinner } from '../../components/ui/progress'
 import { useRpcMutation, useRpcQuery } from '../../lib/api'
 import { LEARNER_PLAYGROUND } from '../../lib/routes'
+import { EvidenceSource } from './EvidenceSource'
 import { errorText, type ScopedAssessment } from './learning-model'
 
 const IN_FLIGHT = ['queued', 'reserved']
@@ -57,9 +58,18 @@ export function ConceptAssessment({ conceptId, scoped, evidenceRuns }: { readonl
             <p className="m-0 text-sm font-semibold">{item.description}</p>
             <p className="m-0 text-sm">{item.quote}</p>
             <p className="m-0 text-xs text-ink-soft">{item.sourceId}</p>
+            <EvidenceSource runId={displayed?.runId} sourceId={item.sourceId} quote={item.quote} />
           </Card>
         ))}
-        {assessment.gaps.map((item, index) => <p key={index} className="m-0 text-sm">{item.kind}: {item.description}</p>)}
+        {assessment.gaps.map((item, index) => (
+          <div key={index}>
+            <p className="m-0 text-sm">{item.kind}: {item.description}</p>
+            {item.sourceId && item.quote && <>
+              <p className="m-0 text-sm text-ink-soft">{item.quote}</p>
+              <EvidenceSource runId={displayed?.runId} sourceId={item.sourceId} quote={item.quote} />
+            </>}
+          </div>
+        ))}
         <p className="m-0 text-sm">Next check: {assessment.nextCheck}</p>
       </>}
       {evidenceRuns && evidenceRuns.length > 1 && runId && (

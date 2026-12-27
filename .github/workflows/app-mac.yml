@@ -1,0 +1,63 @@
+# The Learner app (apps/app) on macOS: unit tests, the bundle, and the bundle launched.
+# The dev box has no Mac, so this run is the only proof there. Not a required check.
+name: app-mac
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps/app/**', '.github/workflows/app-mac.yml']
+  pull_request:
+    paths: ['apps/app/**', '.github/workflows/app-mac.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-mac-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  app-mac:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/app/src-tauri/target
+          key: app-mac-cargo-${{ hashFiles('apps/app/src-tauri/Cargo.lock') }}
+          restore-keys: app-mac-cargo-
+      - run: cargo test --locked
+        working-directory: apps/app/src-tauri
+      # A stand-in for the setup tool: this checks where the bundle puts it, not what it does.
+      - name: Bundle
+        run: |
+          printf '#!/bin/sh\necho stand-in\n' > "$RUNNER_TEMP/learner-setup"
+          LEARNER_SETUP_BIN="$RUNNER_TEMP/learner-setup" apps/app/scripts/bundle.sh
+      - name: Launch the bundled app from the disk image
+        timeout-minutes: 5
+        run: bun apps/app/scripts/smoke-mac.ts apps/app/src-tauri/target/release/bundle/dmg/*.dmg "$RUNNER_TEMP/smoke"
+      # The artifact is for trying the app, so it carries no stand-in setup tool.
+      - name: Bundle without a setup tool
+        run: |
+          rm -rf apps/app/src-tauri/target/release/bundle
+          apps/app/scripts/bundle.sh
+          test ! -e apps/app/src-tauri/target/release/bundle/macos/Learner.app/Contents/MacOS/learner-setup
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Learner-macos-arm64
+          path: apps/app/src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke
+          path: ${{ runner.temp }}/smoke
