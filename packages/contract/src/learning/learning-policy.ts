@@ -5,7 +5,8 @@ import { z } from 'zod'
  * app edits. Percent weights move in steps of 20, matching the sliders.
  *
  * Live: injectionRate, randomizedInjection, progressionLinearity (prerequisite
- * strictness), prerequisiteCount, prerequisiteDepth, spacedRepetition, reviewHops, blindProbes, probeRate and probeHops. The
+ * strictness), prerequisiteCount, prerequisiteDepth, spacedRepetition, reviewHops, blindProbes, probeRate, probeHops,
+ * guidanceVariants and guidanceVariantUnit. The
  * other weights are stored but not yet read by the policy.
  */
 const Weight = (fallback: number) => z.number().int().min(0).max(100).multipleOf(20).default(fallback)
@@ -30,6 +31,23 @@ export const REVIEW_SCHEDULE = [
 export const REVIEW_UNSCORED_DAYS = 3
 export const reviewIntervalDays = (understandingPercent: number | null): number =>
   understandingPercent === null ? REVIEW_UNSCORED_DAYS : REVIEW_SCHEDULE.find((band) => understandingPercent < band.below)!.days
+
+/**
+ * Guidance variants: the forms of the teaching guidance a turn can be assigned to, so one guidance can be compared
+ * with another (randomized injection only compares guidance with none). `baseline` is the guidance as shipped;
+ * `interpretation` adds the grader's reading of the learner to each target; `profile` adds the learner's derived
+ * profile (a few evidence-cited sentences) and is always assigned by session, whatever guidanceVariantUnit says.
+ */
+export const GUIDANCE_VARIANTS = ['baseline', 'interpretation', 'profile'] as const
+export const GuidanceVariant = z.enum(GUIDANCE_VARIANTS)
+export type GuidanceVariant = z.infer<typeof GuidanceVariant>
+/** What a variant is drawn from: the turn id, or the session id for a variant that must hold for a whole session. */
+export const GUIDANCE_VARIANT_UNITS = ['turn', 'session'] as const
+export type GuidanceVariantUnit = (typeof GUIDANCE_VARIANT_UNITS)[number]
+/** Each variant once, with its share in percent; the shares add up to 100. */
+export const GuidanceVariantShares = z.array(z.object({ id: GuidanceVariant, weight: z.number().int().min(1).max(100) })).min(1)
+  .refine((variants) => new Set(variants.map((v) => v.id)).size === variants.length, 'A guidance variant is listed once')
+  .refine((variants) => variants.reduce((n, v) => n + v.weight, 0) === 100, 'Guidance variant weights add up to 100')
 
 export const LearningPolicySettings = z.object({
   /** Ceiling on teaching interventions: at most rate/20 of any 5 consecutive turns in a session. */
@@ -57,6 +75,11 @@ export const LearningPolicySettings = z.object({
    * Its own setting, wider than reviewHops by default: one concept in five is held out, so near the turn there
    * is often none, and a wider range reaches more of them. */
   probeHops: ReviewHops.default(2),
+  /** The guidance variants a turn is assigned among, by share (a pure function of the turn or session id, stored on
+   * the turn as guidance_variant). The default is the one shipped guidance, so nothing is compared. */
+  guidanceVariants: GuidanceVariantShares.default([{ id: 'baseline', weight: 100 }]),
+  /** `turn`: every turn draws its own variant. `session`: every turn of a session gets the same one. */
+  guidanceVariantUnit: z.enum(GUIDANCE_VARIANT_UNITS).default('turn'),
   /**
    * Independent gradings per reading (docs/specs/mastery-change-statistics.md): the published
    * reading is their mean. 1 = one grading, today's behaviour; each extra one costs a full model call.

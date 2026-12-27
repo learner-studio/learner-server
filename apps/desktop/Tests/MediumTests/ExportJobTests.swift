@@ -29,7 +29,7 @@ private final class ExportFixture {
     var afterRuns: Int { runsAfter.value }
     let export: VaultExport
 
-    init(voice: VoiceTranscripts? = nil, cli: String? = nil, afterRun: (@Sendable () -> Void)? = nil, configure: (inout VaultExport.Config) -> Void = { _ in }) {
+    init(voice: VoiceTranscripts? = nil, cli: String? = nil, configure: (inout VaultExport.Config) -> Void = { _ in }) {
         let script = dir.write("bin/ai-vault", fakeAiVault, mode: 0o755)
         dir.write("ai-vault-config.json", "{}")
         var c = VaultExport.Config()
@@ -47,8 +47,8 @@ private final class ExportFixture {
         c.orphanMarkers = []
         c.voice = voice
         configure(&c)
-        c.afterRun = { [runsAfter] in runsAfter.withLock { $0 += 1 }; afterRun?() }
         export = VaultExport(config: c)
+        export.onFinished = { [runsAfter] in runsAfter.withLock { $0 += 1 } }
     }
 
     func output(_ provider: String, _ text: String, status: Int = 0) {
@@ -68,7 +68,7 @@ private final class ExportFixture {
         #expect(!s.blocked)
         #expect(s.summary == "claude: ok (3 new), chatgpt: login expired")
         #expect(f.export.expiredLogins == ["chatgpt"])
-        #expect(f.afterRuns == 1)
+        #expect(waitFor(5) { f.afterRuns == 1 })
         #expect(f.dir.read("vault-export.log").contains("Archived: 3"))
 
         run(f.export.job)
@@ -236,9 +236,7 @@ private final class ExportFixture {
         #expect(f.dir.read("vault-export.log").contains("=== stopped: no output for"))
 
         // A restart keeps the failure count and the retry time.
-        var c = f.export.config
-        c.afterRun = nil
-        let relaunched = VaultExport(config: c)
+        let relaunched = VaultExport(config: f.export.config)
         #expect(relaunched.job.snapshot.failures == 1)
         #expect(abs(relaunched.job.snapshot.nextRun.timeIntervalSince(s.nextRun)) < 1)
     }
@@ -268,10 +266,10 @@ private final class ExportFixture {
         #expect(s.summary.contains("claude: ai-vault could not start"))
     }
 
-    @Test func exportThenVoiceThenArchiveEndToEnd() throws {
+    @Test func exportThenVoiceEndToEnd() throws {
         let vault = TempDir("vault")
-        Fixture.conversation(vault.path, "typed-1", "A typed question", provider: "claude")
-        vault.write("chatgpt/conversations/voice-1/conversation.md", Fixture.voiceMd)
+        let file = "chatgpt/conversations/voice-1/conversation.md"
+        vault.write(file, Fixture.voiceMd)
         vault.write("ai-vault-config.json", #"{"providers":{"chatgpt":{"cookies":{"__Secure-next-auth.session-token":"fake-session"}}}}"#)
 
         let chatgpt = try HTTPStandIn { req in
@@ -282,23 +280,13 @@ private final class ExportFixture {
             default: return .json(404, [:])
             }
         }
-        let server = try HTTPStandIn { req in
-            .json(200, ["data": ["accepted": (req.data?["documents"] as? [Any])?.count ?? 0, "updated": 0, "unchanged": 0]])
-        }
         var vc = VoiceTranscripts.Config()
         vc.root = vault.path
         vc.baseURL = chatgpt.baseURL
         vc.aiVaultConfig = vault.file("ai-vault-config.json")
         vc.memoPath = vault.file("memo.json")
         vc.delay = 0
-        let archiveJob = JobName("archive")
-        var ac = Archive.Config()
-        ac.jobName = archiveJob.name
-        ac.root = vault.path
-        ac.ledgerPath = vault.file("ledger.sqlite")
-        let archive = Archive(rpc: LearnerRPC(baseURL: server.baseURL + "/learner-api", key: { _ in "medium-key" }), config: ac)
-
-        let f = ExportFixture(voice: VoiceTranscripts(config: vc), afterRun: { archive.job.kick("after export") })
+        let f = ExportFixture(voice: VoiceTranscripts(config: vc))
         f.output("claude", Fixture.aiVaultOk)
         f.output("chatgpt", Fixture.aiVaultOk)
         let s = run(f.export.job)
@@ -306,19 +294,8 @@ private final class ExportFixture {
         #expect(chatgpt.requests.map(\.path) == ["/api/auth/session", "/backend-api/conversation/voice-1"])
         #expect(chatgpt.requests.first?.header("cookie") == "__Secure-next-auth.session-token=fake-session")
 
-        #expect(waitFor(15) { archive.status.ledger.synced == 2 })
-        let req = try #require(server.requests.first)
-        #expect(req.path == "/learner-api/rpc/archiveConversationDocuments")
-        #expect(req.header("x-api-key") == "medium-key")
-        let docs = req.data?["documents"] as? [[String: Any]] ?? []
-        #expect(docs.compactMap { $0["documentId"] as? String }.sorted() == ["ai-vault:chatgpt:voice-1", "ai-vault:claude:typed-1"])
-        let voice = docs.first { $0["documentId"] as? String == "ai-vault:chatgpt:voice-1" }
-        let texts = (voice?["messages"] as? [[String: Any]])?.compactMap { $0["text"] as? String }
+        // The words are in the export, where the app reads them from.
+        let texts = try ConversationParser.parseFile(vault.file(file)).document?.messages.map(\.text)
         #expect(texts == ["What should I do first today?", "Start with the walk."])
-
-        // The next export finds nothing new: the archive sends nothing.
-        run(f.export.job)
-        Thread.sleep(forTimeInterval: 0.5)
-        #expect(server.requests.count == 1)
     }
 }

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- launchd agent for learner-upload. clients/uploader/src/install.ts puts it in ~/Library/LaunchAgents/
+     with PROGRAM replaced by what runs it here, and loads it.
+     KeepAlive restarts it after any exit (a crash, a kill -9, a bad config fixed later);
+     ThrottleInterval keeps a crash loop to one start per 30 s. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>app.learner.uploader</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>PROGRAM</string>
+    <string>--watch</string>
+    <string>--interval</string><string>30</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>StandardErrorPath</key><string>/tmp/learner-uploader.log</string>
+</dict>
+</plist>

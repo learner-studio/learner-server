@@ -5,7 +5,7 @@
  * fake CLI's paid calls. A run its scenario reads through an owner's RPC belongs to that virtual user (the operators
  * exist once the plain run has signed them in); the rest are synthetic. The runner gives it the server's environment.
  *
- *   bun seed.fixture.ts seed assessment|drift|stall                        -> `seeded <JSON>`, the case (Seeded)
+ *   bun seed.fixture.ts seed assessment|drift|episode|profile|stability|stall    -> `seeded <JSON>`, the case (Seeded)
  *   bun seed.fixture.ts clean stall                                        -> the stall owners' rows removed
  *   bun seed.fixture.ts check <check> '<Seeded>' <calls> <new worker log>  -> exit 1 with what differs
  */
@@ -18,9 +18,13 @@ import { metaDbQuery as q } from '@learner/core/lib/db-metadata/_shared.js'
 import { addWeeks, selectDriftPanel } from '@learner/core/lib/learning/grader-drift-panel.js'
 import { ASSESSMENT_MODEL, buildConceptAssessmentInput } from '@learner/core/lib/learning/learning-concept-assessment.js'
 import { attemptFilesKey } from '@learner/core/lib/learning/llm-attempt-lease.js'
+import { PROFILE_SESSION, profileCoalescer } from '@learner/core/lib/learning/learning-learner-profile.js'
+import { DEFAULT_OUTCOME_EVALUATOR_CONFIG, parseOutcomeSteeringJudgment } from '@learner/core/lib/learning/outcome-steering.js'
 import { conceptFromGraphs } from '@learner/core/services/learning-concept-assessment.js'
 import { attemptDirectory } from '@learner/llm/lib/cli/durable-cli-call.js'
+import { admitClosedConversations, buildEpisode, episodeCoalescer, selectSteeringPanel } from '@learner/core/lib/learning/learning-episodes.js'
 import { purgeDriftFixtures, seedDriftReading } from '../fixtures/drift-seed.js'
+import { seedConversation, steeringAnswer } from '../fixtures/episode-seed.js'
 
 /** What a case's scenario reads (runs, by name) and what the runner needs: the fake model's answer and its call's files. */
 export type Seeded = { runs: Record<string, string>; fake?: { name: string; answer: string }; key?: string; wrapperPid?: string; runId?: string }
@@ -82,6 +86,57 @@ if (mode === 'seed') {
       const week = addWeeks('2000-01-03', Math.floor(Math.random() * 5000))
       const key = `drift:${user}:0:${week}`
       return { runs: { grading: (await workflowService.startWorkflow('learningDriftPanelWorkflow', { week }, { type: 'internal' }, rpc)).runId }, fake: { name: user, answer }, key, wrapperPid: join(attemptFiles(key), 'call-1', 'wrapper.pid') }
+    }
+    if (name === 'episode') {
+      // One closed two-exchange conversation, admitted for the operator (who reads its pass) as the index workflow's last
+      // step admits it. Closures other cases left are admitted and settled first, so the pass started is this one's.
+      const user = await userOf('operator')
+      await admitClosedConversations(user)
+      await q('UPDATE learning_episode_admission SET captured_generation=requested_generation WHERE user_id=$1', [user])
+      const conversation = await seedConversation(services.kysely, user, 2, 45)
+      await admitClosedConversations(user)
+      const started: string[] = []
+      await episodeCoalescer.dispatchArchiveSessions(async (data) => {
+        started.push((await workflowService.startWorkflow('learningEpisodeAnalysisWorkflow', data, { type: 'internal' }, rpc)).runId)
+        return started[0]!
+      })
+      return { runs: { grading: started[0]!, conversation }, fake: { name: `episode-${conversation}`, answer: steeringAnswer('keep the change small') } }
+    }
+    if (name === 'stability') {
+      // The operator's panel is this case's one episode, already judged (replicate 0, as its pass leaves it); the run
+      // judges it again three times.
+      const user = await userOf('operator'), store = services.learningEpisodeStore
+      await q('DELETE FROM learning_steering_panel_items WHERE user_id=$1', [user])
+      await q('DELETE FROM learning_episode_artifacts WHERE user_id=$1', [user])
+      const conversation = await seedConversation(services.kysely, user, 2, 45)
+      await admitClosedConversations(user)
+      const session = (await q<{ session_id: string }>('SELECT session_id FROM learning_episode_admission WHERE conversation_id=$1', [conversation])).rows[0]!
+      await q('UPDATE learning_episode_admission SET captured_generation=requested_generation WHERE user_id=$1', [user])
+      const artifact = (await store.getArtifact((await buildEpisode(store, { userId: user, sessionId: session.session_id }))!))!
+      const answer = steeringAnswer('keep the change small')
+      const { evaluation } = await store.reserveEvaluation(artifact.artifactId, DEFAULT_OUTCOME_EVALUATOR_CONFIG, 0)
+      await store.completeEvaluation(evaluation.evaluationId, parseOutcomeSteeringJudgment(answer, artifact, await store.texts(artifact)))
+      await selectSteeringPanel(user, q, 1)
+      const { runId } = await workflowService.startWorkflow('learningSteeringStabilityWorkflow', { userId: user }, { type: 'internal' }, rpc)
+      return { runs: { grading: runId, conversation }, fake: { name: `stability-${conversation}`, answer } }
+    }
+    if (name === 'profile') {
+      // The operator's profile lane from empty, one graded concept with a difficulty of this case's own (so its inputs,
+      // and the call they key, are new), marked due and admitted as a settled reactive pass does.
+      const userId = await userOf('operator')
+      for (const t of ['learning_learner_profiles', 'learning_learner_profile_calls', 'learning_learner_profile_admission', 'learning_learner_profile_notifications']) await q(`DELETE FROM ${t} WHERE user_id=$1`, [userId])
+      const concept = (await services.learningCurriculumStore.listGraphs()).flatMap((g) => g.concepts)[0]!
+      const runId = randomUUID()
+      const assessment = { understandingPercent: 40, confidence: 'medium', gaps: [{ kind: 'observed_difficulty', description: `Synthetic difficulty ${runId}`, sourceId: `m-${runId}`, quote: 'Synthetic' }] }
+      await q(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,$2,$1,$3,'scenario-seed',$1,'{}')`, [runId, userId, concept.id])
+      await q(`INSERT INTO learning_concept_assessment_cache(user_id,concept_id,node_version,input_hash,run_id,assessment) VALUES($1,$2,'scenario-seed',$3,$3,$4::text::jsonb)
+        ON CONFLICT(user_id,concept_id) DO UPDATE SET run_id=EXCLUDED.run_id,input_hash=EXCLUDED.input_hash,assessment=EXCLUDED.assessment,assessed_at=now()`, [userId, concept.id, runId, JSON.stringify(assessment)])
+      await profileCoalescer.markArchiveDirty(userId, PROFILE_SESSION, runId)
+      await rpc.invoke('dispatchLearningLearnerProfileStep', {})
+      const started = (await q<{ run_id: string | null }>('SELECT run_id FROM learning_learner_profile_admission WHERE user_id=$1', [userId])).rows[0]?.run_id
+      if (!started) throw new Error('the profile lane did not admit the operator')
+      const answer = JSON.stringify({ sentences: [{ text: 'A synthetic difficulty was observed.', cites: [`m-${runId}`] }] })
+      return { runs: { grading: started, profileUser: userId }, fake: { name: runId, answer } }
     }
     // Each owner's check is its own run (input.userId owns it): otherOperator switched on 8 h ago with a concept waiting
     // 7 h and no settled pass, the operator idle. The runner removes these rows after (`clean`).
@@ -170,7 +225,29 @@ const checks: Record<string, () => Promise<void>> = {
   },
   // A drift regrade: the live child's result adopted (one call), or the killed call run again (free), once at most.
   regrade: async () => deepStrictEqual(calls, 1),
+  // A profile: one call (adopted or handed over), one receipt, one revision, the lane idle again.
+  profile: async () => {
+    const user = [seeded.runs.profileUser!]
+    deepStrictEqual(calls, 1)
+    deepStrictEqual((await q(`SELECT receipt->>'status' AS status FROM learning_learner_profile_calls WHERE user_id=$1`, user)).rows, [{ status: 'accepted' }])
+    deepStrictEqual((await q('SELECT revision FROM learning_learner_profiles WHERE user_id=$1', user)).rows, [{ revision: 1 }])
+    deepStrictEqual((await q('SELECT requested_generation=captured_generation AS settled, dispatch_id, attempts FROM learning_learner_profile_admission WHERE user_id=$1', user)).rows, [{ settled: true, dispatch_id: null, attempts: 0 }])
+  },
   'regrade-rerun': async () => between(2, 3),
+  // The stability check: three repeat calls (the killed one adopted or handed over), four judgments of the one episode.
+  stability: async () => {
+    deepStrictEqual(calls, 3)
+    deepStrictEqual((await q(`SELECT e.replicate, e.status FROM learning_outcome_steering_evaluations e JOIN learning_episode_artifacts a USING (artifact_id)
+      WHERE a.source_episode_key=$1 ORDER BY e.replicate`, [seeded.runs.conversation!])).rows, [0, 1, 2, 3].map((replicate) => ({ replicate, status: 'completed' })))
+  },
+  // An episode judgment: one call, one completed judgment with its quotes, the closure acknowledged, no lease left.
+  episode: async () => {
+    deepStrictEqual(calls, 1)
+    const c = [seeded.runs.conversation!]
+    deepStrictEqual((await q(`SELECT e.replicate, e.status, (SELECT count(*)::int FROM learning_outcome_steering_evidence v WHERE v.evaluation_id=e.evaluation_id) AS quotes
+      FROM learning_outcome_steering_evaluations e JOIN learning_episode_artifacts a USING (artifact_id) WHERE a.source_episode_key=$1`, c)).rows, [{ replicate: 0, status: 'completed', quotes: 8 }])
+    deepStrictEqual((await q(`SELECT requested_generation=captured_generation AS settled, dispatch_id FROM learning_episode_admission WHERE conversation_id=$1`, c)).rows, [{ settled: true, dispatch_id: null }])
+  },
 }
 try {
   await checks[name!]!()

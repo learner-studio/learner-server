@@ -59,6 +59,7 @@ export default function CurriculumBuilderPage() {
     // pays for nothing.
     refetchInterval: (query) => (query.state.data?.runs ?? []).some((run) => IN_FLIGHT.has(run.status)) ? 4000 : false,
   })
+  const topics = useRpcQuery('listLearningTopicCandidates', {})
   const start = useRpcMutation('startCurriculumGeneration')
   const approve = useRpcMutation('approveCurriculumOutline')
   const reject = useRpcMutation('rejectCurriculumOutline')
@@ -104,6 +105,17 @@ export default function CurriculumBuilderPage() {
           </Field>
           <Button size="md" onClick={() => void submit()} disabled={busy || objective.trim().length < 8}>Create syllabus</Button>
         </div>
+        {!!topics.data?.candidates.length && (
+          <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="topic-candidates">
+            <span className="text-ink-soft">You worked on these outside your catalog:</span>
+            {topics.data.candidates.slice(0, 12).map((topic) => (
+              <Button key={topic.label} size="sm" variant="ghost" disabled={busy} title={topic.labels.join(', ')}
+                onClick={() => setObjective(`I want to understand ${topic.label}`)}>
+                {topic.label} · {topic.mentions}
+              </Button>
+            ))}
+          </div>
+        )}
         {start.isError && <Alert tone="danger">Could not start: the objective was not accepted.</Alert>}
         {decisionError && <Alert tone="danger" title="That decision did not go through">{errorText(decisionError)}</Alert>}
         {runs.error && <Alert tone="danger" title="Curriculum runs unavailable">{errorText(runs.error)}</Alert>}

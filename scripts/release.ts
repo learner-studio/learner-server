@@ -11,7 +11,7 @@ import { components } from './components/index.js'
 import { read, sh } from './steps.js'
 
 const ROOT = join(import.meta.dir, '..')
-export type Target = 'bun-linux-x64' | 'bun-linux-arm64'
+export type Target = 'bun-linux-x64' | 'bun-linux-arm64' | 'bun-darwin-arm64'
 export const releaseDir = (target: Target) => join(ROOT, '.deploy/release', target)
 /** The release this directory holds; written last, so a build that was cut short has none. */
 export const versionIn = (dir: string) => { try { return readFileSync(join(dir, 'VERSION'), 'utf8').trim() } catch { return undefined } }
@@ -42,7 +42,7 @@ export async function buildRelease(target: Target): Promise<string> {
   await sh(['bun', 'run', '--cwd', 'packages/functions', 'generate'], { cwd: ROOT })
   await sh(['bun', 'run', 'build:web'], { cwd: ROOT })
   rmSync(join(ROOT, '.deploy/standalone'), { recursive: true, force: true }) // the build only adds: a deleted migration would still ship
-  await sh(['bun', 'run', 'build:release'], { cwd: ROOT, env: { PIKKU_COMPILE_TARGET: target } })
+  await sh(['bun', 'run', 'build:release'], { cwd: ROOT, env: { PIKKU_COMPILE_TARGET: target, ...(target === `bun-${process.platform}-${process.arch}` ? {} : { PIKKU_COMPILE_AOT: '0' }) } }) // AOT cannot cross-compile
   const dist = join(ROOT, '.deploy/standalone/learner-dist'), next = `${out}.next`
   rmSync(next, { recursive: true, force: true })
   mkdirSync(next, { recursive: true })

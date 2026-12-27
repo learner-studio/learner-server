@@ -441,7 +441,7 @@ enum ReadingTrackingAvailability: Equatable, Sendable {
     /// Why the reading cannot be followed, or `.available`. On-device only: audio never leaves
     /// the Mac, so a recognizer that would need Apple's servers counts as unavailable.
     static func from(hasUsageText: Bool, auth: Auth, recognizerExists: Bool, onDevice: Bool, isAvailable: Bool) -> Self {
-        guard hasUsageText else { return .unavailable("this build has no speech-recognition permission text (run the app bundle from scripts/build-app.sh)") }
+        guard hasUsageText else { return .unavailable("this build has no speech-recognition permission text (run the app bundle from scripts/build-helper.sh)") }
         switch auth {
         case .denied: return .unavailable("speech recognition is turned off for Learner Desktop (System Settings › Privacy & Security › Speech Recognition)")
         case .restricted: return .unavailable("speech recognition is restricted on this Mac")

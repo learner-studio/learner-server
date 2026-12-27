@@ -39,6 +39,13 @@ describe('confined credentials', () => {
     for (const scopes of [['device'], ['device:test'], ['ci-mint'], ['admin', 'device:test:mastery']]) expect(callable(session(scopes))).not.toContain('exchangeDeviceSession')
   })
 
+  // The web UI inside the app: only a real device's key opens a web session, so no confined credential, and no web session
+  // (its owner's scopes) either, can.
+  test('only a paired device reaches createWebSession', () => {
+    expect(callable(session(['device']))).toContain('createWebSession')
+    for (const scopes of [['device:test'], ['ci-mint'], ['pairing'], ['admin', 'device:test:mastery'], []]) expect(callable(session(scopes))).not.toContain('createWebSession')
+  })
+
   test('a test device reaches only its heartbeat, its endpoints, its own feed and feedback, and the coach design', () => {
     expect(callable(session(['device:test']))).toEqual(
       ['getBaselineStatus', 'getMasteryNotifications', 'getPairingEndpoints', 'getSpeakingCoachDesign', 'recordAppHeartbeat', 'recordNotificationFeedback'])
@@ -72,7 +79,7 @@ describe('externalAccess', () => {
   test('is on every HTTP route (the \'*\' group), so no route skips it', () => {
     const meta = JSON.parse(readFileSync(join(ROOT, '.pikku/http/pikku-http-wirings-meta.gen.json'), 'utf8')) as Record<string, Record<string, { middleware?: unknown[] }>>
     const routes = Object.entries(meta).flatMap(([method, byRoute]) => Object.entries(byRoute).map(([route, m]) => ({ id: `${method} ${route}`, middleware: m.middleware ?? [] })))
-    expect(routes.map((r) => r.id)).toEqual(expect.arrayContaining(['get /api/health', 'post /api/learning/hooks/:provider', 'post /api/webhooks/readai/:token', 'post /api/internal/hindsight/v1/chat/completions', 'post /rpc/:rpcName']))
+    expect(routes.map((r) => r.id)).toEqual(expect.arrayContaining(['get /api/health', 'post /api/webhooks/readai/:token', 'post /api/internal/hindsight/v1/chat/completions', 'post /rpc/:rpcName']))
     expect(routes.filter((r) => !r.middleware.some((m) => JSON.stringify(m) === JSON.stringify({ type: 'http', route: '*' }))).map((r) => r.id)).toEqual([])
   })
 })

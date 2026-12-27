@@ -1,0 +1,15 @@
+# systemd --user unit for learner-upload on a Linux client. clients/uploader/src/install.ts puts it in
+# ~/.config/systemd/user/ with PROGRAM replaced by what runs it here, and enables it.
+# Restart=always brings it back after any exit; the state file makes the restart resume, not resend.
+[Unit]
+Description=Learner CLI session uploader
+After=network-online.target
+
+[Service]
+ExecStart=PROGRAM --watch --interval 30
+Restart=always
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=default.target

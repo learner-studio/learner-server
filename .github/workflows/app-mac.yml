@@ -1,0 +1,70 @@
+# The Learner app (apps/web/src-tauri) on macOS: unit tests, the bundle, and the bundle launched.
+# The dev box has no Mac, so this run is the only proof there. Not a required check.
+name: app-mac
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps/web/**', '.github/workflows/app-mac.yml']
+  pull_request:
+    paths: ['apps/web/**', '.github/workflows/app-mac.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-mac-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  app-mac:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/web/src-tauri/target
+          key: app-mac-cargo-${{ hashFiles('apps/web/src-tauri/Cargo.lock') }}
+          restore-keys: app-mac-cargo-
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd apps/web build
+      - run: cargo test --locked
+        working-directory: apps/web/src-tauri
+      # The macOS helper (apps/desktop) needs the Swift of the newest Xcode.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            apps/desktop/third_party/sherpa-onnx/artifacts
+            apps/desktop/menu-bar-app/Models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
+          key: voice-id-${{ hashFiles('apps/desktop/scripts/fetch-voice-id.sh') }}
+      - name: Build the macOS helper
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          apps/desktop/scripts/build-helper.sh "$RUNNER_TEMP/helper"
+      - name: Bundle, with the setup tool and the helper
+        run: |
+          bun run build:setup --target=bun-darwin-arm64 --outfile="$RUNNER_TEMP/learner-setup"
+          LEARNER_SETUP_BIN="$RUNNER_TEMP/learner-setup" LEARNER_NATIVE_APP="$RUNNER_TEMP/helper/LearnerNative.app" \
+            apps/web/src-tauri/scripts/bundle.sh
+      - name: Launch the bundled app from the disk image
+        timeout-minutes: 5
+        run: bun apps/web/src-tauri/scripts/smoke-mac.ts apps/web/src-tauri/target/release/bundle/dmg/*.dmg "$RUNNER_TEMP/smoke"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Learner-macos-arm64
+          path: apps/web/src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke
+          path: ${{ runner.temp }}/smoke

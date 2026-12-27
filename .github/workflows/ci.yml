@@ -69,13 +69,13 @@ jobs:
         env:
           REQUIRED_TESTS_PR_BODY: ${{ github.event.pull_request.body }}
 
-  # The Tauri app (apps/app): compile and run its unit tests.
+  # The Tauri app (apps/web/src-tauri): compile and run its unit tests.
   app:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: apps/app/src-tauri
+        working-directory: apps/web/src-tauri
     steps:
       - uses: actions/checkout@v4
       - name: System packages (WebKitGTK, GTK, appindicator, D-Bus)
@@ -88,6 +88,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            apps/app/src-tauri/target
-          key: app-cargo-${{ hashFiles('apps/app/src-tauri/Cargo.lock') }}
+            apps/web/src-tauri/target
+          key: app-cargo-${{ hashFiles('apps/web/src-tauri/Cargo.lock') }}
+      # The page is not part of the unit tests; Tauri only wants its folder.
+      - run: mkdir -p ../dist
       - run: cargo test --locked

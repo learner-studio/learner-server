@@ -32,6 +32,7 @@ export const learningSemanticIndexWorkflow = pikkuWorkflowFunc({
     await workflow.do('Settle indexed notification generation','settleLearningIndexPassStep',pass,{retries:2,retryDelay:'1s'})
     await workflow.do('Wake related concept routing without waiting for mastery','wakeLearningReactiveRoutingStep',frozen,{retries:2,retryDelay:'1s'})
     await workflow.do('Dispatch index follow-up','dispatchLearningIndexStep',{}, {retries:2,retryDelay:'1s'})
+    await workflow.do('Admit conversations closed by an idle gap','admitLearningEpisodesStep',{}, {retries:2,retryDelay:'1s'})
     return result
   },
 })

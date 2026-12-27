@@ -1,0 +1,263 @@
+# The downloads a new user needs, so nobody needs a checkout: the server, `learner-setup` and the app, with SHA256SUMS.
+# A tag `v<version>` (the root package.json's version, the one number of all three) publishes them as a GitHub Release.
+# A manual run only builds and checks them, as the workflow artifact `release`, unless `publish` is ticked.
+# scripts/fetch-release.ts is the other end: it downloads and verifies the server.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the GitHub Release (and its tag) from this commit
+        type: boolean
+        default: false
+
+# Only `publish` may write.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          version=$(jq -r .version package.json)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then echo "::error::tag $GITHUB_REF_NAME, but package.json says $version"; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # Each on its own platform: the standalone build compiles ahead of time, which cannot cross-compile.
+  server:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64, runner: ubuntu-24.04 }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
+          - { platform: darwin-arm64, runner: macos-15 }
+    name: server ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      ASSET: learner-server-${{ matrix.platform }}
+      LEARNER_RELEASE_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/release.ts bun-${{ matrix.platform }}
+      - name: Pack
+        run: |
+          mv ".deploy/release/bun-${{ matrix.platform }}" "$RUNNER_TEMP/$ASSET"
+          COPYFILE_DISABLE=1 tar -czf "$ASSET.tar.gz" -C "$RUNNER_TEMP" "$ASSET"
+      - name: Postgres 17 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          docker run -d --name pg -e POSTGRES_USER=learner -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5432:5432 postgres:17
+          for _ in $(seq 60); do docker exec pg pg_isready -h 127.0.0.1 -U learner && exit 0; sleep 1; done; exit 1
+      - name: Postgres 17 (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install postgresql@17
+          bin="$(brew --prefix postgresql@17)/bin"
+          "$bin/initdb" -D "$RUNNER_TEMP/pg" -U learner --auth trust
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/pg" -l "$RUNNER_TEMP/pg.log" -w start
+          "$bin/createdb" -h 127.0.0.1 -U learner learner
+      - name: The packed server migrates, answers and serves the web app
+        env:
+          DATABASE_URL: postgres://learner@127.0.0.1:5432/learner
+          LEARNER_RUNTIME_ROLE: api
+          LEARNER_ENV: local
+          NODE_ENV: production
+          HOST: 127.0.0.1
+          PORT: 3101
+          BETTER_AUTH_SECRET: smoke-test-only-not-a-real-secret-0000000000
+          LEARNER_ADMIN_EMAILS: test@learner.invalid
+          LEARNER_SCHEDULES_ENABLED: 'false'
+        run: |
+          dir="$RUNNER_TEMP/unpacked"; mkdir "$dir"; tar -xzf "$ASSET.tar.gz" -C "$dir"; cd "$dir/$ASSET"
+          test "$(cat VERSION)" = "$LEARNER_RELEASE_VERSION"
+          ./learner db migrate | tail -1
+          LEARNER_WEB_DIST="$PWD/web" ./learner > "$RUNNER_TEMP/api.log" 2>&1 & api=$!
+          for _ in $(seq 60); do curl -sf http://127.0.0.1:3101/api/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:3101/ | grep -qi '<!doctype html' || { cat "$RUNNER_TEMP/api.log"; exit 1; }
+          kill "$api"; wait "$api"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: ${{ env.ASSET }}.tar.gz
+          compression-level: 0
+          retention-days: 7
+
+  # What the app jobs package, built once: the setup tools (they cross-compile) and the web app.
+  setup:
+    needs: version
+    name: learner-setup and web app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: |
+          for platform in darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
+            bun run build:setup --target="bun-$platform" --outfile="setup/learner-setup-$platform"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: learner-setup
+          path: setup/
+          retention-days: 7
+      - run: bun run build:web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist/
+          retention-days: 7
+
+  # The app (apps/web, packaged by apps/web/src-tauri), with the setup tool of its platform beside its executable.
+  # This is also where each setup tool first runs.
+  app:
+    needs: [version, setup]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: darwin-arm64, arch: arm64, runner: macos-15 }
+          - { platform: darwin-x64, arch: x64, runner: macos-15-intel }
+          # The oldest Ubuntu with WebKitGTK 4.1: a bundle runs on its own glibc and newer.
+          - { platform: linux-x64, arch: x64, runner: ubuntu-22.04 }
+          - { platform: linux-arm64, arch: arm64, runner: ubuntu-22.04-arm }
+    name: app ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      NAME: Learner-${{ needs.version.outputs.version }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: learner-setup
+          path: setup
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+      - name: The setup tool runs here, with no checkout and no Bun
+        run: |
+          setup="$PWD/setup/learner-setup-${{ matrix.platform }}"
+          chmod +x "$setup" # an artifact drops the mode
+          cd "$(mktemp -d)" && "$setup" --help
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: System packages (WebKitGTK, GTK, appindicator, D-Bus)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev pkg-config
+      # No scripts: they are codegen, which the finished web app no longer needs and an Intel Mac cannot run.
+      - run: bun install --frozen-lockfile --ignore-scripts
+      # Signed ad hoc ("-"): without any signature macOS calls a downloaded app damaged.
+      - name: Bundle
+        working-directory: apps/web
+        run: |
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p src-tauri/binaries
+          cp "$GITHUB_WORKSPACE/setup/learner-setup-${{ matrix.platform }}" "src-tauri/binaries/learner-setup-$triple"
+          bun run tauri build --bundles ${{ runner.os == 'macOS' && 'dmg' || 'deb' }} --config \
+            '{"version":"${{ needs.version.outputs.version }}","bundle":{"externalBin":["binaries/learner-setup"],"macOS":{"signingIdentity":"-"}}}'
+      # The bundled copy is run too: signing the bundle signs it again, and a signature can take away what Bun needs.
+      - name: Collect the disk image
+        if: runner.os == 'macOS'
+        run: |
+          mkdir out && cp apps/web/src-tauri/target/release/bundle/dmg/*.dmg "out/$NAME.dmg"
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "out/$NAME.dmg"
+          "$RUNNER_TEMP"/dmg/*.app/Contents/MacOS/learner-setup --help | head -1
+      - name: Collect the package
+        if: runner.os == 'Linux'
+        run: |
+          mkdir out && cp apps/web/src-tauri/target/release/bundle/deb/*.deb "out/$NAME.deb"
+          dpkg-deb -x "out/$NAME.deb" "$RUNNER_TEMP/deb"
+          "$RUNNER_TEMP/deb/usr/bin/learner-setup" --help | head -1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.platform }}
+          path: out/
+          compression-level: 0
+          retention-days: 7
+
+  # All of it in one place, as a user would download it; scripts/fetch-release.ts gets the server from there.
+  release:
+    needs: [version, server, setup, app]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          pattern: '{learner-*,app-*}'
+          merge-multiple: true
+      - name: Every asset is there; write SHA256SUMS
+        working-directory: release
+        run: |
+          sha256sum -- \
+            learner-server-{linux-x64,linux-arm64,darwin-arm64}.tar.gz \
+            learner-setup-{darwin-arm64,darwin-x64,linux-x64,linux-arm64} \
+            "Learner-$VERSION-"{arm64,x64}.{dmg,deb} | tee ../SHA256SUMS
+          mv ../SHA256SUMS .
+      - name: fetchRelease gets the server from these files
+        run: |
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory release & server=$!
+          curl -sf --retry 20 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:8000/SHA256SUMS
+          for platform in linux-x64 linux-arm64 darwin-arm64; do
+            dir=$(LEARNER_RELEASE_URL=http://127.0.0.1:8000 bun scripts/fetch-release.ts "bun-$platform")
+            test "$(cat "$dir/VERSION")" = "$VERSION"
+          done
+          kill "$server"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release/
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    if: github.ref_type == 'tag' || inputs.publish
+    needs: [version, release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      # `gh` uploads to a draft and publishes last, and it refuses a version that is already published.
+      - run: gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Learner $VERSION" --generate-notes release/*
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}

@@ -6,9 +6,11 @@ import { dirname, join, relative, resolve } from 'node:path'
  * The clients (CLI hook, web app) talk to the server only through
  * @learner/contract. This walks every import reachable from each client and
  * fails on anything that would pull server, core or LLM code into a client.
+ * The web app reaches the native shell through one file, the only one that may import @tauri-apps/*.
  */
 const root = resolve(import.meta.dir, '..')
 const contractSrc = join(root, 'packages/contract/src')
+const NATIVE = 'apps/web/src/lib/native.ts'
 const IMPORT = /(?:^|[\s;])(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|^\s*import\s*['"]([^'"]+)['"]/gm
 
 function sources(dir: string): string[] {
@@ -27,9 +29,9 @@ const resolveFile = (from: string, spec: string) => {
   throw new Error(`Unresolvable import ${spec} from ${relative(root, from)}`)
 }
 
-/** Every bare specifier reachable from `entries`, following relative and @learner/contract imports. */
+/** Every bare specifier reachable from `entries`, with the file that imports it, following relative and @learner/contract imports. */
 function reachable(entries: string[], packageRoot: string) {
-  const seen = new Set<string>(), bare = new Map<string, string>(), escapes: string[] = []
+  const seen = new Set<string>(), bare: [spec: string, file: string][] = [], escapes: string[] = []
   const visit = (file: string) => {
     if (seen.has(file)) return
     seen.add(file)
@@ -42,7 +44,7 @@ function reachable(entries: string[], packageRoot: string) {
         else visit(target)
       } else if (spec === '@learner/contract') visit(join(contractSrc, 'index.ts'))
       else if (spec.startsWith('@learner/contract/')) visit(resolveFile(join(contractSrc, 'x.ts'), `./${spec.slice('@learner/contract/'.length)}`))
-      else bare.set(spec, relative(root, file))
+      else bare.push([spec, relative(root, file)])
     }
   }
   entries.forEach(visit)
@@ -53,7 +55,7 @@ describe('client separation', () => {
   test('contract depends on nothing but zod and node builtins', () => {
     const { bare, escapes } = reachable(sources(contractSrc), contractSrc)
     expect(escapes).toEqual([])
-    expect([...bare.keys()].filter((s) => s !== 'zod' && !s.startsWith('node:'))).toEqual([])
+    expect(bare.map(([spec]) => spec).filter((s) => s !== 'zod' && !s.startsWith('node:'))).toEqual([])
   })
 
   for (const [client, allowed] of [
@@ -67,7 +69,7 @@ describe('client separation', () => {
       expect(files.length).toBeGreaterThan(0)
       const { bare, escapes } = reachable(files, dir)
       expect(escapes).toEqual([])
-      const offending = [...bare].filter(([spec]) => !allowed.test(spec)).map(([spec, file]) => `${file} -> ${spec}`)
+      const offending = bare.filter(([spec, file]) => !allowed.test(spec) && !(file === NATIVE && spec.startsWith('@tauri-apps/'))).map(([spec, file]) => `${file} -> ${spec}`)
       expect(offending).toEqual([])
     })
   }

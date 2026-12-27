@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { INJECTION_WINDOW_TURNS } from '@learner/contract/learning/learning-policy.js'
+import { INJECTION_WINDOW_TURNS, type GuidanceVariant, type LearningPolicySettings } from '@learner/contract/learning/learning-policy.js'
 import type { MetaPgQueryFn } from '../db-metadata/_shared.js'
 import type { ProbeDraw } from './learning-blind-probes.js'
 
@@ -29,6 +29,27 @@ export const INJECTION_DRAW_SALT='learning-injection'
  * Heads with probability rate/100, independent of the session's earlier turns. */
 export const injectionCoin=(turnId:string,rate:number):boolean=>turnDraw(INJECTION_DRAW_SALT,turnId)<rate
 
+export const GUIDANCE_VARIANT_SALT='learning-guidance-variant'
+/** The guidance variants a turn is assigned among (the policy's `guidanceVariants` and `guidanceVariantUnit`). */
+export type GuidanceVariantPolicy=Pick<LearningPolicySettings,'guidanceVariants'|'guidanceVariantUnit'>
+/** A policy that lists `profile` is drawn by session whatever its unit: a profile shown on some turns of a session
+ * and not others would reach every later turn through the conversation. */
+const bySession=(policy:GuidanceVariantPolicy)=>policy.guidanceVariantUnit==='session'||policy.guidanceVariants.some(variant=>variant.id==='profile')
+/** The turn's guidance variant: its draw under GUIDANCE_VARIANT_SALT falls in one variant's share, the shares laid
+ * end to end in the policy's order. With unit `session` the draw is made from the session id, so every turn of a
+ * session gets the same variant. Pure, like the injection coin: a replay draws the same variant. */
+export function drawGuidanceVariant(policy:GuidanceVariantPolicy,turn:{sessionId:string;turnId:string}):GuidanceVariant {
+  const draw=turnDraw(GUIDANCE_VARIANT_SALT,bySession(policy)?turn.sessionId:turn.turnId)
+  let upper=0
+  return policy.guidanceVariants.find(variant=>draw<(upper+=variant.weight))?.id??policy.guidanceVariants.at(-1)!.id
+}
+/** The same assignment in SQL, for a row with `turn_id` and `session_id` columns. */
+export function guidanceVariantSql(policy:GuidanceVariantPolicy):string {
+  const draw=turnDrawSql(GUIDANCE_VARIANT_SALT,bySession(policy)?'session_id':'turn_id')
+  let upper=0
+  return `(CASE ${policy.guidanceVariants.map(variant=>`WHEN ${draw} < ${upper+=variant.weight} THEN '${variant.id}'`).join(' ')} ELSE '${policy.guidanceVariants.at(-1)!.id}' END)`
+}
+
 /** A turn's stored decision: null `injected` until it is made, null `context` on a not-injected turn. */
 export type TurnDecision={injected:boolean;context:string|null;conceptIds:string[]}
 export const TURN_DECISION_COLUMNS=`injected,guidance_context AS context,guidance_concept_ids AS "conceptIds"`
@@ -47,8 +68,10 @@ export const TURN_DECISION_COLUMNS=`injected,guidance_context AS context,guidanc
  * `valuable` (there is something worth teaching) is the turn's ELIGIBILITY. Among eligible turns the
  * default mode is the quota above; with `randomized` it is the turn's coin, so injected and
  * not-injected eligible turns differ only by chance. Eligibility, the mode and the rate are stored
- * with the decision in both modes. */
-export async function decideTurnInjection(query:MetaPgQueryFn,turn:{userId:string;sessionId:string;turnId:string},valuable:boolean,rate:number,reviewConceptId:string|null=null,randomized=false,probe:ProbeDraw|null=null,targets:readonly string[]=[],context:string|null=null):Promise<TurnDecision> {
+ * with the decision in both modes. `variant` is the guidance variant the caller drew for the turn
+ * (`drawGuidanceVariant`) and built `context` under; it is stored with the decision, injected or not, so
+ * the analysis can group both arms by it. */
+export async function decideTurnInjection(query:MetaPgQueryFn,turn:{userId:string;sessionId:string;turnId:string},valuable:boolean,rate:number,reviewConceptId:string|null=null,randomized=false,probe:ProbeDraw|null=null,targets:readonly string[]=[],context:string|null=null,variant:GuidanceVariant|null=null):Promise<TurnDecision> {
   const mode:InjectionMode=randomized?'randomized':'quota'
   let injected=false
   if(valuable&&randomized) injected=injectionCoin(turn.turnId,rate)
@@ -62,9 +85,9 @@ export async function decideTurnInjection(query:MetaPgQueryFn,turn:{userId:strin
   const decided=probe&&probe.outcome==='delivered'&&!injected?{...probe,outcome:'not_injected' as const,conceptId:null,conceptHops:null}:probe
   const stored=await query<TurnDecision>(`UPDATE learning_live_feedback_turns SET injected=$4,review_concept_id=CASE WHEN $4 THEN $5::text END,
     injection_eligible=$6,injection_mode=$7,injection_rate=$8,probe_concept_id=$9,
-    probe_outcome=$10,probe_arm=$11,probe_held_out_candidates=$12,probe_taught_candidates=$13,probe_rate=$14,probe_hops=$15,probe_concept_hops=$16,guidance_concept_ids=CASE WHEN $4 THEN $17::text[] ELSE '{}'::text[] END,guidance_context=CASE WHEN $4 THEN $18::text END
+    probe_outcome=$10,probe_arm=$11,probe_held_out_candidates=$12,probe_taught_candidates=$13,probe_rate=$14,probe_hops=$15,probe_concept_hops=$16,guidance_concept_ids=CASE WHEN $4 THEN $17::text[] ELSE '{}'::text[] END,guidance_context=CASE WHEN $4 THEN $18::text END,guidance_variant=$19
     WHERE user_id=$1 AND session_id=$2 AND turn_id=$3 AND injected IS NULL RETURNING ${TURN_DECISION_COLUMNS}`,[turn.userId,turn.sessionId,turn.turnId,injected,reviewConceptId,valuable,mode,rate,
-    decided?.conceptId??null,decided?.outcome??null,decided?.arm??null,decided?.heldOutCandidates??null,decided?.taughtCandidates??null,decided?.rate??null,decided?.hops??null,decided?.conceptHops??null,[...targets],context])
+    decided?.conceptId??null,decided?.outcome??null,decided?.arm??null,decided?.heldOutCandidates??null,decided?.taughtCandidates??null,decided?.rate??null,decided?.hops??null,decided?.conceptHops??null,[...targets],context,variant])
   return stored.rows[0]??(await query<TurnDecision>(`SELECT ${TURN_DECISION_COLUMNS} FROM learning_live_feedback_turns WHERE user_id=$1 AND session_id=$2 AND turn_id=$3`,[turn.userId,turn.sessionId,turn.turnId])).rows[0]!
 }
 
@@ -74,6 +97,7 @@ export async function decideTurnInjection(query:MetaPgQueryFn,turn:{userId:strin
  * $1 = user id, $2 = N. `unit` 'turn' compares every eligible turn; 'session' only each session's
  * first eligible turn. `se_clustered` is the standard error of `evidence_per_unit` with sessions as
  * clusters (turns of one session are not independent); null with fewer than two sessions.
+ * Every row is one guidance variant's arm (`guidance_variant`; null for turns decided before variants).
  *
  * Blind probes are kept out of it, because a probe is delivered only on an injected turn and exists
  * to draw evidence from the learner:
@@ -89,7 +113,7 @@ WITH turns AS (
 ), eligible AS (
   ${unit==='session'?'SELECT DISTINCT ON (session_id) * FROM turns WHERE injection_eligible ORDER BY session_id, n':'SELECT * FROM turns WHERE injection_eligible'}
 ), yield AS (
-  SELECT e.session_id, e.turn_id, e.injected, e.injection_rate,
+  SELECT e.session_id, e.turn_id, e.injected, e.injection_rate, e.guidance_variant,
     count(m) FILTER (WHERE m->>'relationship' = 'learner_evidence' AND m->>'outcome' IN ('demonstrated', 'partial')
       AND m->>'conceptId' IS DISTINCT FROM f.answers_probe) AS evidence,
     count(DISTINCT f.turn_id) AS turns_after
@@ -97,21 +121,22 @@ WITH turns AS (
   LEFT JOIN turns f ON f.session_id = e.session_id AND f.n > e.n AND f.n <= e.n + $2
   LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(f.feedback->'matches') = 'array' THEN f.feedback->'matches' ELSE '[]' END) m ON true
   WHERE e.injection_mode = 'randomized' AND e.probe_outcome IS DISTINCT FROM 'delivered' AND e.probe_outcome IS DISTINCT FROM 'not_injected'
-  GROUP BY 1, 2, 3, 4
+  GROUP BY 1, 2, 3, 4, 5
 ), arm AS (
-  SELECT injection_rate, injected, count(*) AS units, avg(evidence) AS mean, stddev_samp(evidence) AS sd, avg((evidence > 0)::int) AS share, avg(turns_after) AS turns_after
-  FROM yield GROUP BY 1, 2
+  SELECT injection_rate, guidance_variant, injected, count(*) AS units, avg(evidence) AS mean, stddev_samp(evidence) AS sd, avg((evidence > 0)::int) AS share, avg(turns_after) AS turns_after
+  FROM yield GROUP BY 1, 2, 3
 ), cluster AS (
-  SELECT y.injection_rate, y.injected, sum(y.evidence - a.mean) AS residual
-  FROM yield y JOIN arm a ON a.injection_rate = y.injection_rate AND a.injected = y.injected GROUP BY y.injection_rate, y.injected, y.session_id
+  SELECT y.injection_rate, y.guidance_variant, y.injected, sum(y.evidence - a.mean) AS residual
+  FROM yield y JOIN arm a ON a.injection_rate = y.injection_rate AND a.guidance_variant IS NOT DISTINCT FROM y.guidance_variant AND a.injected = y.injected
+  GROUP BY y.injection_rate, y.guidance_variant, y.injected, y.session_id
 ), clustered AS (
-  SELECT injection_rate, injected, count(*) AS sessions, sqrt(sum(residual * residual)) AS root FROM cluster GROUP BY 1, 2
+  SELECT injection_rate, guidance_variant, injected, count(*) AS sessions, sqrt(sum(residual * residual)) AS root FROM cluster GROUP BY 1, 2, 3
 )
-SELECT a.injection_rate::int AS injection_rate, a.injected AS arm, a.units::int AS units, c.sessions::int AS sessions,
+SELECT a.injection_rate::int AS injection_rate, a.guidance_variant, a.injected AS arm, a.units::int AS units, c.sessions::int AS sessions,
   a.mean::float8 AS evidence_per_unit, a.sd::float8 AS sd,
   (CASE WHEN c.sessions > 1 THEN c.root / a.units * sqrt(c.sessions::float8 / (c.sessions - 1)) END)::float8 AS se_clustered,
   a.share::float8 AS share_with_evidence, a.turns_after::float8 AS turns_after
-FROM arm a JOIN clustered c ON c.injection_rate = a.injection_rate AND c.injected = a.injected ORDER BY 1, 2`
+FROM arm a JOIN clustered c ON c.injection_rate = a.injection_rate AND c.guidance_variant IS NOT DISTINCT FROM a.guidance_variant AND c.injected = a.injected ORDER BY 1, 2, 3`
 
 /** A turn whose guidance lookup failed while probes were on: nothing was drawn or decided. Stored so
  * the turn is not mistaken for one decided with probes off; a later successful retry overwrites it. */

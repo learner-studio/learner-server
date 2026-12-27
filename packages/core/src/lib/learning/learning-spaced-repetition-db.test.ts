@@ -223,11 +223,11 @@ describe.skipIf(!url)('review history and stored reviews (learner_test, rolled b
 
   test('the injection analysis leaves probes out: turns that would deliver one, and evidence that answers one', async () => {
     let clock = 90
-    type Row = { eligible?: boolean; injected?: boolean; mode?: string; probe?: string; probed?: string; evidence?: string[]; unassessed?: string[] }
-    const row = (session: string, r: Row = {}) => client.query(`INSERT INTO learning_live_feedback_turns(user_id,session_id,turn_id,message,foundation_first,catalog_version,feedback,created_at,submitted_at,injected,injection_eligible,injection_mode,injection_rate,probe_outcome,probe_concept_id)
-      VALUES($1,$2,$3,'m',true,'v',$4::text::jsonb,$5,$5,$6,$7,$8,40,$9,$10)`, [userId, session, randomUUID(),
+    type Row = { eligible?: boolean; injected?: boolean; mode?: string; probe?: string; probed?: string; evidence?: string[]; unassessed?: string[]; variant?: string }
+    const row = (session: string, r: Row = {}) => client.query(`INSERT INTO learning_live_feedback_turns(user_id,session_id,turn_id,message,foundation_first,catalog_version,feedback,created_at,submitted_at,injected,injection_eligible,injection_mode,injection_rate,probe_outcome,probe_concept_id,guidance_variant)
+      VALUES($1,$2,$3,'m',true,'v',$4::text::jsonb,$5,$5,$6,$7,$8,40,$9,$10,$11)`, [userId, session, randomUUID(),
       JSON.stringify({ matches: [...(r.evidence ?? []).map((id) => ({ ...match(id, 'learner_evidence'), outcome: 'demonstrated' })), ...(r.unassessed ?? []).map((id) => ({ ...match(id, 'learner_evidence'), outcome: 'not_assessed' }))], taughtConceptIds: [] }),
-      at(clock--), r.injected ?? false, r.eligible ?? false, r.mode ?? 'randomized', r.probe ?? null, r.probed ?? null])
+      at(clock--), r.injected ?? false, r.eligible ?? false, r.mode ?? 'randomized', r.probe ?? null, r.probed ?? null, r.variant ?? null])
     const e = (r: Row): Row => ({ eligible: true, ...r })
     // i1: injected, no probe possible. Two pieces of evidence in the next two turns.
     await row('i1', e({ injected: true, probe: 'arm_empty' })); await row('i1', { evidence: ['x'], unassessed: ['said-not-shown'] }); await row('i1', { evidence: ['y'] })
@@ -248,16 +248,22 @@ describe.skipIf(!url)('review history and stored reviews (learner_test, rolled b
     await row('i9b', e({ injected: true, probe: 'no_target' })); await row('i9a', e({ injected: true, probe: 'delivered', probed: 'z9' })); await row('i9b', { evidence: ['z9'] })
     // i10: the session's first eligible turn was decided by the quota; its second by the coin.
     await row('i10', e({ injected: true, mode: 'quota' })); await row('i10', { evidence: ['x'] }); await row('i10', e({ injected: true })); await row('i10', { evidence: ['v'] })
+    // i11 and i12: turns assigned a guidance variant, one injected (two pieces follow) and one not (none follows).
+    await row('i11', e({ injected: true, variant: 'interpretation' })); await row('i11', { evidence: ['g', 'h'] })
+    await row('i12', e({ variant: 'interpretation' })); await row('i12')
     const round = (x: number | null) => x === null ? null : Math.round(x * 1000) / 1000
-    const read = async (unit: 'turn' | 'session') => (await client.query(injectionAnalysisSql(unit), [userId, 2])).rows.map((r) => [r.injection_rate, r.arm, r.units, r.sessions, round(r.evidence_per_unit), round(r.se_clustered)])
+    const read = async (unit: 'turn' | 'session') => (await client.query(injectionAnalysisSql(unit), [userId, 2])).rows.map((r) => [r.injection_rate, ...(r.guidance_variant ? [r.guidance_variant] : []), r.arm, r.units, r.sessions, round(r.evidence_per_unit), round(r.se_clustered)])
     // Turns. Not injected: i2's first (0), i8's second (1).
     // Injected: i1 (2: evidence said but not assessed is not counted), i2's second (1), i5's first (1: z, not the probe answer q),
     // i7's two (1 and 2), i9b (1: z9 answers no probe of its own session), i10's second (1).
     // The standard error treats i7's two turns as one cluster: 0.158, where seven independent turns would give 0.184.
-    expect(await read('turn')).toEqual([[40, false, 2, 2, 0.5, 0.5], [40, true, 7, 6, 1.286, 0.158]])
+    // Each guidance variant is its own pair of arms: i11 and i12 are compared with each other only (the turns before
+    // variants have none and sort last).
+    const variant = [[40, 'interpretation', false, 1, 1, 0, null], [40, 'interpretation', true, 1, 1, 2, null]]
+    expect(await read('turn')).toEqual([...variant, [40, false, 2, 2, 0.5, 0.5], [40, true, 7, 6, 1.286, 0.158]])
     // Sessions: the first eligible turn only, and only if the coin decided it and it could not deliver a probe.
     // So i2's, i7's and i10's second turns are not compared, and neither are i8 (a probe turn first) and i10 (a quota turn first).
-    expect(await read('session')).toEqual([[40, false, 1, 1, 0, null], [40, true, 4, 4, 1.25, 0.25]])
+    expect(await read('session')).toEqual([...variant, [40, false, 1, 1, 0, null], [40, true, 4, 4, 1.25, 0.25]])
   })
 
   test('offered reviews: any session, within 24 hours only', async () => {

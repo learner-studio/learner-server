@@ -60,9 +60,8 @@ const REFUSE_JSON_TEXT = {
 export function createDatabase(url: string, options: { max?: number; applicationName?: string } = {}): DatabaseHandle {
   const sql = postgres(url, { max: options.max ?? 20, connection: { application_name: options.applicationName ?? 'learner' }, onnotice: () => {}, types: { json: REFUSE_JSON_TEXT } })
   const quiet = { info: () => {}, warn: () => {}, error: (...args: unknown[]) => console.error(...args), debug: () => {} }
-  const handle = databaseOf(url, new PikkuKysely(quiet as never, sql).kysely)
-  // PikkuKysely never ends a client it was given: without this a script's process stays alive on its open pool.
-  return { ...handle, async close() { await handle.close(); await sql.end() } }
+  // PikkuKysely leaves a connection it was handed open, and an open one keeps the process alive.
+  return { ...databaseOf(url, new PikkuKysely(quiet as never, sql).kysely), close: () => sql.end().catch(() => undefined) }
 }
 
 /**

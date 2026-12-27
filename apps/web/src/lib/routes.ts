@@ -8,6 +8,9 @@ export const LEARNER_BUILD = '/learner/osmosis/build'
 export const LEARNER_HISTORY = '/learner/osmosis/history'
 export const LEARNER_PLAYGROUND = '/learner/osmosis/playground'
 export const LEARNER_LOOP_STATUS = '/learner/osmosis/status'
+/** The app's own screens; no such routes in a browser. */
+export const LEARNER_APP_STATUS = '/learner/app/status'
+export const LEARNER_APP_SETTINGS = '/learner/app/settings'
 /** Outside the SPA (reverse-proxied tools), so plain anchors. */
 export const GROWTHBOOK_URL = '/growthbook/'
 export const LANGFUSE_URL = '/experiments/'

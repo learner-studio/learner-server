@@ -222,8 +222,8 @@ import TestSupport
 }
 
 // An Objective-C exception in one scheduled task (AVAudioEngine raises them) must not stop
-// the app's clock; a stalled main thread is noticed, sampled once and its length logged.
-@Suite("Clock and stalls", .tags(.light, .core), .timeLimit(.minutes(1)), .quietLog, .serialized) struct ClockStallTests {
+// the helper's clock.
+@Suite("Clock", .tags(.light, .core), .timeLimit(.minutes(1)), .quietLog, .serialized) struct ClockTests {
     @MainActor @Test func anExceptionInATaskIsLoggedAndTheNextOneStillRuns() {
         var ran: [String] = []
         let lines = capturingLog {
@@ -236,52 +236,5 @@ import TestSupport
         }
         #expect(ran == ["mic", "tray"])
         #expect(lines.contains { $0.contains("[Scheduler] mic raised NSInvalidArgumentException: Failed to create tap due to format mismatch") })
-    }
-
-    @Test func aStalledMainThreadIsSampledOnceAndItsLengthLogged() {
-        let pending = Locked<[@Sendable () -> Void]>([])
-        let samples = Locked<[String]>([])
-        let watch = MainThreadWatch(threshold: 1, cooldown: 600,
-                                    onMain: { ping in pending.withLock { $0.append(ping) } },
-                                    sample: { file in samples.withLock { $0.append(file) } })
-        let lines = capturingLog {
-            watch.check(now: 100)            // ping sent; the main thread never runs it
-            watch.check(now: 100.5)          // not overdue yet
-            watch.check(now: 101.2)          // overdue: sampled
-            watch.check(now: 103)            // the same stall: not sampled again
-            watch.answered(now: 104)         // it ran at last: 4 s
-            watch.check(now: 105)            // a new ping...
-            watch.answered(now: 105.1)       // ...answered at once: nothing logged
-        }
-        #expect(pending.value.count == 2)
-        #expect(samples.value.count == 1 && samples.value[0].contains("/main-thread-stall-"))
-        #expect(lines.filter { $0.contains("[Stall] the main thread was blocked for 4.0 s") }.count == 1)
-        #expect(lines.filter { $0.contains("sampling it") }.count == 1)
-    }
-
-    @Test func anOpenMenuIsNotAStall() {
-        let samples = Locked<[String]>([])
-        let watch = MainThreadWatch(threshold: 1, onMain: { _ in }, sample: { file in samples.withLock { $0.append(file) } })
-        let lines = capturingLog {
-            watch.check(now: 100)
-            watch.menu(open: true)           // the menu loop holds the main thread...
-            watch.check(now: 103)
-            watch.check(now: 110)            // ...for as long as the menu stays open
-            watch.menu(open: false)
-            watch.answered(now: 111)         // the ping from before the menu: not counted
-        }
-        #expect(samples.value.isEmpty)
-        #expect(!lines.contains { $0.contains("[Stall]") })
-    }
-
-    @Test func eachSampleGetsItsOwnFileAndOnlyTheNewestFiveAreKept() {
-        let dir = TempDir("stalls")
-        for i in 1...7 { dir.write("main-thread-stall-2026102\(i)-000000.txt", "") }
-        dir.write("menubar.log", "")
-        let file = MainThreadWatch.sampleFile(at: Date(), dir: dir.path)
-        let left = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
-        #expect(left == ["main-thread-stall-20261024-000000.txt", "main-thread-stall-20261025-000000.txt", "main-thread-stall-20261026-000000.txt",
-                         "main-thread-stall-20261027-000000.txt", "menubar.log"])
-        #expect(file.hasPrefix(dir.path + "/main-thread-stall-") && file.hasSuffix(".txt"))
     }
 }

@@ -46,16 +46,9 @@ for the owner's visual confirmation. The negative cases do not hold a panel.
 ## Remote upload check
 
 Habit rows reach learner-server through its HTTPS RPC API (`recordHabitEvents`), not a
-database tunnel. To send the outbox once and see the result, with the device key in the
-Keychain (`learner-server` / `ben-mbp`):
-
-```sh
-"$HOME/Applications/Learner Desktop.app/Contents/MacOS/learner-desktop" --drain-outbox
-```
-
-It exits 0 once the outbox is empty, and prints the last status (sent, parked after a 422,
-key refused, or server unreachable). Point `LEARNER_OUTBOX_DB` at a copy of the database to
-send only test rows.
+database tunnel. The helper hands them to the Learner app in batches (`trials` in the
+[helper protocol](../README.md#the-helper-protocol)) and the app sends them with its device
+key. The state's `trials` field (`unsent`, `parked`) says what is left.
 
 ## Verified on September 12, 2026
 

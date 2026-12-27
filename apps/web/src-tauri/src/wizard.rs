@@ -1,0 +1,626 @@
+//! First-run setup: which server, its details, this machine's parts, a review, pairing.
+//! The wizard holds the answers and the screen (`setup.json`, saved before every change of
+//! screen, so a kill reopens on the same one) and never installs anything itself: the server
+//! is `learner-setup`'s work (`$LEARNER_SETUP_BIN`, else beside this executable), called as
+//!
+//!   learner-setup --json --dry-run <flags>    the plan, one JSON object
+//!   learner-setup --json --yes <flags>        the work, one JSON event per line
+//!   learner-setup --approve-code CODE <flags> approves this app's code on the server it installed
+//!
+//! The hook and the uploader are always `--hook none --uploader no` there: after pairing the
+//! app runs them with its own device key (core.rs), so one machine is one device.
+
+use crate::core::Core;
+use crate::store::Store;
+use crate::{pairing, platform, rpc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::io::{BufRead, BufReader, Read};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+const FILE: &str = "setup.json";
+const LOG_LINES: usize = 300;
+/// Why the Mac coaching features cannot be chosen; `None` enables them (ALL-451).
+const COACHING_BLOCKED: Option<&str> = Some("Not available yet: this version of the app does not include the coaching features.");
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Where {
+    #[default]
+    Ssh,
+    Existing,
+    Local,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Screen {
+    #[default]
+    Server,
+    Details,
+    Machine,
+    Review,
+    Pair,
+    /// Setup is over: the main view.
+    Done,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Answers {
+    pub server: Where,
+    pub ssh_host: String,
+    pub admin_email: String,
+    /// ssh: the API's URL, as this machine will reach it.
+    pub public_url: String,
+    /// existing: the API's URL.
+    pub existing_url: String,
+    pub grading: bool,
+    pub device_name: String,
+    pub hook_claude: bool,
+    pub hook_agy: bool,
+    pub uploader: bool,
+    pub coaching: bool,
+}
+
+impl Default for Answers {
+    fn default() -> Answers {
+        Answers {
+            server: Where::Ssh,
+            ssh_host: String::new(),
+            admin_email: String::new(),
+            public_url: String::new(),
+            existing_url: String::new(),
+            grading: false,
+            device_name: String::new(),
+            hook_claude: true,
+            hook_agy: false,
+            uploader: true,
+            coaching: false,
+        }
+    }
+}
+
+impl Answers {
+    fn trimmed(mut self) -> Answers {
+        for s in [&mut self.ssh_host, &mut self.admin_email, &mut self.device_name] {
+            *s = s.trim().to_string();
+        }
+        for s in [&mut self.public_url, &mut self.existing_url] {
+            *s = rpc::normalized(s);
+        }
+        self
+    }
+
+    /// What is missing or wrong on `screen`, as the user should read it.
+    fn problem(&self, screen: Screen) -> Option<&'static str> {
+        let bad_url = |u: &str| !pairing::valid_url(u);
+        match (screen, self.server) {
+            (Screen::Details, Where::Existing) if bad_url(&self.existing_url) => {
+                Some("Enter the server's API URL, starting with https:// or http://, for example https://learner.example.org/learner-api.")
+            }
+            (Screen::Details, Where::Ssh) if self.ssh_host.is_empty() || self.ssh_host.starts_with('-') || self.ssh_host.contains(char::is_whitespace) => {
+                Some("Enter the SSH host as you would type it after ssh, for example me@server.example.org.")
+            }
+            (Screen::Details, Where::Ssh | Where::Local) if !self.admin_email.contains('@') || self.admin_email.contains(char::is_whitespace) => {
+                Some("Enter the email address of the server's admin.")
+            }
+            (Screen::Details, Where::Ssh) if bad_url(&self.public_url) => {
+                Some("Enter the URL where this app will reach the server's API, for example https://learner.example.org/learner-api.")
+            }
+            (Screen::Machine, _) if !pairing::valid_client_id(&self.device_name) => {
+                Some("The name takes lowercase letters, digits and dashes, and starts with a letter or digit.")
+            }
+            _ => None,
+        }
+    }
+
+    /// The flags `./install.sh --help` lists, for the server these answers describe.
+    fn flags(&self) -> Vec<String> {
+        let mut f: Vec<&str> = match self.server {
+            Where::Ssh => vec!["--server", "ssh", "--ssh-host", &self.ssh_host, "--admin-email", &self.admin_email, "--public-url", &self.public_url],
+            Where::Local => vec!["--server", "local", "--admin-email", &self.admin_email],
+            Where::Existing => vec!["--server", "existing", "--server-url", &self.existing_url],
+        };
+        if self.server != Where::Existing {
+            f.extend(["--schedules", if self.grading { "on" } else { "off" }]);
+        }
+        f.extend(["--hook", "none", "--uploader", "no"]);
+        f.into_iter().map(str::to_string).collect()
+    }
+
+    /// The server's URL when `learner-setup` does not name one.
+    fn url(&self) -> String {
+        match self.server {
+            Where::Ssh => self.public_url.clone(),
+            Where::Existing => self.existing_url.clone(),
+            Where::Local => "http://127.0.0.1:3010".into(),
+        }
+    }
+
+    /// What the app itself does once the server is there, for the review.
+    fn afterwards(&self) -> Vec<String> {
+        let mut then = vec![format!("Pair this machine with the server, as “{}”", self.device_name)];
+        if self.hook_claude {
+            then.push("Turn on live feedback in Claude Code, for every session of yours".into());
+        }
+        if self.hook_agy {
+            then.push("Turn on live feedback in Antigravity CLI, for every session of yours".into());
+        }
+        if self.uploader && self.server != Where::Local {
+            then.push("Send this machine's Claude and Codex sessions to the server while the app runs".into());
+        }
+        if self.coaching {
+            then.push("Turn on the coaching features on this Mac".into());
+        }
+        then
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct Saved {
+    screen: Screen,
+    answers: Answers,
+    /// The user said go and `learner-setup` has not finished: a restart goes on.
+    running: bool,
+    /// `learner-setup` installed the server of these answers, so it can approve our code.
+    installed: bool,
+    /// The URL being paired with.
+    url: String,
+}
+
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct Step {
+    id: String,
+    title: String,
+    detail: String,
+    /// "" | start | done | failed
+    state: String,
+    message: String,
+}
+
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+struct Work {
+    /// loading | ready | blocked (no plan) | running | failed | done
+    state: &'static str,
+    steps: Vec<Step>,
+    notes: Vec<String>,
+    problem: String,
+    log: Vec<String>,
+}
+
+impl Work {
+    fn log(&mut self, line: &str) {
+        self.log.push(line.to_string());
+        let over = self.log.len().saturating_sub(LOG_LINES);
+        self.log.drain(..over);
+    }
+
+    /// One line of `--json --yes`. Some(result) when it is the last one.
+    fn event(&mut self, line: &str) -> Option<Result<Option<String>, String>> {
+        let Ok(e) = serde_json::from_str::<Value>(line) else {
+            self.log(line);
+            return None;
+        };
+        let s = |k: &str| e.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        match s("event").as_str() {
+            "step" => {
+                let (id, state, message) = (s("id"), s("state"), s("message"));
+                if !self.steps.iter().any(|x| x.id == id) {
+                    self.steps.push(Step { id: id.clone(), title: id.clone(), ..Step::default() });
+                }
+                if let Some(x) = self.steps.iter_mut().find(|x| x.id == id) {
+                    x.state = state;
+                    x.message = message;
+                }
+                None
+            }
+            "result" if e.get("ok").and_then(Value::as_bool) == Some(true) => Some(Ok(Some(s("serverUrl")).filter(|u| !u.is_empty()))),
+            "result" => Some(Err(Some(s("problem")).filter(|p| !p.is_empty()).unwrap_or("the setup tool gave no reason".into()))),
+            _ => {
+                self.log(&s("line"));
+                None
+            }
+        }
+    }
+}
+
+/// The app approving its own code on the server it installed.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+struct Approval {
+    /// "" | running | done | failed
+    state: &'static str,
+    message: String,
+    #[serde(skip)]
+    code: String,
+}
+
+#[derive(Default)]
+struct State {
+    saved: Saved,
+    work: Work,
+    approval: Approval,
+    /// Raised by every new plan or run: an older one's result is dropped.
+    turn: u64,
+}
+
+pub struct Wizard(Mutex<State>);
+
+impl Wizard {
+    /// `url` and `name` prefill the answers; an app that is already paired starts on its main view.
+    pub fn load(store: &Store, url: &str, name: &str, paired: bool) -> Wizard {
+        let saved = store.read(FILE).unwrap_or_else(|| Saved {
+            screen: if paired { Screen::Done } else { Screen::Server },
+            answers: Answers { existing_url: url.into(), device_name: name.into(), ..Answers::default() },
+            ..Saved::default()
+        });
+        Wizard(Mutex::new(State { saved, ..State::default() }))
+    }
+
+    pub fn answers(&self) -> Answers {
+        self.0.lock().unwrap().saved.answers.clone()
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WizardView {
+    screen: Screen,
+    answers: Answers,
+    os: &'static str,
+    coaching_blocked: Option<&'static str>,
+    installed: bool,
+    work: Work,
+    afterwards: Vec<String>,
+    approval: Approval,
+}
+
+pub fn setup_bin() -> Result<PathBuf, String> {
+    let bin = match std::env::var_os("LEARNER_SETUP_BIN") {
+        Some(b) => PathBuf::from(b),
+        None => std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("learner-setup"),
+    };
+    if bin.is_file() {
+        Ok(bin)
+    } else {
+        Err(format!("The setup tool is missing: there is no {}. Install the app again, then retry.", bin.display()))
+    }
+}
+
+/// `learner-setup args`, dying with this app. Its parent-death signal follows the thread that
+/// spawns it, so that thread must stay until the child has exited.
+fn setup(args: &[&str], flags: &[String]) -> Result<Command, String> {
+    let mut cmd = Command::new(setup_bin()?);
+    cmd.args(args).args(flags).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    platform::die_with_parent(&mut cmd);
+    Ok(cmd)
+}
+
+fn last_line(bytes: &[u8]) -> Option<String> {
+    String::from_utf8_lossy(bytes).lines().rev().find(|l| !l.trim().is_empty()).map(|l| l.trim().to_string())
+}
+
+/// The plan: (steps, notes), or why there is none.
+fn plan(answers: &Answers) -> Result<(Vec<Step>, Vec<String>), String> {
+    if answers.server == Where::Existing {
+        // Nothing to install: only that it answers.
+        return rpc::check_server(&answers.existing_url)
+            .map(|_| Default::default())
+            .map_err(|e| format!("No Learner server answers at {} ({e}). Check the URL and that the server runs, then try again.", answers.existing_url));
+    }
+    let out = setup(&["--json", "--dry-run"], &answers.flags())?.output().map_err(|e| format!("The setup tool did not start: {e}"))?;
+    let reply: Value = last_line(&out.stdout)
+        .and_then(|l| serde_json::from_str(&l).ok())
+        .or_else(|| serde_json::from_slice(&out.stdout).ok())
+        .ok_or_else(|| format!("The setup tool gave no plan: {}", last_line(&out.stderr).unwrap_or(out.status.to_string())))?;
+    let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    if reply["ok"] != Value::Bool(true) {
+        return Err(text(&reply, "problem"));
+    }
+    let list = |k: &str| reply.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+    let steps = list("steps").iter().map(|s| Step { id: text(s, "id"), title: text(s, "title"), detail: text(s, "detail"), ..Step::default() }).collect();
+    Ok((steps, list("notes").iter().filter_map(Value::as_str).map(str::to_string).collect()))
+}
+
+impl Core {
+    pub fn wizard_view(&self) -> WizardView {
+        let s = self.wizard.0.lock().unwrap();
+        WizardView {
+            screen: s.saved.screen,
+            answers: s.saved.answers.clone(),
+            os: std::env::consts::OS,
+            coaching_blocked: COACHING_BLOCKED,
+            installed: s.saved.installed,
+            work: s.work.clone(),
+            afterwards: s.saved.answers.afterwards(),
+            approval: s.approval.clone(),
+        }
+    }
+
+    fn wizard_save(&self, s: &mut State, change: impl FnOnce(&mut Saved)) -> Result<(), String> {
+        let mut next = s.saved.clone();
+        change(&mut next);
+        self.store.write(FILE, &next).map_err(|e| format!("Could not save the setup in {}: {e}", self.store.dir.display()))?;
+        s.saved = next;
+        Ok(())
+    }
+
+    /// At launch: go on where the last run stopped.
+    pub fn wizard_resume(self: &Arc<Self>) {
+        let saved = self.wizard.0.lock().unwrap().saved.clone();
+        match saved.screen {
+            Screen::Review if saved.running => {
+                let _ = self.wizard_run();
+            }
+            Screen::Review => self.wizard_plan(),
+            // A pairing in flight goes on by itself (core.rs).
+            Screen::Pair if !self.store.path(pairing::PROGRESS).exists() => {
+                let v = self.snapshot();
+                self.request_pairing(if saved.url.is_empty() { &v.api_url } else { &saved.url }, &saved.answers.device_name);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn wizard_next(self: &Arc<Self>, answers: Answers) -> Result<(), String> {
+        let answers = answers.trimmed();
+        let mut s = self.wizard.0.lock().unwrap();
+        if let Some(why) = answers.problem(s.saved.screen) {
+            return Err(why.into());
+        }
+        let to = match s.saved.screen {
+            Screen::Server => Screen::Details,
+            Screen::Details => Screen::Machine,
+            Screen::Machine => Screen::Review,
+            other => other,
+        };
+        self.wizard_save(&mut s, |v| {
+            v.installed &= v.answers.flags() == answers.flags(); // another server: not installed yet
+            v.answers = answers;
+            v.screen = to;
+        })?;
+        drop(s);
+        if to == Screen::Review {
+            self.wizard_plan();
+        }
+        Ok(())
+    }
+
+    pub fn wizard_back(self: &Arc<Self>) -> Result<(), String> {
+        let mut s = self.wizard.0.lock().unwrap();
+        if s.saved.running {
+            return Err("Setup is running. Wait until it has finished.".into());
+        }
+        let to = match s.saved.screen {
+            Screen::Details => Screen::Server,
+            Screen::Machine => Screen::Details,
+            Screen::Review => Screen::Machine,
+            Screen::Pair => Screen::Review,
+            other => other,
+        };
+        let left = s.saved.screen;
+        self.wizard_save(&mut s, |v| v.screen = to)?;
+        drop(s);
+        if left == Screen::Pair {
+            self.cancel_pairing();
+            self.wizard_plan();
+        }
+        Ok(())
+    }
+
+    /// "Run setup again" (from the main view), with the answers of last time.
+    pub fn wizard_restart(&self) -> Result<(), String> {
+        self.wizard_save(&mut self.wizard.0.lock().unwrap(), |v| v.screen = Screen::Server)
+    }
+
+    /// Leaves a repeated setup; the pairing there is stays as it is.
+    pub fn wizard_cancel(&self) -> Result<(), String> {
+        let mut s = self.wizard.0.lock().unwrap();
+        if s.saved.running || !self.snapshot().paired {
+            return Err("Setup has to finish first.".into());
+        }
+        self.wizard_save(&mut s, |v| v.screen = Screen::Done)?;
+        drop(s);
+        self.cancel_pairing();
+        Ok(())
+    }
+
+    /// Asks for the plan again (on the review screen).
+    pub fn wizard_plan(self: &Arc<Self>) {
+        let mut s = self.wizard.0.lock().unwrap();
+        if s.saved.running {
+            return;
+        }
+        s.turn += 1;
+        s.work = Work { state: "loading", ..Work::default() };
+        let (turn, answers, core) = (s.turn, s.saved.answers.clone(), self.clone());
+        std::thread::spawn(move || {
+            let found = plan(&answers);
+            let mut s = core.wizard.0.lock().unwrap();
+            if s.turn != turn {
+                return;
+            }
+            s.work = match found {
+                Ok((steps, notes)) => Work { state: "ready", steps, notes, ..Work::default() },
+                Err(problem) => Work { state: "blocked", problem, ..Work::default() },
+            };
+        });
+    }
+
+    /// The user's go (and Retry): the server's install, then pairing.
+    pub fn wizard_run(self: &Arc<Self>) -> Result<(), String> {
+        let mut s = self.wizard.0.lock().unwrap();
+        if s.saved.screen != Screen::Review || s.work.state == "running" {
+            return Ok(());
+        }
+        let answers = s.saved.answers.clone();
+        if answers.server == Where::Existing {
+            drop(s);
+            self.request_pairing(&answers.url(), &answers.device_name);
+            return Ok(());
+        }
+        self.wizard_save(&mut s, |v| v.running = true)?;
+        s.turn += 1;
+        s.work.state = "running";
+        s.work.problem.clear();
+        for x in &mut s.work.steps {
+            x.state.clear();
+            x.message.clear();
+        }
+        let core = self.clone();
+        std::thread::spawn(move || {
+            let result = core.wizard_work(&answers).map(|url| url.unwrap_or(answers.url()));
+            let mut s = core.wizard.0.lock().unwrap();
+            let saved = match &result {
+                Ok(url) => core.wizard_save(&mut s, |v| {
+                    v.running = false;
+                    v.installed = true;
+                    v.screen = Screen::Pair;
+                    v.url = url.clone();
+                }),
+                Err(_) => core.wizard_save(&mut s, |v| v.running = false),
+            };
+            match result.and_then(|url| saved.map(|_| url)) {
+                Ok(url) => {
+                    s.work.state = "done";
+                    drop(s);
+                    core.request_pairing(&url, &answers.device_name);
+                }
+                Err(problem) => {
+                    s.saved.running = false;
+                    s.work.state = "failed";
+                    s.work.problem = problem;
+                }
+            }
+        });
+        Ok(())
+    }
+
+    /// Runs `learner-setup --json --yes` to its end, its events shown as they come.
+    fn wizard_work(self: &Arc<Self>, answers: &Answers) -> Result<Option<String>, String> {
+        if self.wizard.0.lock().unwrap().work.steps.is_empty() {
+            // Resumed after a restart: the steps' titles come from the plan.
+            if let Ok((steps, notes)) = plan(answers) {
+                let mut s = self.wizard.0.lock().unwrap();
+                s.work.steps = steps;
+                s.work.notes = notes;
+            }
+        }
+        let mut child = setup(&["--json", "--yes"], &answers.flags())?.spawn().map_err(|e| format!("The setup tool did not start: {e}"))?;
+        let errors = child.stderr.take().map(|err| {
+            let core = self.clone();
+            std::thread::spawn(move || {
+                let mut last = None;
+                for line in BufReader::new(err).lines().map_while(Result::ok).filter(|l| !l.trim().is_empty()) {
+                    core.wizard.0.lock().unwrap().work.log(&line);
+                    last = Some(line);
+                }
+                last
+            })
+        });
+        let mut result = None;
+        for line in BufReader::new(child.stdout.take().expect("piped")).lines().map_while(Result::ok) {
+            result = self.wizard.0.lock().unwrap().work.event(&line).or(result);
+        }
+        let status = child.wait().map_err(|e| e.to_string())?;
+        let last = errors.and_then(|t| t.join().ok()).flatten();
+        result.unwrap_or_else(|| Err(format!("The setup tool stopped before it finished ({status}{})", last.map(|l| format!(": {l}")).unwrap_or_default())))
+    }
+
+    /// The app waits for `code` to be approved: when this setup installed the server it does so
+    /// itself, once per code (`again`: the user's Try again).
+    pub fn wizard_approve(self: &Arc<Self>, code: &str, again: bool) {
+        let mut s = self.wizard.0.lock().unwrap();
+        if !s.saved.installed || s.saved.screen != Screen::Pair || s.approval.state == "running" || (s.approval.code == code && !again) {
+            return;
+        }
+        s.approval = Approval { state: "running", message: String::new(), code: code.to_string() };
+        let (code, flags, core) = (code.to_string(), s.saved.answers.flags(), self.clone());
+        std::thread::spawn(move || {
+            let run = || -> Result<(), String> {
+                let mut child = setup(&["--approve-code", &code], &flags)?.stdout(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+                let mut err = Vec::new();
+                let _ = child.stderr.take().expect("piped").read_to_end(&mut err);
+                let status = child.wait().map_err(|e| e.to_string())?;
+                if status.success() { Ok(()) } else { Err(last_line(&err).unwrap_or(status.to_string())) }
+            };
+            let done = run();
+            let mut s = core.wizard.0.lock().unwrap();
+            s.approval.state = if done.is_ok() { "done" } else { "failed" };
+            s.approval.message = done.err().unwrap_or_default();
+        });
+    }
+
+    /// The pairing form was sent (or setup got there): the wizard is on its Pair screen.
+    pub fn wizard_pairing(&self, url: &str, name: &str) {
+        let mut s = self.wizard.0.lock().unwrap();
+        let _ = self.wizard_save(&mut s, |v| {
+            v.screen = Screen::Pair;
+            v.answers.device_name = name.to_string();
+            v.url = url.to_string();
+            if !v.installed {
+                v.answers.server = Where::Existing;
+                v.answers.existing_url = url.to_string();
+            }
+        });
+    }
+
+    /// Paired. Saved before the pairing's own progress goes, so a kill between them resumes it.
+    pub fn wizard_paired(&self) {
+        if let Err(why) = self.wizard_save(&mut self.wizard.0.lock().unwrap(), |v| v.screen = Screen::Done) {
+            eprintln!("setup: {why}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ssh() -> Answers {
+        Answers {
+            ssh_host: "me@server.example.org".into(),
+            admin_email: "admin@example.org".into(),
+            public_url: "https://learner.example.org/learner-api".into(),
+            device_name: "laptop".into(),
+            ..Answers::default()
+        }
+    }
+
+    #[test]
+    fn each_screen_asks_for_what_its_choice_needs() {
+        assert_eq!(ssh().problem(Screen::Details), None);
+        assert!(Answers { ssh_host: "-oProxyCommand=x".into(), ..ssh() }.problem(Screen::Details).unwrap().contains("SSH host"));
+        assert!(Answers { public_url: String::new(), ..ssh() }.problem(Screen::Details).unwrap().contains("URL"));
+        assert!(Answers { admin_email: "me".into(), ..ssh() }.problem(Screen::Details).unwrap().contains("email"));
+        assert!(Answers { server: Where::Local, public_url: String::new(), ..ssh() }.problem(Screen::Details).is_none());
+        assert!(Answers { server: Where::Existing, ..ssh() }.problem(Screen::Details).is_some());
+        assert!(Answers { device_name: "My Mac".into(), ..ssh() }.problem(Screen::Machine).is_some());
+    }
+
+    #[test]
+    fn events_move_the_steps_and_the_last_one_is_the_result() {
+        let mut w = Work { steps: vec![Step { id: "build".into(), title: "Build".into(), ..Step::default() }], ..Work::default() };
+        assert!(w.event(r#"{"event":"step","id":"build","state":"start"}"#).is_none());
+        assert!(w.event(r#"{"event":"log","line":"compiling"}"#).is_none());
+        assert!(w.event("not json").is_none());
+        assert!(w.event(r#"{"event":"step","id":"build","state":"failed","message":"disk full"}"#).is_none());
+        assert_eq!((w.steps[0].state.as_str(), w.steps[0].message.as_str()), ("failed", "disk full"));
+        assert_eq!(w.log, ["compiling", "not json"]);
+        assert_eq!(w.event(r#"{"event":"result","ok":false,"problem":"disk full"}"#), Some(Err("disk full".into())));
+        assert_eq!(w.event(r#"{"event":"result","ok":true,"serverUrl":"https://x"}"#), Some(Ok(Some("https://x".into()))));
+    }
+
+    #[test]
+    fn the_first_launch_opens_the_wizard_and_a_paired_app_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().to_path_buf());
+        let screen = |paired| Wizard::load(&store, "", "laptop", paired).0.lock().unwrap().saved.screen;
+        assert_eq!((screen(false), screen(true)), (Screen::Server, Screen::Done));
+        store.write(FILE, &Saved { screen: Screen::Machine, answers: ssh(), ..Saved::default() }).unwrap();
+        assert_eq!(screen(false), Screen::Machine);
+    }
+}

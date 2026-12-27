@@ -203,7 +203,7 @@ func toolIO(_ p: Printed, env: [String: String] = [:], cwd: String = NSTemporary
 @Suite("Tools: retired routes", .tags(.light, .tools), .timeLimit(.minutes(1)), .quietLog) struct ToolsPolicyTests {
     /// The app used to write habit rows straight into Postgres over an SSH tunnel
     /// (:15432, a habits_writer role) and conversations into Hindsight (:18925). Since
-    /// 2026-10-22 everything goes through learner-server's HTTPS RPC API.
+    /// 2026-10-22 everything goes to learner-server, now through the app.
     @Test func noSwiftSourceUsesTheOldTunnelDatabaseRoute() throws {
         let dir = toolsRepoRoot() + "/menu-bar-app"
         let forbidden = #"15432|18925|HABITS_PG_URL|HINDSIGHT_URL|HINDSIGHT_BANK|postgres://|habits_writer|sync-habits|hindsight-client"#

@@ -32,15 +32,6 @@ enum CuePhase: String, CaseIterable {
     fileprivate var keyPrefix: String { self == .warning ? "warning" : "alert" }
     /// Wristband modalities this phase can use; the beep is a warning-only chime.
     var modalities: [Modality] { self == .warning ? [.zap, .vibe, .beep] : [.zap, .vibe] }
-    /// Levels the menu offers, and the level a modality comes back at when switched on.
-    func choices(_ m: Modality) -> [Int] {
-        switch (self, m) {
-        case (.warning, .zap): return [0, 10, 15, 20, 25, 30]
-        case (.warning, _): return [0, 20, 30, 50, 70]
-        case (.hardStop, .zap): return [0, 15, 25, 35, 50, 70, 100]
-        case (.hardStop, _): return [0, 30, 60, 80, 100]
-        }
-    }
     func defaultLevel(_ m: Modality) -> Int {
         switch (self, m) {
         case (.warning, .zap): return 15
@@ -97,7 +88,6 @@ struct CuePreset {
         CuePreset(key: "both_dual", name: "Dual Shock + Vibe", warning: [.zap, .vibe], hardStop: [.zap, .vibe]),
         CuePreset(key: "all_zero", name: "All 0% (Silent)", warning: [], hardStop: []),
     ]
-    static let customName = "Custom Multi-Select"
 }
 
 // MARK: - Experiment arms
@@ -180,7 +170,7 @@ final class HabitExperimentManager {
 // MARK: - Settings store
 
 /// The coach's and the wristband's settings, in UserDefaults. Every change is logged and
-/// announced to observers (the wristband reconnects, the tray redraws).
+/// announced to observers (the wristband reconnects, the helper reports it).
 @MainActor
 final class CoachSettings {
     static let shared = CoachSettings(defaults: .standard)
@@ -333,8 +323,6 @@ final class CoachSettings {
     var matchingPreset: CuePreset? {
         CuePreset.all.first { p in CuePhase.allCases.allSatisfy { levels($0).active == p.modalities($0) } }
     }
-
-    var presetName: String { matchingPreset?.name ?? CuePreset.customName }
 
     // MARK: Bench test levels
 

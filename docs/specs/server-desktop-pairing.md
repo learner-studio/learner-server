@@ -75,6 +75,28 @@ forwarded-header inference.
 - The key comes only from device authorization (Pairing, below). There is no
   pairing file, code or link any more (removed in ALL-228, no shim).
 
+### The web UI inside the app
+
+The app (`apps/web/src-tauri`, packaged by `pikku app native`) bundles `apps/web`, so its pages run on
+`tauri://localhost` (macOS, Linux) or `http://tauri.localhost` (Windows) and the paired server is another origin:
+
+- The app's Rust side keeps the device key in the keychain. With it, on the pinned API URL, it calls
+  `createWebSession({ clientId })` (scope `device`, its own id only), which answers `{ token, expiresAt }`: an hour as
+  the device's owner, the learner whose mastery the device already reads (`masteryLearnerFor`: the first
+  `LEARNER_ADMIN_EMAILS` account).
+- The page (`apps/web/src/lib/native.ts`) gets `{ apiBase, token, expiresAt }` from the `web_session` command, holds it in
+  memory only and calls `/rpc` with `Authorization: Bearer`, no cookies. It never sees the key. It asks for a new
+  session in the last minute, or once after a 401.
+- `deviceWebSession` (`auth.ts`) checks the session on every request. It ends an hour after its creation and is never
+  extended. It names the key that opened it (`session.device_key_id`, `ON DELETE CASCADE`), so it also ends when that
+  key is revoked, replaced, disabled or expired.
+- It holds its owner's scopes: while its key lives, a paired device can do what the owner can do in the web UI. It
+  approves no device (`decidePairing` refuses it, so `/learner/device` stays in the browser) and, as a bearer, reaches
+  nothing under `/api/auth`: no API key, no list of sessions. A test device, the CI minter, a pairing session and
+  another web session cannot open one.
+- The server allows exactly those two origins, without credentials (`appOrigins`, Pikku's `cors`).
+- `/learner/app/status` and `/learner/app/settings` (pairing) exist only in the app.
+
 ## Installer
 
 `./install.sh` (ALL-276) is the guided install of a whole server and its clients;

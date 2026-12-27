@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged into the bundle's Info.plist by Tauri. macOS charges the helper's permission
+     prompts (Contents/Helpers/LearnerNative.app) to the app that starts it. -->
+<plist version="1.0">
+<dict>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Learner listens for your own speech on the microphone, on this Mac only (no audio is stored or sent), to time how long you have been talking and, with Voice ID on, to tell your voice from others'.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>When you enroll your voice for Voice ID, Learner follows your reading so each word turns green as you say it. Recognition runs on this Mac only; nothing is sent or stored.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Learner connects to your Pavlok wristband over Bluetooth for speech-coaching feedback.</string>
+</dict>
+</plist>

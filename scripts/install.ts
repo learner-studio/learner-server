@@ -96,7 +96,7 @@ const langfuseNote = () => (envIn(`${ETC}/langfuse.env`).LANGFUSE_PUBLIC_KEY ? `
 
 /** The compiled release's commands (the header lists them). */
 async function serverCommand(command: string, args: string[]) {
-  const { afterServer, applyServer, approve, inspectServer, mintApiKey, serverProblems } = await import('./server-install.js')
+  const { afterServer, applyServer, approve, inspectServer, mintApiKey, serverProblems } = process.platform === 'darwin' ? await import('./server-install-macos.js') : await import('./server-install.js')
   if (command === 'mint-api-key') return mintApiKey(args)
   if (command === 'approve') {
     const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { yes: { type: 'boolean' } } })
@@ -114,9 +114,9 @@ async function serverCommand(command: string, args: string[]) {
   const flags = {
     adminEmail: values['admin-email'], runAs: values['run-as'], port: values.port ? Number(values.port) : undefined, apiUrl: values['public-url'], webUrl: values['web-url'],
     databaseUrlFile: values['database-url-file'], schedules: values.schedules ? values.schedules === 'on' : undefined, gateKey: values['gate-key'],
-    without: values['without-growthbook'] ? ['GrowthBook'] : [],
+    without: values['without-growthbook'] ? ['growthbook'] : [],
   }
-  const problems = await serverProblems(flags)
+  const problems = await serverProblems(flags, RELEASE)
   if (problems.length) throw new Error(`this machine cannot have the server yet:\n${problems.map((p) => `  - ${p}`).join('\n')}`)
   const mode = values.check ? 'check' : values['dry-run'] ? 'dry-run' : 'apply'
   const pending = mode === 'apply' ? await applyServer(flags, RELEASE) : await inspectServer(flags, RELEASE, mode)

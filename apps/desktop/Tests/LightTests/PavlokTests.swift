@@ -42,26 +42,6 @@ import TestSupport
         for m in Modality.allCases { #expect(PavlokTestFireArgs.usage.contains(m.rawValue)) }
     }
 
-    @Test func onlyFreshWellFormedRequestsForThisProcessAreAccepted() {
-        let pid: Int32 = 4242
-        let now = Date()
-        func request(_ type: Any = "beep", _ level: Any = 40, age: Double = 0, to target: String = "4242",
-                     id: String = UUID().uuidString) -> PavlokTestRequest? {
-            PavlokTestRequest(object: target, userInfo: ["id": id, "type": type, "intensity": level,
-                                                         "sent_at": now.timeIntervalSince1970 - age], pid: pid, now: now)
-        }
-        let ok = request()
-        #expect(ok?.modality == .beep && ok?.intensity == 40)
-        #expect(request("zap", 40)?.modality == .zap)
-        #expect(request("zap", 101) == nil)
-        #expect(request("zap", 0) == nil)
-        #expect(request("zap", "40") == nil)
-        #expect(request(age: 60) == nil)
-        #expect(request("invalid") == nil)
-        #expect(request(to: "another-process") == nil)
-        #expect(request(id: "not-a-uuid") == nil)
-    }
-
     @Test func aCloudAnswerThatIsNotHTTPStillCompletes() async {
         let file = URL(fileURLWithPath: NSTemporaryDirectory() + "pavlok-cloud-\(UUID().uuidString).json")
         try? Data("{}".utf8).write(to: file)

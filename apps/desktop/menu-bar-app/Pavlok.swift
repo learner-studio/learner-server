@@ -141,7 +141,7 @@ struct PavlokCloud {
         }.resume()
     }
 
-    /// Whether the token is accepted (for the menu's status line).
+    /// Whether the token is accepted (for the status line).
     func check(token: String, completion: @escaping @MainActor (Bool) -> Void) {
         var req = URLRequest(url: userEndpoint)
         req.setValue(token, forHTTPHeaderField: "Authorization")
@@ -166,6 +166,8 @@ final class PavlokController: NSObject, Wearable, @preconcurrency CBCentralManag
     /// unfiltered scan that never ends kept BTLEServer at 60-100% CPU all day while the
     /// wristband was away (11-10), which slowed the whole Mac, the tray menu included.
     static let scanWindow: TimeInterval = 30
+    /// Shown until the radio or the cloud has answered.
+    nonisolated static let loading = "loading…"
     static let connectTimeout: TimeInterval = 20
     static let ackTimeout: TimeInterval = 5
 
@@ -174,7 +176,7 @@ final class PavlokController: NSObject, Wearable, @preconcurrency CBCentralManag
     var cloud = PavlokCloud()
     private let log = Log("Pavlok")
 
-    /// The tray redraws on this (main thread).
+    /// The helper reports its state on this (main thread).
     var onStatusChanged: (() -> Void)?
 
     /// Log every advertising peripheral the discovery filter rejects (`--trace-ble`).
@@ -192,7 +194,7 @@ final class PavlokController: NSObject, Wearable, @preconcurrency CBCentralManag
     /// The cloud relay accepts the token.
     private(set) var isOnline = false
     /// The radio has reported its state once; the relay has answered for the current token.
-    /// Until then the menu says loading rather than "disconnected".
+    /// Until then the status says loading rather than "disconnected".
     private(set) var radioAnswered = false
     private(set) var cloudAnswered = false
     private var reconnect = Backoff(base: 2, max: 60)
@@ -238,7 +240,7 @@ final class PavlokController: NSObject, Wearable, @preconcurrency CBCentralManag
         updateConnectionStatus()
     }
 
-    /// What the menu knows of the link now (no I/O).
+    /// What is known of the link now (no I/O).
     struct Link: Equatable {
         var requested = false
         var radioAnswered = true
@@ -266,24 +268,17 @@ final class PavlokController: NSObject, Wearable, @preconcurrency CBCentralManag
             let battery = l.battery.map { " • \($0)% 🔋" } ?? ""
             return "🟢 Connected (\(l.name ?? "Pavlok 3") via Bluetooth\(battery) • <15ms)"
         }
-        if !l.radioAnswered { return TrayAppManager.loading }
+        if !l.radioAnswered { return Self.loading }
         if l.connecting { return "🔵 Connecting to \(l.name ?? "Pavlok 3")..." }
         if l.scanning { return "🔵 Searching for Bluetooth Wristband..." }
         if l.token {
-            if !l.cloudAnswered { return "🟡 Cloud relay: \(TrayAppManager.loading)" }
+            if !l.cloudAnswered { return "🟡 Cloud relay: \(Self.loading)" }
             return l.online ? "🟡 Online (Cloud Relay Backup • ~400ms)" : "🟡 Cloud Configured (Bluetooth Disconnected)"
         }
         return "🔴 Bluetooth Disconnected (Turn on Pavlok)"
     }
 
-    /// The "⚡ Pavlok:" line's state.
-    static func summary(_ l: Link, enabled: Bool) -> String {
-        if !enabled { return "⚪ Disabled" }
-        if l.connected { return "🟢 Connected" }
-        return l.requested && !l.radioAnswered ? TrayAppManager.loading : "🟡 Not connected"
-    }
-
-    /// Re-checks the cloud token (menu open, token change).
+    /// Re-checks the cloud token (start, token change).
     func updateConnectionStatus() {
         guard isEnabled, !settings.apiToken.isEmpty else {
             // Not asked: nothing to wait for.
@@ -712,32 +707,10 @@ struct PavlokTestFireArgs: Equatable {
     }
 }
 
-/// A test fire the CLI forwards to the running app (which holds the Bluetooth link), as a
-/// distributed notification. Only fresh, well-formed requests addressed to this process count.
-struct PavlokTestRequest {
-    static let requestName = Notification.Name("com.benpollack.pavlok.test-request")
-    static let resultName = Notification.Name("com.benpollack.pavlok.test-result")
-
-    let id: String
-    let modality: Modality
-    let intensity: Int
-
-    init?(object: Any?, userInfo: [AnyHashable: Any]?, pid: Int32, now: Date = Date()) {
-        guard object as? String == String(pid), let info = userInfo,
-              let id = info["id"] as? String, UUID(uuidString: id) != nil,
-              let m = (info["type"] as? String).flatMap(Modality.init),
-              let level = info["intensity"] as? Int, (1...100).contains(level),
-              let sent = info["sent_at"] as? Double, abs(now.timeIntervalSince1970 - sent) < 30 else { return nil }
-        self.id = id
-        modality = m
-        intensity = level
-    }
-}
-
 // MARK: - Headless test fire
 
-/// `--pavlok-test-fire`: fires one stimulus and exits. Through the running app when there
-/// is one (it holds the link), else by connecting itself. Saved settings are never changed.
+/// `--pavlok-test-fire`: connects, fires one stimulus and exits. Refused while a helper is
+/// running: it holds the link (its `test_fire` does this). Saved settings are never changed.
 @MainActor
 func runPavlokTestFireCLI() {
     guard let args = PavlokTestFireArgs.parse(CommandLine.arguments) else {
@@ -760,25 +733,10 @@ func runPavlokTestFireCLI() {
     guard level > 0 else { verdict("FAILED: the saved \(args.modality.rawValue) test level is 0% (off)"); exit(1) }
 
     if let bundleID = Bundle.main.bundleIdentifier,
-       let resident = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-        .first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
-        let id = UUID().uuidString.lowercased()
-        let center = DistributedNotificationCenter.default()
-        let observer = center.addObserver(forName: PavlokTestRequest.resultName, object: id, queue: .main) { note in
-            let ok = note.userInfo?["success"] as? Bool ?? false
-            verdict("\(ok ? "DELIVERED" : "FAILED"): \(note.userInfo?["line"] as? String ?? "no result") • through the running app")
-            exit(ok ? 0 : 1)
-        }
-        _ = observer
-        verdict("requested \(args.modality.rawValue) at \(level)% through the running app")
-        center.postNotificationName(PavlokTestRequest.requestName, object: String(resident.processIdentifier),
-            userInfo: ["id": id, "type": args.modality.rawValue, "intensity": level, "sent_at": Date().timeIntervalSince1970],
-            deliverImmediately: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + args.wait + 10) {
-            verdict("OUTCOME UNKNOWN: the running app did not reply; not retrying")
-            exit(1)
-        }
-        RunLoop.main.run()
+       NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+        .contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
+        verdict("FAILED: Learner is running and holds the wristband: test it from the app's settings")
+        exit(1)
     }
 
     // Without a window App Nap throttles this process, and CoreBluetooth callbacks then
