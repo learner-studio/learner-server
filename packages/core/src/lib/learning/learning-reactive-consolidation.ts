@@ -7,7 +7,6 @@ import { VectorTurnConfig, assessmentPriorMode } from './learning-vector-turn-sc
 import { ASSESSMENT_MODEL,assessmentHash } from './learning-concept-assessment.js'
 import { mergeIncrementalAssessment } from './learning-incremental-assessment.js'
 import { LIVE_INCREMENTAL_VARIANT } from './learning-live-incremental-variant.js'
-import { VECTORLESS_WITH_CONTENT_REASON } from './learning-semantic-index.js'
 import type { LearningVectorTurnService } from '../../services/learning-vector-turn-service.js'
 import type { LearningCurriculumStore } from '../../services/learning-curriculum-store.js'
 import { conceptFromGraphs, IDENTICAL_EVIDENCE_FAILED } from '../../services/learning-concept-assessment.js'
@@ -228,23 +227,9 @@ export async function recordRoutingOutcome<T>(route:()=>Promise<T>,onError:(erro
 }
 
 export const ReactiveHoldRelease=z.object({released:z.number()})
-/**
- * A hold with any missing chunk flagged with text (VECTORLESS_WITH_CONTENT_REASON) waits for an operator
- * to accept that chunk: it cannot route until then, so a fresh retry budget would only re-exhaust it ~10.5 h
- * later and re-raise the alarm with nothing fixed (round-2 review N-S2). A mixed hold (one flagged chunk, one
- * missing for another reason) waits too, and the plan names it (round-3 R3-N3). A hold with no missing chunk
- * never waits for an accept. `reason` is the placeholder bound to the reason.
- */
-export const holdAwaitsAccept=(reason:string)=>`EXISTS(SELECT 1 FROM unnest(h.missing_chunk_ids) AS m(id) JOIN learning_semantic_index_chunks c
-  ON c.chunk_id=m.id AND c.status='indexed' AND c.error=${reason})`
-/**
- * Operator release of held arrivals (all, or only exhausted ones): each routes again on the next pass, with a fresh
- * retry budget. `skipAwaitingAccept` (the recovery workflow) leaves holds that only an accept can resolve.
- */
-export async function releaseReactiveHolds(userId:string,onlyExhausted=true,q:MetaPgQueryFn=defaultQuery,{skipAwaitingAccept=false}:{skipAwaitingAccept?:boolean}={}) {
-  const result=skipAwaitingAccept
-    ?await q(`DELETE FROM learning_reactive_route_holds h WHERE h.user_id=$1 AND ($2::boolean=false OR h.next_attempt_at IS NULL) AND NOT ${holdAwaitsAccept('$3')}`,[userId,onlyExhausted,VECTORLESS_WITH_CONTENT_REASON])
-    :await q(`DELETE FROM learning_reactive_route_holds h WHERE h.user_id=$1 AND ($2::boolean=false OR h.next_attempt_at IS NULL)`,[userId,onlyExhausted])
+/** Operator release of held arrivals (all, or only exhausted ones): each routes again on the next pass, with a fresh retry budget. */
+export async function releaseReactiveHolds(userId:string,onlyExhausted=true,q:MetaPgQueryFn=defaultQuery) {
+  const result=await q(`DELETE FROM learning_reactive_route_holds h WHERE h.user_id=$1 AND ($2::boolean=false OR h.next_attempt_at IS NULL)`,[userId,onlyExhausted])
   return {released:result.rowCount??0}
 }
 

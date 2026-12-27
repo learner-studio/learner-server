@@ -4,28 +4,7 @@ import { LearningIndexStatus } from '@learner/contract/learning/learning-index-s
 import type { ExposureObservation } from './learning-exposure-schemas.js'
 import { embeddingTokenizerSha256, tokenize } from './embedding.js'
 
-export const LEARNING_SEMANTIC_BANK = 'learning-live-archive-v1'
 export const semanticHash = (text: string) => createHash('sha256').update(text).digest('hex')
-/**
- * The text Hindsight keeps for a retained document. Since 0.9.2 it strips control characters and
- * lone surrogates at ingress (vendor/hindsight/hindsight_api/engine/llm_wrapper.py `_UNSAFE_TEXT_RE`,
- * applied in memory_engine.py retain), so a chunk holding one (a form feed in a pasted PDF) could
- * never verify byte-for-byte and its operation blocked the whole index lane. Python matches that
- * class on code points, hence the `u` flag: a valid surrogate pair (an emoji) is kept, only a
- * lone half is dropped. Tab, newline and carriage return survive.
- */
-export const hindsightStoredForm = (text: string) => text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\p{Cs}/gu, '')
-const HindsightIndexOperationStatus = z.object({ status: z.enum(['pending', 'processing', 'completed', 'failed', 'cancelled', 'not_found']) })
-export async function readHindsightIndexOperationStatus(response: Response) {
-  if (response.status === 404) return 'not_found' as const
-  if (!response.ok) throw new Error(`Hindsight operation lookup HTTP ${response.status}`)
-  return HindsightIndexOperationStatus.parse(await response.json()).status
-}
-export const semanticOperationId = (chunkId: string) => {
-  const hash = semanticHash(`learning-semantic-index-v1:${chunkId}`)
-  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`
-}
-
 /**
  * Claude-format keys are `claude:<sessionId>:<role>:<native>` and carry no
  * conversation field, so the session in the key is the conversation. Without
@@ -107,12 +86,5 @@ export const LearningSemanticHydration = LearningSemanticSource.extend({
 export { LearningIndexStatus }
 export const LearningIndexRunInput = z.object({ runId: z.string().uuid() })
 export const LearningIndexBatch = z.object({ runId: z.string().uuid(), pending: z.number(), errors: z.number(), processed: z.number() })
-export const LearningIndexOperationInput = z.object({ runId: z.string().uuid(), operationId: z.string().uuid().nullable() })
-export const LearningIndexOperationOutput = LearningIndexBatch.extend({ operationPending: z.boolean() })
-export const LearningIndexPlan = z.object({ runId: z.string().uuid(), firstOperationId: z.string().uuid().nullable(), operationIds: z.array(z.string().uuid()), pollPasses: z.array(z.number()) })
+export const LearningIndexPlan = z.object({ runId: z.string().uuid(), embedSteps: z.array(z.number()) })
 export const LearningIndexFreezeInput = z.object({ runId: z.string().uuid(), maxMessages: z.number().int().min(1).max(100).optional() })
-
-/** Recorded (status stays `indexed`) on a chunk WITH text the bank holds no vector for: never emptied, its arrival is held and alarms. */
-export const VECTORLESS_WITH_CONTENT_REASON = 'Has text but the bank holds no vector for it; not graded until an operator accepts it (acceptLearningVectorlessChunks)'
-/** Recorded when an operator accepts a flagged chunk as ungradable: it becomes `empty`, and the arrivals held on it route without it. */
-export const VECTORLESS_ACCEPTED_REASON = 'Has text but the bank holds no vector for it; accepted as ungradable by an operator'
