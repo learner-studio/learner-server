@@ -25,7 +25,7 @@ const HELP = `./install.sh                 asks; every answer also has a flag:
   --public-url URL             local, ssh: the API's URL for other machines, e.g. https://learner.example.org/learner-api
                                (without it only the server's own machine can reach it)
   --web-url URL                local, ssh: the web app's URL behind your login gate, <origin>/learner
-  --port N  --run-as USER  --database-url-file FILE  --schedules on|off  --gate-key
+  --port N  --run-as USER  --database-url-file FILE  --schedules on|off  --gate-key  --without-growthbook
                                local, ssh: see scripts/install.ts. FILE is on the server's machine
   --release-dir DIR            local, ssh: install this release (scripts/release.ts made it) instead of building one
   --hook claude,agy|none       live feedback in Claude Code / Antigravity CLI on this machine
@@ -53,7 +53,7 @@ const shellQuote = (arg: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(arg) ? arg 
 export const OPTIONS = {
   server: { type: 'string' }, 'ssh-host': { type: 'string' }, 'server-url': { type: 'string' }, 'admin-email': { type: 'string' }, 'public-url': { type: 'string' },
   'web-url': { type: 'string' }, port: { type: 'string' }, 'run-as': { type: 'string' }, 'database-url-file': { type: 'string' }, schedules: { type: 'string' },
-  'gate-key': { type: 'boolean' }, 'release-dir': { type: 'string' }, hook: { type: 'string' }, uploader: { type: 'string' }, 'client-id': { type: 'string' }, desktop: { type: 'string' },
+  'gate-key': { type: 'boolean' }, 'without-growthbook': { type: 'boolean' }, 'release-dir': { type: 'string' }, hook: { type: 'string' }, uploader: { type: 'string' }, 'client-id': { type: 'string' }, desktop: { type: 'string' },
   yes: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, check: { type: 'boolean' }, json: { type: 'boolean' }, 'approve-code': { type: 'string' }, help: { type: 'boolean' },
 } as const
 type Flags = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>['values']
@@ -133,6 +133,7 @@ const PROBE = `echo "os=$(uname -s)"; echo "arch=$(uname -m)"; echo "uid=$(id -u
 has() { for d in "$1"/*; do [ -f "$d/VERSION" ] && printf '%s ' "$(basename "$d")"; done; }
 echo "installed=$(has /opt/learner)"; echo "staged=$(has "$HOME/.cache/learner")"; [ -e /opt/learner/current ] && echo current=1
 [ -S /run/postgresql/.s.PGSQL.5432 ] && echo postgres=1
+command -v docker >/dev/null && echo docker=1
 [ -f /etc/systemd/system/learner-api.service ] && case "$(head -n 1 /etc/systemd/system/learner-api.service)" in "# Written by the Learner installer"*) ;; *) echo foreign=1;; esac; true`
 
 /** Look at the machine (reads only). `host` undefined: this one. Host keys are checked as your ssh config says. */
@@ -176,10 +177,11 @@ function serverSteps(f: Flags, m: Machine): PlanStep[] {
   // Told before the build; `install server` checks the rest (versions, roles) as root.
   if (m.facts.foreign) fail(`${m.name} already runs Learner another way (its learner-api unit is not this installer's): a checkout is updated with \`bun run deploy\``)
   if (!m.facts.postgres && !m.facts.current && !f['database-url-file']) fail(`${m.name} has no running Postgres 17: install it (Debian 13: sudo apt install postgresql), or name a database with --database-url-file`)
+  if (!m.facts.docker && !f['without-growthbook']) fail(`${m.name} has no Docker, which GrowthBook runs in: install it (Debian 13: sudo apt install docker.io docker-cli docker-compose; Ubuntu: sudo apt install docker.io docker-compose-v2), or pass --without-growthbook`)
   const from = source(f, m.facts.arch === 'aarch64' ? 'bun-linux-arm64' : 'bun-linux-x64')
   const has = (where: 'installed' | 'staged') => { const version = from.version(); return version !== undefined && (m.facts[where] ?? '').split(' ').includes(version) }
   const there = () => (f.server === 'local' ? from.dir : `${m.facts.home}/.cache/learner/${from.version()}`)
-  const args = [...SERVER_FLAGS.flatMap((name) => (f[name] ? [`--${name}`, f[name]] : [])), ...(f['gate-key'] ? ['--gate-key'] : [])]
+  const args = [...SERVER_FLAGS.flatMap((name) => (f[name] ? [`--${name}`, f[name]] : [])), ...(f['gate-key'] ? ['--gate-key'] : []), ...(f['without-growthbook'] ? ['--without-growthbook'] : [])]
   const installed = () => `/opt/learner/${from.version()}/install`
   const steps: PlanStep[] = []
   if (from.get) steps.push({

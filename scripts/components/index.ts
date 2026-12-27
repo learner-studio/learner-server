@@ -25,8 +25,8 @@ export interface Component {
   /** What this machine lacks for it, each with the command that fixes it; empty when it can be installed. Reads only. */
   problems?: () => string[] | Promise<string[]>
   /**
-   * Keys the server needs in learner.env, given what is there now and the server's own settings. Written with the server's own settings, before it
-   * starts, so it restarts at most once. Return the same values for the same input: a secret already there is kept.
+   * Keys the server needs in learner.env, given what is there now with the server's own settings over it. Written with
+   * those, before the server starts, so it restarts at most once. Return the same values for the same input: a secret already there is kept.
    */
   settings?: (current: Record<string, string>) => Record<string, string>
   /** Making the list must not fail on a machine that has no server yet (`--dry-run`): there `env` is empty. */
