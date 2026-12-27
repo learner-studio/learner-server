@@ -150,6 +150,12 @@ export const CurriculumRun = z.looseObject({
   createdAt: z.string(), updatedAt: z.string(),
 })
 
+/** Topics worked on outside the catalog, grouped weekly, and the share of submitted turns that matched no concept. */
+export const TopicCandidates = z.looseObject({
+  candidates: z.array(z.looseObject({ label: z.string(), labels: z.array(z.string()), mentions: z.number(), lastSeenAt: z.string() })),
+  submittedTurns: z.number(), zeroMatchTurns: z.number(),
+})
+
 export const PlaygroundProvider = z.enum(['codex', 'claude', 'agy'])
 export const PlaygroundScenario = z.enum(['influence', 'none', 'abstain', 'empty', 'malformed', 'timeout', 'service_error', 'cli_error'])
 export const StartLearningPlaygroundTurn = z.object({

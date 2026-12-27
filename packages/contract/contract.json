@@ -425,6 +425,24 @@
             "items": {
               "type": "string"
             }
+          },
+          "uncatalogued": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "quote": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label",
+                "quote"
+              ]
+            }
           }
         },
         "required": [
@@ -4377,6 +4395,62 @@
         },
         "required": [
           "runs"
+        ],
+        "additionalProperties": {}
+      }
+    },
+    "listLearningTopicCandidates": {
+      "client": "web",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "labels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "mentions": {
+                  "type": "number"
+                },
+                "lastSeenAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label",
+                "labels",
+                "mentions",
+                "lastSeenAt"
+              ],
+              "additionalProperties": {}
+            }
+          },
+          "submittedTurns": {
+            "type": "number"
+          },
+          "zeroMatchTurns": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "candidates",
+          "submittedTurns",
+          "zeroMatchTurns"
         ],
         "additionalProperties": {}
       }

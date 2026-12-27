@@ -41,6 +41,7 @@ export const CompleteAgyLearningTurnInput = z.object({
 export const CompleteAgyLearningTurnOutput = z.object({ recorded: z.boolean() })
 export const SubmitLearningTurnFeedbackWire = z.object({
   sessionId: z.string(), turnId: z.string().uuid(), catalogVersion: z.string(), matches: z.array(ConceptMatch), taughtConceptIds: z.array(z.string()).optional(),
+  uncatalogued: z.array(z.object({ label: z.string(), quote: z.string() })).optional(),
 })
 export const SubmitLearningTurnFeedbackResult = z.object({ status: z.literal('provisional'), replayed: z.boolean(), guidance: LearningHookContextOutput })
 export const LearningFeedbackTraceWire = z.object({
@@ -93,6 +94,7 @@ export const RPC = {
   startLearningConceptAssessment: rpc(z.object({ conceptId: z.string().min(1), requestId: z.string().uuid() }), z.looseObject({ runId: z.string(), started: z.literal(true) }), 'web'),
   getLearningAssessmentRun: rpc(Admin.RunId, Admin.LearningAssessmentRun, 'web'),
   listCurriculumGenerationRuns: rpc(z.object({}), z.looseObject({ runs: z.array(Admin.CurriculumRun) }), 'web'),
+  listLearningTopicCandidates: rpc(z.object({}), Admin.TopicCandidates, 'web'),
   startCurriculumGeneration: rpc(z.object({ objective: z.string().min(8).max(500) }), Admin.CurriculumRunDecision, 'web'),
   approveCurriculumOutline: rpc(z.object({ runId: z.string().min(1) }), Admin.CurriculumRunDecision, 'web'),
   rejectCurriculumOutline: rpc(z.object({ runId: z.string().min(1), reason: z.string().max(500).optional() }), Admin.CurriculumRunDecision.extend({ removedCurriculum: z.boolean() }), 'web'),

@@ -6,6 +6,9 @@ import { LearningHookContextOutput } from '@learner/contract/learning/learning-h
 export { LIVE_CATALOG, LIVE_CATALOG_VERSION } from './learning-live-catalog.js'
 export const LearningFeedbackCatalogInput=z.strictObject({})
 export const LearningFeedbackCatalogOutput=z.object({catalogVersion:z.string(),catalog:z.array(z.object({id:z.string(),title:z.string()}))})
+/** Topics the learner worked on that no catalog concept covers: a short label and the learner's words for it. They
+ * never touch mastery; the weekly grouping (learning-uncatalogued-topics.ts) turns them into curriculum candidates. */
+export const UncataloguedTopics=z.array(z.strictObject({label:z.string().trim().min(2).max(80),quote:z.string().min(1).max(6000)})).max(5)
 /** The submission schemas for one catalog: concept IDs are refined against it, so another catalog
  * (the simulated-learner experiment) needs its own set. The module exports are this for LIVE. */
 export function liveFeedbackSchemas(catalog:LiveCatalog) {
@@ -24,7 +27,7 @@ export function liveFeedbackSchemas(catalog:LiveCatalog) {
   })
   const Matches=z.array(LiveFeedbackMatch).max(catalog.concepts.length).refine(matches=>new Set(matches.map(item=>item.conceptId)).size===matches.length,'Duplicate concept IDs')
   const TaughtIds=z.array(ConceptId).max(catalog.concepts.length).refine(values=>new Set(values).size===values.length,'Duplicate taught concept IDs')
-  const SubmitLearningTurnFeedbackInput=z.strictObject({sessionId:z.string().min(1).max(200),turnId:z.string().uuid(),catalogVersion:z.string(),matches:Matches,taughtConceptIds:TaughtIds.default([])})
+  const SubmitLearningTurnFeedbackInput=z.strictObject({sessionId:z.string().min(1).max(200),turnId:z.string().uuid(),catalogVersion:z.string(),matches:Matches,taughtConceptIds:TaughtIds.default([]),uncatalogued:UncataloguedTopics.optional()})
   const RecentLiveFeedback=z.object({turnId:z.string().uuid(),matches:Matches,taughtConceptIds:TaughtIds})
   return { ids, LiveFeedbackMatch, SubmitLearningTurnFeedbackInput, RecentLiveFeedback }
 }
@@ -73,5 +76,5 @@ export function validateLiveFeedbackMessage(input:z.infer<typeof SubmitLearningT
   // IDs, duplicates and evidence invariants here BEFORE the provisional write.
   schemasFor(catalog).SubmitLearningTurnFeedbackInput.parse(input)
   if(input.catalogVersion!==storedVersion || storedVersion!==catalog.version) throw new Error('Concept catalog changed; initialize this turn again')
-  for(const match of input.matches) if(!message.includes(match.quote)) throw new Error('Evidence quote must occur verbatim in the current user message')
+  for(const {quote} of [...input.matches,...input.uncatalogued??[]]) if(!message.includes(quote)) throw new Error('Evidence quote must occur verbatim in the current user message')
 }

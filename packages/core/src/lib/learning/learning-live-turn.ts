@@ -60,7 +60,8 @@ export async function submitLiveTurnFeedback(services: LiveTurnServices, userId:
   if (!row) throw new Error('Initialize the human turn before submitting feedback')
   if (row.catalog_version !== input.catalogVersion) throw new Error('Turn catalog version mismatch')
   validateLiveFeedbackMessage(input, row.message, row.catalog_version, catalog)
-  const payload = JSON.stringify({ matches: input.matches, taughtConceptIds: input.taughtConceptIds })
+  // `uncatalogued` is stored only when the agent named a topic, so a turn without one keeps the bytes a retry compares.
+  const payload = JSON.stringify({ matches: input.matches, taughtConceptIds: input.taughtConceptIds, ...(input.uncatalogued?.length ? { uncatalogued: input.uncatalogued } : {}) })
   const inserted = await metaDbQuery(`UPDATE learning_live_feedback_turns SET feedback=$4::text::jsonb,submitted_at=$5 WHERE user_id=$1 AND session_id=$2 AND turn_id=$3 AND feedback IS NULL RETURNING turn_id`, [userId, input.sessionId, input.turnId, payload, now.toISOString()])
   if (!inserted.rowCount) {
     const same = (await metaDbQuery<{ same: boolean }>(`SELECT feedback=$4::text::jsonb AS same FROM learning_live_feedback_turns WHERE user_id=$1 AND session_id=$2 AND turn_id=$3`, [userId, input.sessionId, input.turnId, payload])).rows[0]?.same

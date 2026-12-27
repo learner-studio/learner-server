@@ -111,6 +111,8 @@ const CRASHES: Crash[] = [
     const ranOn = Number(/→ \{"before":\{"pid":(\d+)/.exec(out)?.[1])
     return Number.isInteger(ranOn) && !killed.has(ranOn) ? undefined : `the probe reports pid ${ranOn}, a killed worker's`
   }) },
+  // The candidates were replaced and the step not recorded: it runs again and leaves the same one row.
+  { tag: 'crash-topics', victim: 'worker', hold: pausedAfter('writeLearningTopicCandidatesStep') },
   // The run ends compensated only if the new worker ran the handler step the killed one held unrecorded.
   { tag: 'crash-handler', victim: 'worker', hold: pausedAfter('prepareLearningCliVectorE2EStep:compensate') },
   // The API dies with the feedback stored and the decision not (before) or committed and unanswered (after).
