@@ -26,7 +26,7 @@ function ServerScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
   const choices = [
     { value: 'ssh', title: 'On a Linux machine, over SSH', note: 'The app installs the server there for you.' },
     { value: 'existing', title: 'It already runs', note: 'You enter its URL and the app connects.' },
-    { value: 'local', title: setup.os === 'macos' ? 'On this Mac' : 'On this computer', note: setup.os === 'macos' ? 'The app installs the server here, for you only. Needs Apple silicon; has no Hindsight and no GrowthBook.' : 'The app installs the server here.' },
+    { value: 'local', title: setup.os === 'macos' ? 'On this Mac' : 'On this computer', note: setup.os === 'macos' ? 'The app installs the server here, for you only. Needs Apple silicon.' : 'The app installs the server here.' },
   ] as const
   return (<>
     <p className="m-0 text-sm text-ink-soft">The server keeps your sessions and works out what you have learned. This app connects to it.</p>
@@ -46,9 +46,12 @@ function DetailsScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
   </>)
   const ssh = a.server === 'ssh', mac = serverOnMac(setup, a)
   return (<>
-    <p className="m-0 text-sm text-ink-soft" data-testid="setup-includes">{mac
-      ? 'The install is the API, the worker and the web app. A server on a Mac has no Hindsight (search by meaning) and no GrowthBook (experiments): choose a Linux machine if you want them.'
-      : 'The install is the whole server: the API, the worker, the web app, Hindsight (search by meaning) and GrowthBook (experiments).'}</p>
+    <p className="m-0 text-sm text-ink-soft" data-testid="setup-includes">The install is the API, the worker and the web app{setup.parts?.length ? ', and the parts you leave on below. Only what is on is downloaded.' : '.'}</p>
+    {!setup.parts && <Hint>Looking at which optional parts this server can have…</Hint>}
+    {setup.parts?.map((p) => (
+      <Switch key={p.id} label={p.name} description={`Takes ${p.cost}. Without it: ${p.without}`} checked={!a.without.includes(p.id)}
+        onCheckedChange={(on) => set({ without: on ? a.without.filter((id) => id !== p.id) : [...a.without, p.id] })} />
+    ))}
     {ssh && <>
       <Field label="SSH host"><Input value={a.sshHost} spellCheck={false} autoComplete="off" placeholder="me@server.example.org" onChange={(e) => set({ sshHost: e.target.value })} data-testid="setup-ssh-host" /></Field>
       <Hint>As you would type it after ssh. It must connect with your key, without asking for a password.</Hint>

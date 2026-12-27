@@ -59,6 +59,8 @@ pub struct Answers {
     /// existing: the API's URL.
     pub existing_url: String,
     pub grading: bool,
+    /// The optional parts (`Part::id`) the user left out.
+    pub without: Vec<String>,
     pub device_name: String,
     pub hook_claude: bool,
     pub hook_agy: bool,
@@ -75,6 +77,7 @@ impl Default for Answers {
             public_url: String::new(),
             existing_url: String::new(),
             grading: false,
+            without: vec![],
             device_name: String::new(),
             hook_claude: true,
             hook_agy: false,
@@ -129,7 +132,8 @@ impl Answers {
             f.extend(["--schedules", if self.grading { "on" } else { "off" }]);
         }
         f.extend(["--hook", "none", "--uploader", "no"]);
-        f.into_iter().map(str::to_string).collect()
+        let left_out = self.without.iter().filter(|_| self.server != Where::Existing).map(|id| format!("--without-{id}"));
+        f.into_iter().map(str::to_string).chain(left_out).collect()
     }
 
     /// The server's URL when `learner-setup` does not name one.
@@ -183,6 +187,17 @@ pub struct Step {
     /// "" | start | done | failed
     state: String,
     message: String,
+}
+
+/// An optional part of a server, as the setup tool offers it for the chosen server.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Part {
+    id: String,
+    name: String,
+    cost: String,
+    /// What stops working without it.
+    without: String,
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
@@ -245,6 +260,8 @@ struct Approval {
 struct State {
     saved: Saved,
     work: Work,
+    /// None: not known yet.
+    parts: Option<Vec<Part>>,
     approval: Approval,
     /// Raised by every new plan or run: an older one's result is dropped.
     turn: u64,
@@ -276,6 +293,7 @@ pub struct WizardView {
     os: &'static str,
     coaching_blocked: Option<&'static str>,
     installed: bool,
+    parts: Option<Vec<Part>>,
     work: Work,
     afterwards: Vec<String>,
     approval: Approval,
@@ -306,6 +324,27 @@ fn last_line(bytes: &[u8]) -> Option<String> {
     String::from_utf8_lossy(bytes).lines().rev().find(|l| !l.trim().is_empty()).map(|l| l.trim().to_string())
 }
 
+/// What `learner-setup --json --dry-run` answers. It has `parts` even when it has no plan.
+fn dry_run(flags: &[String]) -> Result<Value, String> {
+    let out = setup(&["--json", "--dry-run"], flags)?.output().map_err(|e| format!("The setup tool did not start: {e}"))?;
+    last_line(&out.stdout)
+        .and_then(|l| serde_json::from_str(&l).ok())
+        .or_else(|| serde_json::from_slice(&out.stdout).ok())
+        .ok_or_else(|| format!("The setup tool gave no plan: {}", last_line(&out.stderr).unwrap_or(out.status.to_string())))
+}
+
+/// The optional parts of a server there, asked before its details are known.
+fn parts(server: Where) -> Vec<Part> {
+    let server = match server {
+        Where::Ssh => "ssh",
+        Where::Local => "local",
+        Where::Existing => return vec![],
+    };
+    // Without an answer there is nothing to choose; the review then says what is wrong.
+    let reply = dry_run(&["--server", server, "--hook", "none", "--uploader", "no"].map(str::to_string)).unwrap_or_default();
+    serde_json::from_value(reply["parts"].clone()).unwrap_or_default()
+}
+
 /// The plan: (steps, notes), or why there is none.
 fn plan(answers: &Answers) -> Result<(Vec<Step>, Vec<String>), String> {
     if answers.server == Where::Existing {
@@ -314,11 +353,7 @@ fn plan(answers: &Answers) -> Result<(Vec<Step>, Vec<String>), String> {
             .map(|_| Default::default())
             .map_err(|e| format!("No Learner server answers at {} ({e}). Check the URL and that the server runs, then try again.", answers.existing_url));
     }
-    let out = setup(&["--json", "--dry-run"], &answers.flags())?.output().map_err(|e| format!("The setup tool did not start: {e}"))?;
-    let reply: Value = last_line(&out.stdout)
-        .and_then(|l| serde_json::from_str(&l).ok())
-        .or_else(|| serde_json::from_slice(&out.stdout).ok())
-        .ok_or_else(|| format!("The setup tool gave no plan: {}", last_line(&out.stderr).unwrap_or(out.status.to_string())))?;
+    let reply = dry_run(&answers.flags())?;
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
     if reply["ok"] != Value::Bool(true) {
         return Err(text(&reply, "problem"));
@@ -337,6 +372,7 @@ impl Core {
             os: std::env::consts::OS,
             coaching_blocked: (!native::available()).then_some(NO_HELPER),
             installed: s.saved.installed,
+            parts: s.parts.clone(),
             work: s.work.clone(),
             afterwards: s.saved.answers.afterwards(),
             approval: s.approval.clone(),
@@ -358,7 +394,11 @@ impl Core {
             Screen::Review if saved.running => {
                 let _ = self.wizard_run();
             }
-            Screen::Review => self.wizard_plan(),
+            Screen::Details | Screen::Machine => self.wizard_parts(),
+            Screen::Review => {
+                self.wizard_parts();
+                self.wizard_plan();
+            }
             // A pairing in flight goes on by itself (core.rs).
             Screen::Pair if !self.store.path(pairing::PROGRESS).exists() => {
                 let v = self.snapshot();
@@ -390,8 +430,10 @@ impl Core {
             v.screen = to;
         })?;
         drop(s);
-        if to == Screen::Review {
-            self.wizard_plan();
+        match to {
+            Screen::Details => self.wizard_parts(),
+            Screen::Review => self.wizard_plan(),
+            _ => {}
         }
         Ok(())
     }
@@ -439,6 +481,20 @@ impl Core {
         drop(s);
         self.cancel_pairing();
         Ok(())
+    }
+
+    /// Asks which optional parts the chosen server can have.
+    fn wizard_parts(self: &Arc<Self>) {
+        let mut s = self.wizard.0.lock().unwrap();
+        s.parts = None;
+        let (server, core) = (s.saved.answers.server, self.clone());
+        std::thread::spawn(move || {
+            let found = parts(server);
+            let mut s = core.wizard.0.lock().unwrap();
+            if s.saved.answers.server == server {
+                s.parts = Some(found);
+            }
+        });
     }
 
     /// Asks for the plan again (on the review screen).
@@ -641,6 +697,15 @@ mod tests {
         assert!(Answers { server: Where::Local, public_url: String::new(), ..ssh() }.problem(Screen::Details).is_none());
         assert!(Answers { server: Where::Existing, ..ssh() }.problem(Screen::Details).is_some());
         assert!(Answers { device_name: "My Mac".into(), ..ssh() }.problem(Screen::Machine).is_some());
+    }
+
+    #[test]
+    fn a_part_that_is_switched_off_is_a_leave_out_flag() {
+        let left_out = |a: Answers| a.flags().into_iter().filter(|f| f.starts_with("--without")).collect::<Vec<_>>();
+        assert!(left_out(ssh()).is_empty());
+        let without = vec!["growthbook".to_string(), "hindsight".into()];
+        assert_eq!(left_out(Answers { without: without.clone(), ..ssh() }), ["--without-growthbook", "--without-hindsight"]);
+        assert!(left_out(Answers { server: Where::Existing, without, ..ssh() }).is_empty());
     }
 
     #[test]
