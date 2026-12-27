@@ -1,4 +1,4 @@
-// Copies Learner.app out of a .dmg on a Mac, launches it and pairs it with a stand-in server:
+// Copies the app (Learner.app; Learner RC.app with LEARNER_CHANNEL=rc) out of a .dmg on a Mac, launches it and pairs it with a stand-in server:
 // tauri-driver does not run on macOS, so nothing here clicks in the window. The pairing starts from a saved
 // "waiting for approval" step, which the app resumes at launch, so the key goes into the
 // Keychain and comes back out by the app's own code.
@@ -10,11 +10,12 @@ import { $ } from 'bun'
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { channel } from '../../../../scripts/release/channel'
 
 const [dmg, out] = process.argv.slice(2).map((p) => resolve(p))
 if (!dmg || !out) throw new Error('usage: smoke-mac.ts <Learner.dmg> <output folder>')
-const FILES = join(homedir(), 'Library/Application Support/Learner')
-const AGENT = join(homedir(), 'Library/LaunchAgents/Learner.plist')
+const FILES = join(homedir(), channel.dataFolder)
+const AGENT = join(homedir(), `Library/LaunchAgents/${channel.name}.plist`)
 const ID = `smoke-${process.pid}`
 const KEY = `stand-in-key-${process.pid}`
 mkdirSync(out, { recursive: true })
@@ -51,7 +52,7 @@ const server = Bun.serve({
 })
 
 const work = mkdtempSync(join(tmpdir(), 'learner-smoke-'))
-const app = join(work, 'Learner.app')
+const app = join(work, `${channel.name}.app`)
 const bin = join(app, 'Contents/MacOS/learner-desktop')
 const launch = () =>
   Bun.spawn([bin], {
@@ -63,7 +64,7 @@ const launch = () =>
 let running: ReturnType<typeof launch> | undefined
 try {
   await $`hdiutil attach ${dmg} -nobrowse -readonly -mountpoint ${join(work, 'dmg')}`.quiet()
-  await $`cp -R ${join(work, 'dmg/Learner.app')} ${work}`
+  await $`cp -R ${join(work, `dmg/${channel.name}.app`)} ${work}`
   await $`hdiutil detach ${join(work, 'dmg')}`.quiet()
   await $`codesign --verify --deep --strict ${app}`
   await $`${join(app, 'Contents/MacOS/learner-setup')} --help`.quiet()
@@ -94,7 +95,7 @@ try {
   await until('a heartbeat with the paired key', () => beats.length > 0 && confirmed)
   must(beats[0]!.platform === 'macos' && beats[0]!.appVersion?.startsWith('macos-'), `heartbeat says ${JSON.stringify(beats[0])}`)
   must(existsSync(join(FILES, 'pairing.json')), `no pairing.json in ${FILES}`)
-  console.log('PASS the app pairs, keeps its files in Application Support/Learner and beats as macos')
+  console.log(`PASS the app pairs, keeps its files in ${channel.dataFolder} and beats as macos`)
 
   const second = launch()
   must((await second.exited) === 0, `a second copy exited ${second.exitCode}, not 0`)
@@ -124,7 +125,7 @@ try {
       $.CGEventPost(0, $.CGEventCreateMouseEvent($(), type, { x: x + w / 2, y: y + h / 2 }, 0))
       delay(0.1)
     }`
-  // Second in the menu: Open Learner, Open at login, Quit.
+  // Second in the menu: Open <the app>, Open at login, Quit.
   const choose = 'tell application "System Events"\nkey code 125\nkey code 125\nkey code 36\nend tell'
   const script = async (what: string, ...args: string[]) => {
     const run = Bun.spawn(['osascript', ...args], { stdout: 'inherit', stderr: 'inherit', timeout: 30_000 })
