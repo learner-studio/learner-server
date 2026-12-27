@@ -54,7 +54,7 @@ jobs:
           . "$RUNNER_TEMP/lib.sh"; curl -fsS http://127.0.0.1:18925/health; echo; lsof -nP -iTCP:18925 -sTCP:LISTEN
           ! lsof -nP -iTCP:18925 -sTCP:LISTEN | grep -E '\*:|0\.0\.0\.0' || exit 1
           ID=$(uuidgen | tr A-Z a-z); AT=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p ~/.claude/projects/-tmp-proof
-          jq -nc --arg id "$ID" --arg at "$AT" '{type:"user",uuid:$id,parentUuid:null,isSidechain:false,userType:"external",sessionId:$id,cwd:"/tmp/proof",version:"2.0.0",timestamp:$at,message:{role:"user",content:"Why does a hash table need a good hash function to keep lookups constant time?"}}' > ~/.claude/projects/-tmp-proof/$ID.jsonl
+          jq -nc --arg id "$ID" --arg at "$AT" '{type:"user",uuid:$id,parentUuid:null,isSidechain:false,userType:"external",origin:{kind:"human"},promptSource:"typed",sessionId:$id,cwd:"/tmp/proof",version:"2.0.0",timestamp:$at,message:{role:"user",content:"Why does a hash table need a good hash function to keep lookups constant time?"}}' > ~/.claude/projects/-tmp-proof/$ID.jsonl
           rpc startLearningLosslessArchiveSweep '{"mode":"periodic"}'; echo
           wait_for 240 'H=$(rpc searchLearningIndex "{\"query\":\"collisions in dictionaries slow down access\",\"limit\":3}"); [ "$(jq ".hits | length" <<<"$H")" -gt 0 ]' || { rpc getLearningIndexStatus '{}'; exit 1; }
           jq -c '.hits[] | {snippet, score}' <<<"$H"; jq -e '.hits[0].snippet | contains("hash table")' <<<"$H"; rpc getLearningIndexStatus '{}' | jq -c '{indexedMessages, pendingMessages, errorMessages, runStatus}'
