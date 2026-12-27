@@ -40,7 +40,10 @@ const HELP = `./install.sh                 asks; every answer also has a flag:
   --hook claude,agy|none       live feedback in Claude Code / Antigravity CLI on this machine
   --uploader yes|no            send this machine's Claude and Codex sessions to a server elsewhere
   --client-id ID               this machine's name on a server elsewhere (default: its host name)
-  --mac-features chats|none    on a Mac, what the app needs to export your ChatGPT and Claude chats: installs ai-vault
+  --mac-features imports,chats|none
+                               on a Mac, what the app needs for your ChatGPT and Claude chats. imports: ai-vault, which reads the
+                               data export you request from each (no browser, no sign-in). chats: also its browser, to fetch new
+                               chats every hour signed in as you, which both providers' consumer terms forbid
 
   --yes        no questions and no confirmation
   --dry-run    show what would be done, change nothing
@@ -132,7 +135,12 @@ function questions(f: Flags): Flags {
     f.hook ??= choose('Live feedback in which CLI on this machine?', [['claude', 'Claude Code'], ['agy', 'Antigravity CLI'], ['claude,agy', 'Both'], ['none', 'None']])
     if (f.server !== 'local') f.uploader ??= choose('Send this machine\'s Claude and Codex sessions to the server?', [['yes', 'Yes'], ['no', 'No']])
   }
-  if (MAC) f['mac-features'] ??= choose('Export your ChatGPT and Claude chats from this Mac? It installs ai-vault.', [['none', 'No'], ['chats', 'Yes']])
+  if (MAC && f['mac-features'] === undefined) {
+    const imports = choose('Import the data exports you request from ChatGPT and Claude on this Mac? It installs ai-vault: no browser, no sign-in.', [['imports', 'Yes'], ['', 'No']])
+    const chats = choose('Also fetch new chats every hour with your browser sign-in? ai-vault then signs in to ChatGPT and Claude as you, with cookies copied from your browser and kept in ~/.ai-vault. '
+      + "Automated access is against both providers' consumer terms: your accounts are at your own risk.", [['', 'No'], ['chats', 'Yes']])
+    f['mac-features'] = [imports, chats].filter(Boolean).join(',') || 'none'
+  }
   return f
 }
 

@@ -1,6 +1,7 @@
 /**
- * What the Mac features of the app need beside it (setup.ts --mac-features): ai-vault for the chat export. A tool that
- * is already here is left alone. Coaching and capture need screenpipe, which the user installs; the app says so when it
+ * What the Mac features of the app need beside it (setup.ts --mac-features). `imports`: Node and ai-vault, which reads
+ * the data export a person requests from ChatGPT or Claude (`ai-vault import`: no browser, no sign-in). `chats`: the same
+ * and ai-vault's browser, for the hourly fetch with the person's own sign-in. A tool that is already here is left alone. Coaching and capture need screenpipe, which the user installs; the app says so when it
  * is missing (apps/desktop/README.md), and setup has no part in it.
  */
 import { createHash } from 'node:crypto'
@@ -9,7 +10,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { read, sh, type Step } from './steps.js'
 
-export const MAC_FEATURES = ['chats']
+export const MAC_FEATURES = ['imports', 'chats']
 
 // ---------------------------------------------------------------- ai-vault
 const NODE = { version: 'v24.24.0', sha256: { arm64: 'a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14', x64: '584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272' } as Record<string, string> }
@@ -52,18 +53,21 @@ function chromiumHere() {
   return places.length > 0 && places.every((dir) => existsSync(join(dir, 'INSTALLATION_COMPLETE')))
 }
 const aiVault: Step & { id: string } = {
-  id: 'ai-vault', title: 'ai-vault, which exports your ChatGPT and Claude chats',
-  detail: `${VAULT} from npm (open source, not made by Learner) into ${VAULT_DIR}, and the Chromium browser it uses, about 330 MB to download. `
-    + 'It works with your own ChatGPT and Claude accounts: when you sign it in, the app copies those two sign-ins from your browser, and ai-vault keeps them on this Mac, in ~/.ai-vault. Whoever can read that folder can use those accounts',
+  id: 'ai-vault', title: 'ai-vault, which reads your ChatGPT and Claude data exports',
+  detail: `${VAULT} from npm (open source, not made by Learner) into ${VAULT_DIR}, about 70 MB. It turns the export file you request from ChatGPT or Claude into the chats the app sends to your server. No browser and no sign-in`,
+  ok: () => find('ai-vault') !== undefined,
+  // Its install script downloads a browser and hides a failed download, so no install script runs; the browser is its own step.
+  run: () => sh([find('npm') ?? 'npm', 'install', '--global', '--prefix', VAULT_DIR, '--ignore-scripts', `--before=${VAULT_DAY}`, '--no-audit', '--no-fund', VAULT], { env: env() }),
+}
+const chatBrowser: Step & { id: string } = {
+  id: 'chat-browser', title: 'a browser for ai-vault, which fetches new chats every hour with your own sign-in',
+  detail: 'The Chromium browser ai-vault uses, about 300 MB to download. With it ai-vault signs in to ChatGPT and Claude as you: when you sign it in, the app copies those two sign-ins (cookies) from your browser, '
+    + 'and ai-vault keeps them on this Mac, in ~/.ai-vault. Whoever can read that folder can use those accounts. Automated access is against the consumer terms of both ChatGPT and Claude, so you use it at your own account\'s risk',
   ok: () => { const cli = find('ai-vault'); return cli !== undefined && (!cli.startsWith(VAULT_DIR) || chromiumHere()) },
-  run: async () => {
-    // Its install script hides a failed browser download, so no install script runs and the download is a command here.
-    await sh([find('npm') ?? 'npm', 'install', '--global', '--prefix', VAULT_DIR, '--ignore-scripts', `--before=${VAULT_DAY}`, '--no-audit', '--no-fund', VAULT], { env: env() })
-    await sh(playwright(), { env: env() })
-  },
+  run: () => sh(playwright(), { env: env() }),
 }
 
 /** The steps for these features. */
-export const macToolSteps = (features: string[]): (Step & { id: string })[] => (features.includes('chats') ? [node, aiVault] : [])
+export const macToolSteps = (features: string[]): (Step & { id: string })[] => (features.length ? [node, aiVault, ...(features.includes('chats') ? [chatBrowser] : [])] : [])
 /** For `--check` without answers: the tools that are here. */
-export const macToolsHere = () => macToolSteps(find('ai-vault') ? ['chats'] : [])
+export const macToolsHere = () => macToolSteps(find('ai-vault') ? ['imports'] : [])
