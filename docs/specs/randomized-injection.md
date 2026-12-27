@@ -58,6 +58,19 @@ must hold for a whole session. `submitLiveTurnFeedback` draws it, builds the gui
 under it, and `decideTurnInjection` stores it in the statement that claims the
 decision. `learning-policy.integration.test.ts` recomputes every stored assignment.
 
+| Variant | Guidance |
+|---|---|
+| `baseline` | the shipped guidance: each target node is `conceptId`, `title`, `understandingPercent`, `remainingGap` and its role fields |
+| `interpretation` | each target with a usable reading (one `assessmentScores` accepts) also carries the grader's reading: `confidence`, `evidenceAt` (the day of the newest evidence, null when undated), at most 2 `gaps` (`kind`, `description`), `nextCheck` and at most 2 cited `sourceIds`; one line (`READING_GUIDANCE`) says how to treat them |
+
+The reading is an enrichment (`nodeInterpretation`, `learning-teaching-default.ts`). Under the
+4,000-character ceiling it gives way before any target does, a part at a time: cited ids, the
+second gap, the next check, the last gap, then the reading itself; within a step the reading
+with the oldest evidence first. The shipped policy text is about 2,500 characters and a bare
+node about 150, so five targets leave room for little more than each reading's confidence and
+date; two or three targets leave room for a gap and a next check each. Both variants are
+revision `task-teaching-v3`.
+
 ## Analysis
 
 Compare eligible turns only, randomized mode only, injected against not injected.

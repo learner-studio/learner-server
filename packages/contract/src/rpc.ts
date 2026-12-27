@@ -28,7 +28,7 @@ const ConceptMatch = z.object({
   outcome: z.enum(['demonstrated', 'partial', 'unclear', 'not_assessed']),
   reason: z.string(), remainingGap: z.string().optional(),
 })
-const PromptRevision = z.literal('task-teaching-v2')
+const PromptRevision = z.literal('task-teaching-v3')
 const OutcomeVersion = z.literal('v1.4')
 
 export const BeginLearningFeedbackTurnWire = z.object({
