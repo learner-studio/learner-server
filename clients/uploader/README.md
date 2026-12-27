@@ -10,7 +10,13 @@ counts once, because the grading keys are the native ids.
 | Provider | Root (override) | Files |
 |---|---|---|
 | claude | `~/.claude/projects` (`LEARNER_CLAUDE_ROOT`) | `**/*.jsonl`, subagent transcripts included |
+| claude (Cowork, macOS) | `~/Library/Application Support/Claude/local-agent-mode-sessions` (`LEARNER_COWORK_ROOT`) | the same files under each session's `<id>/<id>/local_<id>/.claude/projects`; never `audit.jsonl` |
 | codex | `~/.codex/sessions` (`LEARNER_CODEX_ROOT`) | `YYYY/MM/DD/rollout-*.jsonl` |
+
+Claude desktop's Cowork sessions run Claude Code in a sandbox with its own home folder, so each session has its own
+Claude root. The session folders are found again on every pass, and a path is sent as it is under its own root
+(`<project>/<session>.jsonl`), so the server reads it like any other Claude Code transcript. If two roots hold the
+same path, only the first is uploaded (`~/.claude/projects` first, then the session folders by name).
 
 ## Setup
 

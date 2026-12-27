@@ -41,6 +41,28 @@ describe('uploader: append and resume', () => {
     expect(spooled('claude', CLAUDE)).toBe(line(1) + line(2) + line(4))
   })
 
+  test('finds the transcripts in a hidden Cowork session tree, as its sessions appear, and never audit.jsonl', async () => {
+    const coworkDir = join(dir, 'local-agent-mode-sessions')
+    const cowork = (session: string, path: string, text: string) => {
+      const file = join(coworkDir, 'acct', 'org', `local_${session}`, path)
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, text)
+    }
+    write('claude', CLAUDE, line(1))
+    cowork('one', '.claude/projects/-sessions-one/11aa.jsonl', line(2))
+    cowork('one', '.claude/projects/-sessions-one/11aa/subagents/agent-a1.jsonl', line(3))
+    cowork('one', 'audit.jsonl', line(4))
+    cowork('one', `.claude/projects/${CLAUDE}`, line(5)) // a path the first root already holds
+    expect(await syncOnce({ ...options, coworkDir })).toMatchObject({ files: 3, pendingFiles: 0, diverged: [], failed: [] })
+    expect(spooled('claude', CLAUDE)).toBe(line(1))
+    expect(spooled('claude', '-sessions-one/11aa.jsonl')).toBe(line(2))
+    expect(spooled('claude', '-sessions-one/11aa/subagents/agent-a1.jsonl')).toBe(line(3))
+    expect(server.calls.some((c) => JSON.stringify(c).includes('audit'))).toBe(false)
+    cowork('two', '.claude/projects/-sessions-two/22bb.jsonl', line(6))
+    expect((await syncOnce({ ...options, coworkDir })).uploadedBytes).toBe(line(6).length)
+    expect(spooled('claude', '-sessions-two/22bb.jsonl')).toBe(line(6))
+  })
+
   test('holds an unterminated last line until it is finished, or the file settles', async () => {
     write('claude', CLAUDE, line(1) + '{"type":"user","par')
     await syncOnce(options)
