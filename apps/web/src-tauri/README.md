@@ -125,10 +125,11 @@ the server through Rust with the device key, as in the installed app, so there i
 Quit the installed Learner first: the two share the pairing, and a second launch only shows the first one's window.
 
 The one switch for the candidate is `LEARNER_CHANNEL=rc`, read by `scripts/bundle.sh`. The workflow `rc`
-(`.github/workflows/rc.yml`, started by hand: `gh workflow run rc.yml --ref main`) sets it, builds the unsigned disk
-image, runs `scripts/smoke-mac.ts` on it (start and pair, on the runner's blank data) and, when that passes, uploads the
-artifact `learner-mac-rc`: `learner-rc-<version>-<commit>.dmg` and `manifest.json` with the commit, the version, the
-app's name and the SHA-256. It publishes nothing; the owner's Mac signs it.
+(`.github/workflows/rc.yml`, started by hand: `gh workflow run rc.yml --ref main`) sets it, builds the unsigned app,
+runs `scripts/smoke-mac.ts` on its disk image (start and pair, on the runner's blank data) and, when that passes,
+uploads the artifact `learner-mac-rc`: the zipped app, `learner-rc-<version>-<commit>.zip`, and `manifest.json` with
+the commit, the version, the file's name and its SHA-256. It publishes nothing; the owner's Mac signs the app and
+makes the disk image.
 
 ## Build and test
 

@@ -66,27 +66,25 @@ jobs:
       - run: |
           rm -rf apps/web/src-tauri/target/release/bundle
           apps/web/src-tauri/scripts/bundle.sh
-      # By glob: the app's name is the channel's, not this file's.
-      - name: Collect the disk image, with its commit and checksum
+      # By glob: the app's name is the channel's, not this file's. The Mac signs the app and makes the final disk
+      # image itself, so the artifact is the zipped app; the disk image built here is only what the check below opens.
+      - name: Collect the app, with its commit and checksum
         run: |
           set -euo pipefail
-          dmgs=(apps/web/src-tauri/target/release/bundle/dmg/*.dmg)
-          [ "${#dmgs[@]}" = 1 ] || { echo "::error::expected one disk image, found ${#dmgs[@]}"; exit 1; }
-          version=$(jq -r .version package.json)
-          file="learner-rc-$version-${GITHUB_SHA::7}.dmg"
-          mkdir out && cp "${dmgs[0]}" "out/$file"
-          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "out/$file"
-          apps=("$RUNNER_TEMP"/dmg/*.app)
+          bundle=apps/web/src-tauri/target/release/bundle
+          apps=("$bundle"/macos/*.app); dmgs=("$bundle"/dmg/*.dmg)
+          [ "${#apps[@]}" = 1 ] && [ "${#dmgs[@]}" = 1 ] || { echo "::error::expected one app and one disk image, found ${#apps[@]} and ${#dmgs[@]}"; exit 1; }
           app="${apps[0]}"
           "$app/Contents/MacOS/learner-setup" --help | head -1
           codesign --verify --strict "$app/Contents/Helpers/LearnerNative.app"
-          name=$(basename "$app" .app)
-          hdiutil detach "$RUNNER_TEMP/dmg"
-          jq -n --arg commit "$GITHUB_SHA" --arg version "$version" --arg file "$file" --arg app "$name" \
+          version=$(jq -r .version package.json)
+          file="learner-rc-$version-${GITHUB_SHA::7}.zip"
+          mkdir out && ditto -c -k --keepParent "$app" "out/$file"
+          jq -n --arg commit "$GITHUB_SHA" --arg version "$version" --arg file "$file" \
             --arg sha256 "$(shasum -a 256 "out/$file" | cut -d' ' -f1)" --arg channel "$LEARNER_CHANNEL" \
-            '{commit: $commit, version: $version, file: $file, app: $app, sha256: $sha256, channel: $channel}' > out/manifest.json
+            '{commit: $commit, version: $version, file: $file, sha256: $sha256, channel: $channel}' > out/manifest.json
           cat out/manifest.json >> "$GITHUB_STEP_SUMMARY"
-          echo "DMG=out/$file" >> "$GITHUB_ENV"
+          echo "DMG=${dmgs[0]}" >> "$GITHUB_ENV"
       # A fresh runner: no pairing, no key, no data. The stand-in server is the script's own.
       - name: The candidate starts from the disk image and pairs, on blank data
         timeout-minutes: 5
