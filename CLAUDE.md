@@ -21,9 +21,9 @@ workspace and Pikku's codegen, with its own rules (`apps/desktop/CLAUDE.md`).
 | `clients/hook` | Claude/Codex native hook (`src/index.ts`). |
 | `clients/uploader` | `learner-upload`: tails a remote machine's Claude/Codex transcripts into `uploadTranscript` (device key). Durable + self-healing; see its README. |
 | `db` | `postgres/` (every migration) and `tables.ts` (what Pikku cannot derive from it). |
-| `scripts`, `tests`, `ci` | Runners and operator scripts; the test preload and the import rule; the required-tests list. |
+| `scripts`, `tests`, `ci` | Runners and operator scripts (`scripts/components`: the parts of a server install beside the server); the test preload and the import rule; the required-tests list. |
 | `deploy`, `docker` | The dev box (systemd, nginx, its runbook); the release image. |
-| `vendor/hindsight` | The vector store the semantic index calls, built by `deploy/hindsight/install.sh`. |
+| `vendor/hindsight` | The vector store the semantic index calls, built by `deploy/hindsight/install.sh`; a server install does it (`scripts/components/hindsight.ts`). |
 | `integrations` | Plugins that run inside other hosts (OpenClaw). |
 
 The hook, the uploader and the web app import **only** `@learner/contract` (enforced by
@@ -53,6 +53,7 @@ bun run e2e:desktop                    # the app in apps/app (Tauri) paired, hea
 
 # install (README "Installing it"): install.sh gets Bun, scripts/setup.ts asks and drives scripts/release.ts,
 # scripts/server-install.ts (compiled into the release as `install server`), and the hook's and uploader's install.ts
+# compiled (`bun run build:setup --outfile=learner-setup`) it needs no checkout; the app's wizard drives it with --json
 ./install.sh [--dry-run|--check] [--help]
 
 # pairing with learner-desktop (docs/specs/server-desktop-pairing.md)

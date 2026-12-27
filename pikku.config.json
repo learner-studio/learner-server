@@ -43,5 +43,25 @@
         }
       }
     }
+  },
+  "frontends": {
+    "learner": {
+      "cwd": "apps/web",
+      "dist": "dist",
+      "kind": "spa",
+      "native": {
+        "identifier": "studio.learner.desktop",
+        "productName": "Learner",
+        "platforms": [
+          "desktop"
+        ],
+        "plugins": [
+          "notification",
+          "store",
+          "os",
+          "dialog"
+        ]
+      }
+    }
   }
 }
