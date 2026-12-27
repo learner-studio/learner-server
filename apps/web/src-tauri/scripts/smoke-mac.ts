@@ -67,6 +67,9 @@ try {
   await $`hdiutil detach ${join(work, 'dmg')}`.quiet()
   await $`codesign --verify --deep --strict ${app}`
   await $`${join(app, 'Contents/MacOS/learner-setup')} --help`.quiet()
+  // Without these texts macOS kills the helper when it asks for the microphone, speech recognition or Bluetooth.
+  for (const what of ['Microphone', 'SpeechRecognition', 'BluetoothAlways'])
+    await $`plutil -extract NS${what}UsageDescription raw ${join(app, 'Contents/Info.plist')}`.quiet()
   const helper = join(app, 'Contents/Helpers/LearnerNative.app/Contents/MacOS/learner-native')
   const said = await $`echo ${'{"cmd":"quit"}'} | ${helper} helper`.env({ ...process.env, LEARNER_DATA_DIR: join(work, 'helper') }).text()
   must(said.includes('"event":"ready"'), `the macOS helper said ${said}`)
