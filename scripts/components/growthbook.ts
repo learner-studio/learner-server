@@ -70,12 +70,12 @@ export function growthbookSettings(server: Env): Env {
 }
 
 /** GrowthBook's own two files, from the server's settings and what is there already: a secret is made once and then kept. */
-export function growthbookFiles(server: Env, was: { gb: string; owner: string }) {
+export function growthbookFiles(server: Env, was: { gb: string; owner: string }, mongoHost = 'mongo:27017') {
   const gb = parseEnv(was.gb), owner = parseEnv(was.owner), mongo = gb.MONGO_INITDB_ROOT_PASSWORD ?? secret()
   return {
     gb: mergeEnv(was.gb, {
       NODE_ENV: 'production', APP_ORIGIN: server.LEARNER_GROWTHBOOK_URL || LOOPBACK.app, API_HOST: server.LEARNER_GROWTHBOOK_API_URL || LOOPBACK.api,
-      MONGO_INITDB_ROOT_USERNAME: 'root', MONGO_INITDB_ROOT_PASSWORD: mongo, MONGODB_URI: `mongodb://root:${mongo}@mongo:27017/growthbook?authSource=admin`,
+      MONGO_INITDB_ROOT_USERNAME: 'root', MONGO_INITDB_ROOT_PASSWORD: mongo, MONGODB_URI: `mongodb://root:${mongo}@${mongoHost}/growthbook?authSource=admin`,
       JWT_SECRET: gb.JWT_SECRET ?? secret(), ENCRYPTION_KEY: gb.ENCRYPTION_KEY ?? secret(),
       SECRET_API_KEY: server.LEARNER_GROWTHBOOK_READ_KEY ?? '', SECRET_API_KEY_ROLE: 'readonly',
     }),
@@ -90,24 +90,26 @@ const call = (path: string, init: RequestInit = {}, seconds = 10) => fetch(`${LO
 // The first writes build every index: more than 10 s on a slow or busy machine.
 const post = (path: string, body: unknown, token?: string) => call(path, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }, 120)
 const owner = () => { const env = envFile(OWNER_ENV); return { email: env.GROWTHBOOK_OWNER_EMAIL ?? '', password: env.GROWTHBOOK_OWNER_PASSWORD ?? '' } }
-const isOurs = () => envFile(OWNER_ENV).GROWTHBOOK_OWNER_CLAIMED === 'true'
+export const isOurs = () => envFile(OWNER_ENV).GROWTHBOOK_OWNER_CLAIMED === 'true'
+/** Its API is up. */
+export const answers = () => call('/auth/hasorgs').then((r) => r.ok, () => false)
 const claimed = async () => ((await (await call('/auth/hasorgs')).json()) as { hasOrganizations: boolean }).hasOrganizations
 
 /** The server can read a GrowthBook that is ours. Being claimed is not enough: the read key works in a stranger's organization too. */
-async function ours(readKey: string | undefined) {
+export async function ours(readKey: string | undefined) {
   if (!(await claimed())) throw new Error('its owner account is not claimed')
   if (!isOurs()) throw new Error('somebody else claimed its owner account')
   const listed = await call('/api/v1/experiments?limit=1', { headers: { authorization: `Bearer ${readKey}` } })
   if (!listed.ok) throw new Error(`the server's read key is refused (HTTP ${listed.status})`)
   return true
 }
-/** Take the owner account, and record it: from then on its password is the owner's to change. */
-async function claim() {
+/** Take the owner account, and record it: from then on its password is the owner's to change. `reset`: how to delete a GrowthBook that somebody else claimed. */
+export async function claim(reset: string) {
   if (isOurs() && await claimed()) return
   const first = await claimed() || await post('/auth/firsttime', { ...owner(), name: 'Learner owner', companyname: COMPANY })
   if (first === true || !first.ok) { // claimed, or half: a run cut short may have left our user, with or without its organization
     const login = await post('/auth/login', owner())
-    if (!login.ok) throw new Error(`somebody else claimed its owner account first. If nothing in it is worth keeping, delete it (sudo docker compose -p ${PROJECT} down -v) and run this again`)
+    if (!login.ok) throw new Error(`somebody else claimed its owner account first. If nothing in it is worth keeping, ${reset} and run this again`)
     if (!(await claimed())) await post('/organization', { company: COMPANY }, ((await login.json()) as { token: string }).token)
   }
   writeSecret(OWNER_ENV, mergeEnv(text(OWNER_ENV), { GROWTHBOOK_OWNER_CLAIMED: 'true' }))
@@ -173,11 +175,11 @@ const steps: Component['steps'] = ({ release, env }) => {
       await sh(compose('pull', '--quiet', '--policy', 'missing'))
       await withUndo(async (signal) => {
         await sh(alone(...compose('up', '-d', '--remove-orphans')))
-        for (const deadline = Date.now() + 180_000; !(await call('/auth/hasorgs').then((r) => r.ok, () => false)); await Bun.sleep(1000)) {
+        for (const deadline = Date.now() + 180_000; !(await answers()); await Bun.sleep(1000)) {
           signal.throwIfAborted()
           if (Date.now() > deadline) throw new Error(`GrowthBook does not answer after 180 s: sudo docker compose -p ${PROJECT} logs`)
         }
-        await claim()
+        await claim(`delete it (sudo docker compose -p ${PROJECT} down -v)`)
         await ours(env.LEARNER_GROWTHBOOK_READ_KEY)
       }, async () => {
         if (isOurs()) return 'It is claimed already, so its containers are left as they are; the Learner server runs without them.'

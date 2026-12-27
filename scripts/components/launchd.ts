@@ -3,7 +3,7 @@
  * checksum. server-install-macos.ts and the parts beside the server (index.ts) share it. Imports as in host.ts.
  */
 import { createHash } from 'node:crypto'
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { read, sh } from '../steps.js'
@@ -46,6 +46,8 @@ export interface Agent {
   cwd?: string
   /** Yields the processor to what the person does. */
   nice?: number
+  /** launchd gives 256. */
+  openFiles?: number
 }
 /** A launchd agent: starts at each login, and again when it fails. launchd ends the job's process group only. */
 export const agentFile = (name: string, a: Agent) => `<?xml version="1.0" encoding="UTF-8"?>
@@ -63,7 +65,7 @@ ${Object.entries(a.env).map(([key, value]) => `    <key>${key}</key><string>${xm
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
   <key>ThrottleInterval</key><integer>5</integer>
-  <key>ExitTimeOut</key><integer>60</integer>${a.nice ? `\n  <key>Nice</key><integer>${a.nice}</integer>` : ''}
+  <key>ExitTimeOut</key><integer>60</integer>${a.nice ? `\n  <key>Nice</key><integer>${a.nice}</integer>` : ''}${a.openFiles ? ['Soft', 'Hard'].map((kind) => `\n  <key>${kind}ResourceLimits</key><dict><key>NumberOfFiles</key><integer>${a.openFiles}</integer></dict>`).join('') : ''}
   <key>StandardErrorPath</key><string>${xml(join(LOGS, 'launchd.log'))}</string>
 </dict>
 </plist>
@@ -123,4 +125,12 @@ export async function fetchInto(dir: string, o: { url: string; sha256: string; s
     if (hash.digest('hex') !== o.sha256) throw new Error(`${o.url} is not the file this release expects (its checksum differs)`)
     await sh(['tar', '-xzf', file, '-C', dir, '--strip-components', String(o.strip ?? 1)])
   } finally { rmSync(file, { force: true }) }
+}
+
+export const built = (dir: string) => existsSync(join(dir, 'COMPLETE'))
+/** Fill `dir`, which is there whole or not at all: one that was cut short is made again. */
+export async function buildOnce(dir: string, work: () => Promise<void>) {
+  rmSync(dir, { recursive: true, force: true })
+  try { await work() } catch (error) { rmSync(dir, { recursive: true, force: true }); throw error }
+  writeFileSync(join(dir, 'COMPLETE'), '')
 }

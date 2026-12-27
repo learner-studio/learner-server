@@ -40,7 +40,7 @@ jobs:
         run: |
           bun run build:setup --outfile="$RUNNER_TEMP/learner-setup"
           setup() { "$RUNNER_TEMP/learner-setup" --json --server local $FLAGS --release-dir "$RELEASE" --hook claude "$@"; }
-          setup --dry-run | tee plan; jq -e '.ok and (.base.name | contains("Homebrew")) and .needs[0] == "Apple silicon" and (.unavailable | length > 0) and (.steps | any(.id == "server" and (.detail | contains("Homebrew"))))' plan; test ! -e "$APP"
+          setup --dry-run | tee plan; jq -e '.ok and (.base.name | contains("Homebrew")) and .needs[0] == "Apple silicon" and (.parts | map(.id) == ["hindsight", "growthbook"]) and (.steps | any(.id == "server" and (.detail | contains("Homebrew"))))' plan; test ! -e "$APP"
           time setup --yes | tee events; tail -1 events | jq -e '.ok and .serverUrl == "http://127.0.0.1:3120"'
           setup --yes | tee again; test "$(jq -r 'select(.event == "step" and .state == "done").message' again | sort -u)" = 'already in place'
           jq -e --arg key "$APP/agent-key.env" '.keyFile == $key' ~/.claude/learning-hook.json
@@ -59,6 +59,15 @@ jobs:
           wait_for 240 'H=$(rpc searchLearningIndex "{\"query\":\"collisions in dictionaries slow down access\",\"limit\":3}"); [ "$(jq ".hits | length" <<<"$H")" -gt 0 ]' || { rpc getLearningIndexStatus '{}'; exit 1; }
           jq -c '.hits[] | {snippet, score}' <<<"$H"; jq -e '.hits[0].snippet | contains("hash table")' <<<"$H"; rpc getLearningIndexStatus '{}' | jq -c '{indexedMessages, pendingMessages, errorMessages, runStatus}'
           du -sh "$APP/hindsight"/*; ps -axo rss=,command= | grep hindsight_api | grep -v grep
+      - name: The server reads GrowthBook, also after its database was killed
+        run: |
+          . "$RUNNER_TEMP/lib.sh"; lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(3200|3201|27117) ' | tee gb; test "$(grep -c '127.0.0.1:' gb)" = 3; test "$(wc -l < gb)" -eq 3
+          # A new GrowthBook has no Speaking Coach experiment: 404 is its answer to the server's key, 401 would be a refused key.
+          reads() { curl -sS http://127.0.0.1:3120/rpc/getSpeakingCoachDesign -H 'content-type: application/json' -H "x-api-key: $(sed -n 's/^LEARNER_API_KEY=//p' "$APP/agent-key.env")" -d '{"data":{}}'; }
+          reads | tee design; echo; grep -q 'GrowthBook experiments/.*HTTP 404' design
+          DB=$(launchctl print "gui/$(id -u)/app.learner.server.growthbook-mongo" | sed -n 's/^\tpid = //p'); kill -9 "$DB"
+          wait_for 120 '"$RELEASE/install" server $FLAGS --check > check'; grep GrowthBook check
+          du -sh "$APP/growthbook"/*; ps -axo rss=,command= | grep -E 'growthbook|next-server' | grep -v grep | cut -c1-150
       - name: kill -9 in the middle of a step, then the run completes once on a new worker
         run: |
           . "$RUNNER_TEMP/lib.sh"; WORKER="gui/$(id -u)/app.learner.server.worker"; LOG="$HOME/Library/Logs/Learner/worker.log"
