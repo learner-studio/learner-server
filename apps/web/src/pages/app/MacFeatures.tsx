@@ -5,7 +5,7 @@ import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { Field, Input, Select } from '../../components/ui/input'
 import { Switch } from '../../components/ui/switch'
-import { FEATURES, macCommand, macStatus, openScreenpipe, SCREENPIPE_PAGE, stateLines, type MacFeature, type MacSettings } from '../../lib/mac-features'
+import { chatImports, EXPORT_HELP, FEATURES, IMPORT, importExportFile, macCommand, macStatus, setChatImports, openScreenpipe, SCREENPIPE_PAGE, stateLines, type MacFeature, type MacSettings } from '../../lib/mac-features'
 import { inApp } from '../../lib/native'
 
 const SWITCHES = {
@@ -25,6 +25,7 @@ const SETTLE_MS = 2500
 /** The Mac's own features, which the helper in the app's bundle runs (src-tauri/src/native.rs). Nothing where there is none. */
 export function MacFeatures() {
   const { data: status, refetch } = useQuery({ queryKey: ['app-view', 'mac'], queryFn: macStatus, enabled: inApp, refetchInterval: 1000, retry: false })
+  const { data: imports, refetch: refetchImports } = useQuery({ queryKey: ['app-view', 'chat-imports'], queryFn: chatImports, enabled: inApp, refetchInterval: 1000, retry: false })
   const [chosen, setChosen] = useState<Record<string, { value: unknown; at: number }>>({})
   const [refused, setRefused] = useState('')
   const [test, setTest] = useState({ modality: 'vibe', intensity: 10 })
@@ -45,6 +46,12 @@ export function MacFeatures() {
   const action = (label: ReactNode, command: Record<string, unknown>, disabled = false) => <Button size="sm" variant="secondary" disabled={disabled} onClick={() => void send(command)}>{label}</Button>
 
   const features = shown<MacFeature[]>('features', status.features), settings = status.state?.settings
+  const toggle = (f: MacFeature, on: boolean) => {
+    const value = keys(FEATURES).filter((k) => (k === f ? on : features.includes(k)))
+    choose('features', value, { cmd: 'features', value })
+  }
+  /** The export import is the app's own, not the helper's: its refusals show in the same place. */
+  const importing = (done: Promise<unknown>) => done.then(() => setRefused(''), (e: unknown) => { setRefused(String(e)); setChosen({}) }).then(() => refetchImports())
   const has = (f: MacFeature) => Boolean(status.state?.features?.includes(f))
   return (
     <Card inset className="flex flex-col gap-3" data-testid="mac-features" data-running={status.running}>
@@ -52,10 +59,14 @@ export function MacFeatures() {
         <strong className="block">On this Mac</strong>
         <p className="m-0 text-sm text-ink-soft">Off until you switch them on. macOS then asks for what each one needs.</p>
       </div>
-      {keys(FEATURES).map((f) => <Switch key={f} {...FEATURES[f]} checked={features.includes(f)} onCheckedChange={(on) => {
-        const value = keys(FEATURES).filter((k) => (k === f ? on : features.includes(k)))
-        choose('features', value, { cmd: 'features', value })
-      }} />)}
+      {keys(FEATURES).map((f) => f === 'chats' ? null : <Switch key={f} {...FEATURES[f]} checked={features.includes(f)} onCheckedChange={(on) => toggle(f, on)} />)}
+      <Switch {...IMPORT} checked={shown('imports', Boolean(imports?.on))} onCheckedChange={(on) => { setChosen((c) => ({ ...c, imports: { value: on, at: Date.now() } })); void importing(setChatImports(on)) }} />
+      {imports?.on && <div className="flex flex-col gap-1 pl-12 text-sm text-ink-soft" data-testid="mac-chat-imports" data-imported={imports.imported}>
+        <span>How to request the export: {EXPORT_HELP.map(([name, page]) => <a key={name} className="mr-2 underline" href={page} target="_blank" rel="noreferrer">{name}</a>)}</span>
+        <span>{imports.problem ?? (imports.last ? `Last imported: ${imports.last.file} (${imports.last.provider}), ${new Date(imports.last.at).toLocaleString()}` : 'No export imported yet.')}</span>
+        <div><Button size="sm" variant="secondary" onClick={() => void importing(importExportFile())}>Choose an export file</Button></div>
+      </div>}
+      <Switch {...FEATURES.chats} checked={features.includes('chats')} onCheckedChange={(on) => toggle('chats', on)} />
       {status.screenpipe && <Alert tone="warning" title="screenpipe" data-testid="mac-screenpipe" data-reason={status.screenpipe.reason}>
         {status.screenpipe.text}
         {status.screenpipe.reason === 'not_installed' && <a className="block underline" href={SCREENPIPE_PAGE} target="_blank" rel="noreferrer">{status.screenpipe.button}</a>}

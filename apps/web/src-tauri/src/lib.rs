@@ -9,6 +9,7 @@ mod chats;
 mod core;
 mod feed;
 mod helpers;
+mod imports;
 mod native;
 mod pairing;
 mod pikku;
@@ -116,6 +117,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             view, start_pairing, open_notification, web_session, wizard_view, wizard_next, wizard_do, native::native_status, native::native_command,
+            imports::chat_imports_status, imports::chat_imports_set, imports::chat_imports_file,
             screenpipe::screenpipe_open
         ])
         .manage(Core::new(store))
@@ -142,6 +144,7 @@ pub fn run() {
                 })
                 .build(app)?;
             native::start(core.store.clone());
+            imports::start(core.store.clone());
             screenpipe::watch(app.handle(), menu, core.store.clone())?;
             core.wizard_resume();
             std::thread::spawn(move || {

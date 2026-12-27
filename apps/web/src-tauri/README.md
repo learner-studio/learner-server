@@ -31,6 +31,12 @@ repository's own contract: the unit tests read `packages/contract/contract.json`
   reach-back), `getBaselineStatus`, and a click on a gain records `opened` once.
 - **Chats**: changed ai-vault `conversation.md` files under `$AI_VAULT_DATA` go to
   `archiveConversationDocuments` (hourly), a ledger keeps each file from being sent twice.
+- **Data exports** (`src/imports.rs`): while "Import my ChatGPT and Claude data exports" is on, a new
+  `.zip` in `~/Downloads` with `conversations.json` in it (the export a person requests from the
+  provider) is handed once to `ai-vault import <chatgpt|claude> <zip> --yes --output $AI_VAULT_DATA`,
+  and the chat archive looks at once. No browser, no sign-in. A ledger by content hash
+  (`chat-imports.json`) keeps a file from being imported twice; "Choose an export file" imports one
+  from anywhere. ai-vault does the reading: the app has no parser for either export.
 - **Transcripts**: when the server says `uploader.required` (remote topology) and setup's answer is yes, the app runs
   `learner-setup uploader` with the key in its environment.
 - **Live feedback hook** (Claude Code, Antigravity CLI, as chosen in setup): at launch and every 6 hours, `learner-setup
@@ -91,9 +97,13 @@ The pages are `apps/web/src/pages/app/Setup.tsx`, shown in the app only. One cho
 - On a Mac whose bundle carries the helper, "Coaching while you talk" switches its `coach`
   feature on or off, once, when paired. A build without the helper shows the choice disabled.
   screenpipe is named beside it with a link to its publisher's page; the user installs it.
-- "Export my ChatGPT and Claude chats", on the same Mac, does that with the `chats` feature, and passes
-  `--mac-features chats`, so the setup tool installs ai-vault, also when the server already runs. The
-  choice shows the setup tool's own text for each step (`--dry-run --server skip --mac-features chats`).
+- Two chat choices, on the same Mac. "Import my ChatGPT and Claude data exports" (on by default) switches
+  the import above on and passes `--mac-features imports`: Node and ai-vault. "Also fetch new chats every
+  hour with my browser sign-in" (off by default) is the helper's `chats` feature and adds `chats`: ai-vault's
+  browser too. Its text says that it signs in as the person with copied cookies kept in `~/.ai-vault`, and that
+  automated access is against both providers' consumer terms. Both install also when the server already
+  runs, and show the setup tool's own text for each step (`--dry-run --server skip --mac-features imports,chats`;
+  the step `chat-browser` belongs to the hourly fetch).
 
 `bun run e2e:wizard` drives it with `scripts/fake-learner-setup.ts` in the setup tool's place
 (`E2E_SHOTS=DIR` leaves a picture of every screen).
