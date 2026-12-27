@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - 'apps/desktop/**'
+      - 'apps/app/src-tauri/src/native.rs'
       - '.github/workflows/mac-native.yml'
 
 permissions:
@@ -81,6 +82,46 @@ jobs:
           echo '{"cmd":"quit"}' | LEARNER_DATA_DIR="$RUNNER_TEMP/helper-data" \
             "$RUNNER_TEMP/helper/LearnerNative.app/Contents/MacOS/learner-native" helper | tee "$RUNNER_TEMP/helper.out"
           grep -q '"event":"ready"' "$RUNNER_TEMP/helper.out"
+      # The other end of the protocol: the Learner app (apps/app) with this helper.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/app/src-tauri/target
+          key: mac-native-cargo-${{ hashFiles('apps/app/src-tauri/Cargo.lock') }}
+      - name: The app's own code starts the helper, reads its state and stops it
+        working-directory: apps/app/src-tauri
+        run: |
+          export LEARNER_DATA_DIR="$RUNNER_TEMP/supervised-data"
+          LEARNER_NATIVE_BIN="$RUNNER_TEMP/helper/LearnerNative.app/Contents/MacOS/learner-native" \
+            cargo test --locked the_real_helper -- --ignored --nocapture | tee "$RUNNER_TEMP/real.out"
+          grep -q '1 passed' "$RUNNER_TEMP/real.out"
+      - name: Learner.app with the helper inside starts it, and the helper ends with the app
+        working-directory: apps/app
+        run: |
+          scripts/bundle.sh --bundles app --config \
+            "{\"bundle\":{\"macOS\":{\"files\":{\"Helpers/LearnerNative.app\":\"$RUNNER_TEMP/helper/LearnerNative.app\"}}}}"
+          app="$PWD/src-tauri/target/release/bundle/macos/Learner.app"
+          codesign --verify --deep --strict "$app"
+          files="$HOME/Library/Application Support/Learner"
+          mkdir -p "$files"
+          echo '["capture"]' > "$files/native.json"
+          export LEARNER_DATA_DIR="$RUNNER_TEMP/bundled-data"
+          "$app/Contents/MacOS/learner-desktop" > "$RUNNER_TEMP/app.log" 2>&1 &
+          pid=$!
+          helper=""
+          for _ in $(seq 60); do helper="$(pgrep -P "$pid" -f Helpers/LearnerNative.app || true)"; [ -n "$helper" ] && break; sleep 1; done
+          [ -n "$helper" ] || { echo "the app did not start the helper"; cat "$RUNNER_TEMP/app.log"; exit 1; }
+          echo "the app ($pid) runs the helper ($helper)"
+          sleep 5
+          kill -0 "$helper"
+          kill -9 "$pid"
+          for _ in $(seq 20); do kill -0 "$helper" 2>/dev/null || { echo "the helper ended after the app was killed"; exit 0; }; sleep 1; done
+          echo "the helper outlived the app"; exit 1
       - name: Keep the logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
