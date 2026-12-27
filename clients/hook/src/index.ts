@@ -387,7 +387,7 @@ export async function runAgyLearningHook(raw: unknown) {
   return hookEventName === 'Stop' ? { decision: 'stop' } : {}
 }
 
-if (import.meta.main) {
+export async function main() {
   try {
     if (process.argv.includes('--catalog')) {
       const config = await loadConfig().catch(() => ({ timeoutMs: 5000 }))
@@ -409,3 +409,5 @@ if (import.meta.main) {
     else process.stdout.write(JSON.stringify(warn(`hook crashed (${error instanceof Error ? error.message.slice(0, 200) : 'unknown error'}) — this turn has NO Learning context.`)))
   }
 }
+
+if (import.meta.main) await main()

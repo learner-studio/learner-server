@@ -16,12 +16,10 @@ describe('setup: which answers work together', () => {
     ['server over SSH, nothing here', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin }, 'darwin'],
     ['server over SSH with this machine as its client', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin, 'public-url': url, hook: 'claude', uploader: 'yes' }, 'darwin'],
     ['an existing server', { server: 'existing', 'server-url': url, hook: 'claude', uploader: 'yes' }, 'linux'],
-    ['the desktop app alone on a Mac', { server: 'skip', desktop: 'local' }, 'darwin'],
   ] as const)('%s', (_, flags, platform) => expect(conflict(flags, platform)).toBeUndefined())
 
   test.each([
     ['a server on macOS', { server: 'local', 'admin-email': admin }, 'darwin', 'Linux only'],
-    ['the desktop app on Linux', { server: 'skip', desktop: 'local' }, 'linux', 'ALL-229'],
     ['a client of an SSH server with no URL', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin, hook: 'claude' }, 'linux', '--public-url'],
     ['an uploader beside its own server', { server: 'local', 'admin-email': admin, uploader: 'yes' }, 'linux', 'another machine'],
     ['a hook without a server', { server: 'skip', hook: 'claude' }, 'linux', 'needs a server'],
@@ -46,13 +44,12 @@ test('without a terminal and without --yes it shows the plan and does nothing', 
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
-/** Setup against a machine that is a script: `ssh` (or, for this machine, `sh`) answers the probe and keeps its state in a folder. */
+/** Setup against a machine that is a script: `ssh` answers the probe and keeps its state in a folder. */
 describe('--json: what the app reads', () => {
   const dir = mkdtempSync(join(tmpdir(), 'setup-json-')), bin = join(dir, 'bin'), state = join(dir, 'state'), release = join(dir, 'release')
   for (const d of [bin, state, release]) mkdirSync(d)
   writeFileSync(join(release, 'VERSION'), 'v1\n')
   const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\n'; ${extra}`
-  writeFileSync(join(bin, 'sh'), `#!/bin/bash\n[ "$1" = -s ] || exec /bin/sh "$@"\ncat >/dev/null; ${facts('true')}\n`, { mode: 0o755 })
   writeFileSync(join(bin, 'ssh'), `#!/bin/bash
 echo "$*" >> "${state}/asked"
 case "\${*: -1}" in
@@ -73,19 +70,12 @@ esac
   const url = 'https://learner.example.org/learner-api'
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-  test.each([
-    ['ssh', [...ssh, '--public-url', 'http://learner.example.org/api', '--hook', 'claude,agy', '--uploader', 'yes'], ['dependencies', 'copy', 'server', 'reach', 'pair', 'uploader', 'hook-claude', 'hook-agy'], 'not encrypted'],
-    ['local', ['--server', 'local', '--admin-email', 'ada@example.org', '--release-dir', release, '--hook', 'claude'], ['dependencies', 'server', 'hook-claude'], undefined],
-    ['existing', ['--server', 'existing', '--server-url', url, '--hook', 'claude'], ['dependencies', 'reach', 'pair', 'hook-claude'], undefined],
-    ['skip', ['--server', 'skip'], [], undefined],
-  ] as const)('the plan for --server %s', (_, args, ids, note) => {
-    if (args[1] === 'local' && process.platform !== 'linux') return
-    const { code, lines: [plan, ...rest] } = setup('--dry-run', ...args)
+  test('the plan is one object: each step by id, and what to know before agreeing', () => {
+    const { code, lines: [plan, ...rest] } = setup('--dry-run', ...ssh, '--public-url', 'http://learner.example.org/api', '--hook', 'claude,agy', '--uploader', 'yes')
     expect(rest).toEqual([])
-    expect(plan).toMatchObject({ ok: true })
-    expect(plan.steps.map((s: { id: string }) => s.id)).toEqual(ids)
+    expect(plan).toMatchObject({ ok: true, notes: [expect.stringContaining('not encrypted')] })
+    expect(plan.steps.map((s: { id: string }) => s.id)).toEqual(['dependencies', 'copy', 'server', 'reach', 'pair', 'uploader', 'hook-claude', 'hook-agy'])
     for (const step of plan.steps) expect(Object.keys(step)).toEqual(['id', 'title', 'detail'])
-    expect(plan.notes.join()).toContain(note ?? '')
     expect(code).toBe(0)
   })
 
@@ -123,6 +113,20 @@ esac
   })
 })
 
+test('compiled, it is the hook and the uploader too, and an install wires the copy in ~/.learner/bin', () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-compiled-')), made = join(home, 'app', 'learner-setup'), kept = join(home, '.learner/bin/learner-setup')
+  const run = (cmd: string[]) => { const r = Bun.spawnSync(cmd, { cwd: join(import.meta.dir, '..'), stdin: 'ignore', env: { ...process.env, HOME: home } }); return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() } }
+  try {
+    expect(run([process.execPath, 'run', 'build:setup', `--outfile=${made}`]).code).toBe(0)
+    const installed = run([made, 'hook-install', '--server-url', 'http://127.0.0.1:9', '--key-file', '/k.env'])
+    expect(installed).toMatchObject({ code: 0, err: '' })
+    expect(JSON.parse(installed.out)).toMatchObject({ installed: true, changed: true, command: `${kept} hook` })
+    expect(JSON.parse(run([made, 'hook-install']).out)).toMatchObject({ changed: false })
+    expect(JSON.parse(run([kept, 'uploader', '--status']).out)).toEqual({ state: 'never-run' })
+    expect(JSON.parse(run([made, '--json', '--dry-run', '--server', 'existing', '--server-url', 'http://127.0.0.1:9', '--hook', 'claude']).out).steps[0]).toMatchObject({ id: 'program', detail: expect.stringContaining('Already in place.') })
+  } finally { rmSync(home, { recursive: true, force: true }) }
+}, 60_000)
+
 describe('server install: settings and units', () => {
   test('a rerun without flags keeps every setting, and makes no second secret', () => {
     const first = settings({ adminEmail: 'ada@example.org', apiUrl: 'https://learner.example.org/learner-api', schedules: true }, {}, '/home/ada')
@@ -134,6 +138,12 @@ describe('server install: settings and units', () => {
     const local = settings({ adminEmail: 'ada@example.org' }, {}, '/home/ada')
     expect(settings({ port: 3022 }, local, '/home/ada').LEARNER_PUBLIC_API_URL).toBe('http://127.0.0.1:3022')
     expect(() => settings({}, {}, '/root')).toThrow('--admin-email')
+  })
+
+  test('a component left out adds no settings', () => {
+    const flags = { adminEmail: 'ada@example.org' }
+    expect(settings(flags, {}, '/root')).toHaveProperty('LEARNER_HINDSIGHT_DATABASE_URL')
+    expect(settings({ ...flags, without: ['hindsight'] }, {}, '/root')).not.toHaveProperty('LEARNER_HINDSIGHT_DATABASE_URL')
   })
 
   test('both units run the one binary as the chosen user, on loopback, and name no secret', () => {

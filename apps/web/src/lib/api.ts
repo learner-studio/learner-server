@@ -1,5 +1,6 @@
 import { useMutation, useQuery, type UseQueryOptions } from '@tanstack/react-query'
-import { createLearnerClient, RpcError, type RpcInput, type RpcName, type RpcOutput } from '@learner/contract'
+import { createLearnerClient, RpcError, type LearnerClient, type RpcInput, type RpcName, type RpcOutput } from '@learner/contract'
+import { appCall, inApp, pairedServer } from './native'
 
 /**
  * Where the API answers, relative to this origin. Vite's `base` doubles as the
@@ -9,8 +10,8 @@ import { createLearnerClient, RpcError, type RpcInput, type RpcName, type RpcOut
  */
 export const apiBase = import.meta.env.BASE_URL.replace(/\/$/, '')
 
-/** Same-origin client: the browser's session cookie authenticates every call. */
-export const call = createLearnerClient({ baseUrl: apiBase })
+/** In a browser, same-origin with the session cookie; in the app, the paired server with the device key. */
+export const call: LearnerClient = inApp ? appCall : createLearnerClient({ baseUrl: apiBase })
 
 /** `refetchInterval` may be a function of the query, so a page polls only while a run is still moving. */
 export function useRpcQuery<N extends RpcName>(name: N, data: RpcInput<N>, options: Pick<UseQueryOptions<RpcOutput<N>, Error, RpcOutput<N>, readonly unknown[]>, 'refetchInterval' | 'enabled'> = {}) {
@@ -28,11 +29,15 @@ export function useRpcMutation<N extends RpcName>(name: N) {
 
 export interface SessionUser { id: string; name: string; email: string }
 
-/** Better Auth's session endpoint; `null` when signed out. */
+/** Better Auth's session endpoint; `null` when signed out. In the app, the paired device; `null` when unpaired. */
 export function useSession() {
   return useQuery({
     queryKey: ['session'],
     queryFn: async () => {
+      if (inApp) {
+        const server = await pairedServer()
+        return server && { id: server.clientId, name: server.clientId, email: '' }
+      }
       const response = await fetch(`${apiBase}/api/auth/get-session`, { credentials: 'include' })
       if (!response.ok) return null
       const body = await response.json() as { user?: SessionUser } | null

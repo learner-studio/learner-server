@@ -1,7 +1,7 @@
 import { pikkuState } from '@pikku/core/state'
 import type { PikkuWire } from '@pikku/core/types'
 import { betterAuthSession } from '@pikku/better-auth'
-import { pikkuMiddleware } from '#pikku/middleware'
+import { cors, pikkuMiddleware } from '#pikku/middleware'
 import { getCurrentCliScope } from '@learner/llm/lib/cli/cli-observer-registry.js'
 import { withCliTelemetry } from '@learner/llm/lib/cli/cli-telemetry.js'
 import { pairingSession, sessionForUser } from '../auth.js'
@@ -12,6 +12,7 @@ import type { SingletonServices } from '../application-types.js'
 /**
  * Learner's runtime rules as Pikku middleware (wirings/middleware.wiring.ts):
  *
+ *   appOrigins      HTTP '*' CORS for the Learner app's own pages, outermost
  *   learnerSession  global   the session of the OWNING USER (`sessionForUser`), never the key's or Better Auth's own;
  *                            a pairing session's is confined to the key exchange (`pairingSession`)
  *   learnerCallScope global  the model-call telemetry scope and the crash-test fault pause, around every function
@@ -46,6 +47,16 @@ export function checkAccess(name: string, via: 'rpc' | 'route', session: Pick<Se
   const held = CONFINED_SCOPES.find((s) => session?.scopes.includes(s))
   if (held && !meta.scopes?.length) throw new ForbiddenError(`A ${held} credential cannot call ${name}`)
 }
+
+/**
+ * The Learner app's bundled pages (apps/web/src-tauri) call their paired server from Tauri's own origins, with the
+ * device key in `x-api-key`. No credentials: a cookie never works cross-origin. Outermost, so a 401 from the session
+ * middleware still reaches the page as a 401 and not as a network error.
+ */
+export const appOrigins = pikkuMiddleware({
+  priority: 'highest',
+  func: cors({ origin: ['tauri://localhost', 'http://tauri.localhost'], methods: ['POST'], headers: ['Content-Type', 'x-api-key'] }),
+})
 
 const liveSession = async ({ getSession, session }: Pick<PikkuWire, 'getSession' | 'session'>) =>
   ((await getSession?.()) ?? session) as Session | undefined

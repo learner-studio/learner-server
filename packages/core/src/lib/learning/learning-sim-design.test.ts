@@ -62,7 +62,7 @@ describe('simulated-learner design', () => {
   test('plan: only on grades, never after the last session; every arm has the same probes, conversation and notebook; no exam step; anchor plans off\'s calls', () => {
     const base = { runId, learnerId: 'l1001', lane: 'slow', sessions: 5, turns: 3, transport: 'stub', learnerModel: { model: 'm', effort: 'low', timeoutSec: 1 }, agentModel: { model: 'm', effort: 'low', timeoutSec: 1 },
       heldOut: ids.slice(0, 3), taskOrder: [2, 3, 4, 0, 1], factBudget: 2, dayGap: 5 }
-    expect([...SIM_ARMS]).toEqual(['on', 'off', 'anchor'])
+    expect([...SIM_ARMS]).toEqual(['on', 'off', 'anchor', 'interpretation'])
     const [on, anchor, off] = (['on', 'anchor', 'off'] as const).map((arm) => SimLearnerConfig.parse({ ...base, arm }))
     expect([...heldOutOf(on!)]).toEqual(ids.slice(0, 3))
     const grades = (c: SimLearnerConfig) => simPlan(c).flatMap((s) => s.grades)
@@ -78,6 +78,10 @@ describe('simulated-learner design', () => {
     expect(plannedCalls(anchor!)).toEqual(plannedCalls(off!))
     expect(plannedCalls(anchor!)['agent-match']).toBe(0)
     expect(plannedCalls(on!)['agent-match']).toBe(15)
+    // Revision 11: arm interpretation is arm on under another guidance variant, so it plans arm on's grades and calls.
+    const interpretation = SimLearnerConfig.parse({ ...base, arm: 'interpretation' })
+    expect(grades(interpretation).map((g) => [g.session, g.conceptId])).toEqual(grades(on!).map((g) => [g.session, g.conceptId]))
+    expect(plannedCalls(interpretation)).toEqual(plannedCalls(on!))
     // Revision 10 (D.9): a probe before sessions 2-5, and the end probe (session = sessions + 1) after the last notebook.
     expect(shape(off!).filter((a) => a.kind === 'probe').map((a) => a.session)).toEqual([2, 3, 4, 5, 6])
     expect(simPlan(off!).at(-1)!.actions.map((a) => a.action.kind).slice(-2)).toEqual(['notebook', 'probe'])

@@ -1,8 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useQuery } from '@tanstack/react-query'
-
-/** True in the Learner app, which bundles this same build; false in a browser. */
-export const inApp = '__TAURI_INTERNALS__' in globalThis
+import { inApp, startPairing, type AppView } from './native'
 
 export type Screen = 'server' | 'details' | 'machine' | 'review' | 'pair' | 'done'
 export interface Answers {
@@ -23,16 +21,14 @@ export interface Setup {
   afterwards: string[]
   approval: { state: '' | 'running' | 'done' | 'failed'; message: string }
 }
-/** The part of the app's View that pairing shows. */
-export interface Pairing { apiUrl: string; clientId: string; pairState: string; pairMessage: string; userCode: string | null; verifyUrl: string | null; paired: boolean }
 
 export const useSetup = () => useQuery({
   queryKey: ['app-setup'], enabled: inApp, refetchInterval: 500, retry: false,
-  queryFn: async () => { const [setup, pairing] = await Promise.all([invoke<Setup>('wizard_view'), invoke<Pairing>('view')]); return { setup, pairing } },
+  queryFn: async () => { const [setup, pairing] = await Promise.all([invoke<Setup>('wizard_view'), invoke<AppView>('view')]); return { setup, pairing } },
 })
 export const setupNext = (answers: Answers) => invoke<void>('wizard_next', { answers })
 export const setupDo = (action: 'back' | 'run' | 'restart' | 'cancel' | 'plan' | 'approve') => invoke<void>('wizard_do', { action })
-export const pairWith = (apiUrl: string, clientId: string) => invoke<void>('start_pairing', { apiUrl, clientId })
+export const pairWith = startPairing
 
 /** What Next does on the review screen, and what it says. */
 export function reviewButton({ work, answers }: Setup): { label: string; action: 'plan' | 'run'; busy: boolean } {

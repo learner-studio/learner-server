@@ -5,15 +5,15 @@
 //!   `uploader.required` (remote topology): it tails ~/.claude/projects and ~/.codex/sessions
 //!   into uploadTranscript, durable on its own (offset-addressed, state file, server as the
 //!   source of truth). The key goes in its environment, never on disk. It dies with the app
-//!   (PR_SET_PDEATHSIG), and its lock is taken over from a dead one, so a kill never leaves
+//!   (platform.rs), and its lock is taken over from a dead one, so a kill never leaves
 //!   two running.
 //! - the Claude Code hook installer (`clients/hook/src/install.ts`), pointed at the paired
 //!   server and at `learner-desktop key <clientId>` for the key (never the key itself),
 //!   then its `--check`.
 
 use crate::pairing::Pin;
+use crate::platform::die_with_parent;
 use serde_json::Value;
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -24,17 +24,6 @@ pub fn repo() -> PathBuf {
 
 pub fn bun() -> PathBuf {
     std::env::var_os("LEARNER_BUN").map(PathBuf::from).unwrap_or_else(|| crate::store::home().join(".bun/bin/bun"))
-}
-
-/// The child is killed when this process dies, however it dies.
-pub fn die_with_parent(cmd: &mut Command) -> &mut Command {
-    // SAFETY: prctl is async-signal-safe and touches no Rust state.
-    unsafe {
-        cmd.pre_exec(|| {
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-            Ok(())
-        })
-    }
 }
 
 /// The uploader helper, restarted when it exits.

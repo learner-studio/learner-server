@@ -12,7 +12,7 @@
 
 use crate::core::Core;
 use crate::store::Store;
-use crate::{helpers, pairing, rpc};
+use crate::{pairing, platform, rpc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read};
@@ -303,7 +303,7 @@ fn setup_bin() -> Result<PathBuf, String> {
 fn setup(args: &[&str], flags: &[String]) -> Result<Command, String> {
     let mut cmd = Command::new(setup_bin()?);
     cmd.args(args).args(flags).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    helpers::die_with_parent(&mut cmd);
+    platform::die_with_parent(&mut cmd);
     Ok(cmd)
 }
 

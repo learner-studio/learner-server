@@ -5,7 +5,8 @@ import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { Field, Input } from '../../components/ui/input'
 import { Switch } from '../../components/ui/switch'
-import { pairWith, reviewButton, reviewSummary, setupDo, setupNext, useSetup, type Answers, type Pairing, type Setup } from '../../lib/setup'
+import { pairWith, reviewButton, reviewSummary, setupDo, setupNext, useSetup, type Answers, type Setup } from '../../lib/setup'
+import type { AppView } from '../../lib/native'
 
 const SCREENS = ['server', 'details', 'machine', 'review', 'pair']
 const TITLE = { server: 'Where is your Learner server?', details: 'About the server', machine: 'What should run on this machine?', review: 'Check, then start', pair: 'Pair with the server', done: '' }
@@ -94,7 +95,7 @@ function ReviewScreen({ setup }: { readonly setup: Setup }) {
   </>)
 }
 
-function PairScreen({ setup, pairing, act }: { readonly setup: Setup; readonly pairing: Pairing; readonly act: (work: Promise<void>) => void }) {
+function PairScreen({ setup, pairing, act }: { readonly setup: Setup; readonly pairing: AppView; readonly act: (work: Promise<void>) => void }) {
   const failed = setup.approval.state === 'failed'
   return (<>
     {!failed && <p className="m-0 text-sm">{setup.installed ? 'The app approves its own code on the server you just installed. You do not have to do anything.' : "Open the address below in a browser, sign in as the server's admin and approve this code. The app goes on by itself."}</p>}
@@ -112,7 +113,7 @@ function PairScreen({ setup, pairing, act }: { readonly setup: Setup; readonly p
 }
 
 /** The first-run setup: one choice per screen, a review before anything changes, then pairing. */
-function Wizard({ setup, pairing }: { readonly setup: Setup; readonly pairing: Pairing }) {
+function Wizard({ setup, pairing }: { readonly setup: Setup; readonly pairing: AppView }) {
   const queryClient = useQueryClient()
   const [edits, setEdits] = useState<Partial<Answers>>({})
   const [error, setError] = useState<string | null>(null)
