@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { Client } from 'pg'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { MetaPgQueryFn } from '../db-metadata/_shared.js'
 import type { LearningVectorTurnService } from '../../services/learning-vector-turn-service.js'
 import type { LearningCurriculumStore } from '../../services/learning-curriculum-store.js'
 import { REACTIVE_HOLD_ATTEMPTS, REACTIVE_HOLD_BACKOFF_MINUTES, REACTIVE_HOLD_REASON, REACTIVE_SYSTEMIC_MISSING, reactiveIdentity, recordRoutingOutcome, releaseReactiveHolds, routeReactive, type ReactiveVectorView } from './learning-reactive-consolidation.js'
+import { tagRoutes, textRoutes } from './learning-evidence-routing.js'
 
 /**
  * 2026-10-30..11-11: one indexed chunk with no vector failed the whole batch of 100
@@ -20,7 +21,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive routing isolates an ar
   const q: MetaPgQueryFn = async (text, params) => { const r = await client.query(text, params ? [...params] : []); return { rows: r.rows, rowCount: r.rowCount ?? 0 } }
   const user = `routing-holds-${randomUUID()}`
   const concept = 'routing-holds-concept'
-  const curricula = { listGraphs: async () => [{ concepts: [{ id: concept, title: 'T', summary: 'S', explanation: 'E' }], curriculum: { modules: [] } }] } as unknown as LearningCurriculumStore
+  /** Concepts no chunk scores against: only a title phrase or a live tag can route to them. One-word titles have no text leg. */
+  const phrase = 'routing-phrase-concept', word = 'routing-word-concept'
+  const titles = [{ id: concept, title: 'T' }, { id: phrase, title: 'Write-ahead log' }, { id: word, title: 'Heap' }]
+  const curricula = { listGraphs: async () => [{ concepts: titles.map(t => ({ ...t, summary: 'S', explanation: 'E' })), curriculum: { modules: [] } }] } as unknown as LearningCurriculumStore
   let embedCalls = 0
   const vectors = { embeddings: async (texts: string[]) => { embedCalls++; return texts.map(() => [1, 0]) } } as unknown as LearningVectorTurnService
   /** The bank: every chunk has a vector except those named in `absent`. */
@@ -30,8 +34,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive routing isolates an ar
     hits: async (_concepts, ids) => ids.map(id => ({ document_id: id, concept_id: concept, score: 0.9 })),
   }
   const route = () => routeReactive(vectors, curricula, { query: q, view, userId: user })
-  const message = async (id: string, chunkIds: string[]) => {
-    await q("INSERT INTO learning_semantic_index_messages VALUES($1,'conversation',true,'indexed')", [id])
+  const message = async (id: string, chunkIds: string[], text = '', role = 'user', conversation = 'conversation') => {
+    await q(`INSERT INTO learning_semantic_index_messages(message_id,observation_id,logical_message_key,raw_version_id,conversation_id,role,observed_at,payload,source_text,source_sha256,parts,status)
+      VALUES($1,gen_random_uuid(),$1,gen_random_uuid(),$4,$3,now(),'{}',$2,$5,'[]','indexed')`, [id, text, role, conversation, createHash('sha256').update(text).digest('hex')])
     for (const chunk of chunkIds) await q("INSERT INTO learning_semantic_index_chunks VALUES($1,$2,'indexed')", [chunk, id])
     return (await q<{ event_id: string }>('INSERT INTO learning_vector_arrivals(message_id) VALUES($1) RETURNING event_id', [id])).rows[0]!.event_id
   }
@@ -42,14 +47,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive routing isolates an ar
     for (const table of ['learning_reactive_settings', 'learning_vector_arrivals', 'learning_reactive_routes', 'learning_reactive_route_holds', 'learning_reactive_embeddings',
       'learning_reactive_targets', 'learning_reactive_admission', 'learning_reactive_notifications'])
       await q(`CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING ALL)`)
-    await q('CREATE TEMP TABLE learning_semantic_index_messages(message_id text PRIMARY KEY,conversation_id text NOT NULL,current_canonical boolean NOT NULL,status text NOT NULL)')
+    for (const table of ['learning_semantic_index_messages', 'learning_live_feedback_turns']) await q(`CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING DEFAULTS)`)
     await q('CREATE TEMP TABLE learning_semantic_index_chunks(chunk_id text PRIMARY KEY,message_id text NOT NULL,status text NOT NULL)')
     await q('CREATE TEMP TABLE learning_cli_vector_e2e_runs(session_id uuid,mastery_excluded boolean)')
   })
   afterAll(async () => { await client.end() })
   beforeEach(async () => {
     await q(`TRUNCATE pg_temp.learning_reactive_settings,pg_temp.learning_vector_arrivals,pg_temp.learning_reactive_routes,pg_temp.learning_reactive_route_holds,pg_temp.learning_reactive_embeddings,
-      pg_temp.learning_reactive_targets,pg_temp.learning_reactive_admission,pg_temp.learning_reactive_notifications,pg_temp.learning_semantic_index_messages,pg_temp.learning_semantic_index_chunks`)
+      pg_temp.learning_reactive_targets,pg_temp.learning_reactive_admission,pg_temp.learning_reactive_notifications,pg_temp.learning_semantic_index_messages,pg_temp.learning_semantic_index_chunks,pg_temp.learning_live_feedback_turns`)
     await q(`INSERT INTO learning_reactive_settings(user_id,enabled,activated_at,config,revision) VALUES($1,true,now()-interval '1 hour',$2::text::jsonb,'rev-1')`,
       [user, JSON.stringify({ enabled: true, conceptIds: [concept], threshold: 0.5 })])
     absent = new Set()
@@ -162,5 +167,58 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive routing isolates an ar
     expect(await error()).not.toContain('beyond 300')
     expect(await recordRoutingOutcome(async () => 7, () => undefined, q)).toBe(7)
     expect(await error()).toBeNull()
+  })
+
+  // Upgrade 3 (docs/specs/memory-upgrade-plan.md): the legs beside cosine. Every text is synthetic.
+  const allConcepts = () => q(`UPDATE learning_reactive_settings SET config=config-'conceptIds' WHERE user_id=$1`, [user])
+  const matches = async (id: string) => (await q<{ ids: string[] }>(`SELECT matches->'conceptIds' AS ids FROM learning_reactive_routes WHERE message_id=$1`, [id])).rows[0]!.ids
+  const generations = async (conceptId: string) => Number((await q<{ n: string }>('SELECT requested_generation AS n FROM learning_reactive_admission WHERE session_id=$1', [reactiveIdentity(user, conceptId)])).rows[0]?.n ?? 0)
+  /** A live turn as the hook stores it, tagged for `phrase`; `at` orders the session's turns. */
+  const turn = (session: string, text: string, at: number, relationship: string | null, probe: string | null = null) =>
+    q(`INSERT INTO learning_live_feedback_turns(user_id,session_id,turn_id,message,foundation_first,catalog_version,feedback,created_at,submitted_at,probe_concept_id)
+      VALUES($1,$2,gen_random_uuid(),$3,false,'v',$4::text::jsonb,now()+make_interval(secs=>$5),now(),$6)`,
+    [user, session, text, relationship ? JSON.stringify({ matches: [{ conceptId: phrase, quote: text, relationship, outcome: 'unclear', reason: 'r' }], taughtConceptIds: [] }) : null, at, probe])
+
+  test('a learner message that contains a title as a phrase routes to that concept; a one-word title and an agent reply do not', async () => {
+    await allConcepts()
+    await message('said', ['said-a'], 'so the write ahead logs are replayed after a crash, and the heap is untouched')
+    await message('reply', ['reply-a'], 'Yes: the write-ahead log is replayed.', 'assistant')
+    await route()
+    expect(await matches('said')).toEqual([concept, phrase])
+    expect(await matches('reply')).toEqual([concept])
+    // Evidence selection reads the same leg over the whole archive, through the index's expression.
+    expect(await textRoutes(q, titles)).toEqual([{ concept_id: phrase, message_id: 'said' }])
+  })
+
+  test('a live tag joins its canonical message by session and text; a mention and a blind probe\'s answer route nothing', async () => {
+    const session = randomUUID(), other = randomUUID()
+    const said = ['it keeps a journal of changes before applying them', 'what does fsync do here', 'the journal comes first, then the pages', 'journal first']
+    await message('bare', [], said[0]!, 'user', session)
+    await message('claude', [], said[1]!, 'user', `claude:${session}`)
+    await message('mention', [], said[2]!, 'user', session)
+    await message('probed', [], said[3]!, 'user', session)
+    await message('elsewhere', [], said[0]!, 'user', other)
+    await turn(session, said[0]!, 1, 'learner_evidence')
+    await turn(session, said[1]!, 2, 'misconception')
+    await turn(session, said[2]!, 3, 'mention', phrase)
+    await turn(session, said[3]!, 4, 'learner_evidence')
+    expect((await tagRoutes(q, user, [phrase])).map(r => r.message_id).sort()).toEqual(['bare', 'claude'])
+  })
+
+  test('a tag submitted after its message was routed marks the concept once, across a crash before the receipt is extended', async () => {
+    await allConcepts()
+    const text = 'it keeps a journal of changes before applying them'
+    await message('late', ['late-a'], text)
+    await route()
+    expect(await matches('late')).toEqual([concept])
+    await turn('conversation', text, 1, 'learner_evidence')
+    // The process dies after the dirty mark, before the receipt names the concept.
+    const dying: MetaPgQueryFn = (sql, params) => sql.startsWith('UPDATE learning_reactive_routes') ? Promise.reject(new Error('killed')) : q(sql, params)
+    await expect(routeReactive(vectors, curricula, { query: dying, view, userId: user })).rejects.toThrow('killed')
+    expect(await route()).toEqual({ messages: 0, concepts: 1, held: 0, exhausted: 0 })
+    expect(await matches('late')).toEqual([concept, phrase])
+    expect(await generations(phrase)).toBe(1)
+    expect(await route()).toEqual({ messages: 0, concepts: 0, held: 0, exhausted: 0 })
+    expect(await generations(phrase)).toBe(1)
   })
 })
