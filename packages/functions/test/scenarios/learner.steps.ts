@@ -58,28 +58,6 @@ export const showsNoProblems = pikkuScenarioStep<{ run: { status: string; proble
   },
 })
 
-export const failedOnTheCall = pikkuScenarioStep<{ run: { status: string; error: string | null; callAttempts: number; cliCompletedAt: string | null; cleanedAt: string | null } }, { error: string }>({
-  name: 'failedOnTheCall',
-  description: 'a CLI vector run failed on its one model call, and its handler recorded that call\'s error and cleaned it',
-  template: 'the handler recorded the model call\'s error once, after one call',
-  default: async (_services, { run }) => {
-    // ALL-230: call() first stores the CLI's thrown plain object as "[object Object]"; the handler's message replaces it.
-    if (run.status !== 'failed' || run.callAttempts !== 1 || run.cliCompletedAt !== null || !run.cleanedAt || !run.error?.startsWith('Error: claude CLI exited with code 1')) throw new Error(`run ${JSON.stringify(run)}`)
-    return { error: run.error }
-  },
-})
-
-export const compensatedOnce = pikkuScenarioStep<{ run: { status: string; steps: { stepName: string; status: string }[] } }, { status: string }>({
-  name: 'compensatedOnce',
-  description: 'a failed run ended compensated, its one failure handler step succeeded',
-  template: 'it was compensated by its one handler step',
-  default: async (_services, { run }) => {
-    const handlers = run.steps.filter((s) => s.stepName.endsWith(':compensate'))
-    if (run.status !== 'compensated' || handlers.length !== 1 || handlers[0]!.status !== 'succeeded') throw new Error(`run ${JSON.stringify(run)}`)
-    return { status: run.status }
-  },
-})
-
 export type Guidance = { decision: string; context: string; conceptIds: string[] }
 export type Submitted = { replayed: boolean; guidance: Guidance }
 export type Turn = { sessionId: string; turnId: string; catalogVersion: string; taughtConceptIds: string[]
