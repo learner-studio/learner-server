@@ -19,7 +19,7 @@ const LIMITATIONS = [
   'SQLite restores are logical consistent snapshots. Independently captured physical sidecars are not an atomic multi-file restore point.',
   'Historical prefixes are rehashed on every selected source visit; mutation detection is bounded by fair backlog traversal, not the one-minute trigger.',
   'Only known structured Codex and Claude attachment fields are metadata-scanned; unknown formats remain a gap and remote content is never fetched.',
-  'Original files and frozen datasets are retained. Hindsight remains a separate downstream projection during verification.',
+  'Original files and frozen datasets are retained.',
   'Off-machine backup coverage is not established by database persistence. Consult the restore rehearsal report.',
 ]
 const PlannedSource = z.object({

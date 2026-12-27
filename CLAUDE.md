@@ -23,7 +23,6 @@ workspace and Pikku's codegen, with its own rules (`apps/desktop/CLAUDE.md`).
 | `db` | `postgres/` (every migration), `habits/` (the `habits` database, applied by the server installers) and `tables.ts` (what Pikku cannot derive from it). |
 | `scripts`, `tests`, `ci` | Runners and operator scripts (`scripts/components`: the parts of a server install beside the server); the test preload and the import rule; the required-tests list. |
 | `deploy`, `docker` | The dev box (systemd, nginx, its runbook); the release image. |
-| `vendor/hindsight` | The vector store the semantic index calls, built by `deploy/hindsight/install.sh`; a server install does it (`scripts/components/hindsight.ts`). |
 | `integrations` | Plugins that run inside other hosts (OpenClaw). |
 
 The hook, the uploader and the web app import **only** `@learner/contract`; the web app may also import

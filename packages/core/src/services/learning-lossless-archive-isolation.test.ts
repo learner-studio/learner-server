@@ -43,7 +43,7 @@ describe('lossless archive isolation boundaries', () => {
     const environment = { ...process.env }
     for (const key of [
       'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY',
-      'AGY_API_KEY', 'CODEX_API_KEY', 'HINDSIGHT_API_KEY', 'HINDSIGHT_BASE_URL',
+      'AGY_API_KEY', 'CODEX_API_KEY',
     ]) delete environment[key]
     const script = String.raw`
       import { captureOpaqueFile } from './packages/core/src/lib/learning/lossless-archive-files.ts'
@@ -51,7 +51,7 @@ describe('lossless archive isolation boundaries', () => {
       let fetchCalls = 0
       globalThis.fetch = async () => { fetchCalls += 1; throw new Error('network fetch forbidden during raw capture') }
       const captured = await captureOpaqueFile(process.argv[1], { approvedRoot: process.argv[2] })
-      const credentialsPresent = ['OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','GOOGLE_API_KEY','AGY_API_KEY','CODEX_API_KEY','HINDSIGHT_API_KEY']
+      const credentialsPresent = ['OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','GOOGLE_API_KEY','AGY_API_KEY','CODEX_API_KEY']
         .filter((key) => Boolean(process.env[key]))
       process.stdout.write(JSON.stringify({ rawLength: captured.rawLength, rawSha256: captured.rawSha256, fetchCalls, credentialsPresent }))
     `

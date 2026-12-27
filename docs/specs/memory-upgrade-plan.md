@@ -68,7 +68,7 @@ Path shorthand: `core/` is `packages/core/src/`, `fn/` is `packages/functions/sr
 ### Storage and derived state
 
 - **Canonical messages.** `learning_semantic_index_messages` holds one row per logical message with immutable identity and text (`db/postgres/0044_semantic_message_immutable.sql`) [D], chunked at most 2,500 characters and 480 tokens (`core/lib/learning/learning-semantic-index-tokenize.py`, `chunk_text`) [D].
-- **Vectors.** Chunks are retained into the vendored Hindsight 0.9.2 store on loopback, embedded locally with `BAAI/bge-small-en-v1.5` (384 dimensions) [D]. Learner refuses to run unless Hindsight is in chunks mode with observations and auto-consolidation off (`core/lib/learning/transcript-archive.ts`, `verifyHindsightArchiveOnlyConfig`) [V]. Learner's own database has no `vector`, `tsvector` or trigram index [D].
+- **Vectors.** At the commit this report read, chunks were retained into an external vector store on loopback, embedded locally with `BAAI/bge-small-en-v1.5` (384 dimensions), and Learner's own database had no `vector`, `tsvector` or trigram index [D]. Since then (ALL-503) Learner embeds the chunks itself and keeps the vectors in its own pgvector table; that store is gone.
 - **Mastery.** One assessment per `(user, concept)` in `learning_concept_assessment_cache`: `understandingPercent` in steps of 5, `confidence`, up to 5 `demonstrated` items with quotes, up to 5 `gaps` (`untested` or `observed_difficulty`, with a description), and a `nextCheck` (`core/lib/learning/learning-gradual-assessment.ts`, `GradualAssessmentProposalSchema`) [V]. History is the view `learning_mastery_readings` over immutable runs and receipts (`db/postgres/0015`, `0031`) [V, existence].
 - **Provenance chain.** Assessment `sourceId` leads to a semantic message, then an observation and `raw_version_id`, then archive version, chunk and blob hash [D].
 - **Curriculum.** Concepts and prerequisite edges; generated curricula come from open course material, not from the user's transcripts (`fn/wirings/learning-curriculum-generation.workflow.ts`) [D].
@@ -82,7 +82,7 @@ Path shorthand: `core/` is `packages/core/src/`, `fn/` is `packages/functions/sr
 - **Grading.** `learningReactiveConceptWorkflow` grades with `codex/gpt-5.6-luna` at `xhigh` (`core/lib/learning/learning-concept-assessment.ts`) [D]. The default is *cold*: each pass regrades the concept's whole matching history from no prior, in 4 chronological slices under a 400k budget, because cold "won the holdout 0.63 vs 0.41 level agreement" over warm (`core/lib/learning/learning-vector-turn-schemas.ts`, `assessmentPriorMode`) [V]. Every quote must be a substring of a human message (`validateGradualAssessment`) [D].
 - **Forgetting.** None is applied to mastery; a score changes only when a later grading replaces it [I]. Spaced repetition is an exposure schedule (1, 2, 4, 8, 16 days by mastery band) that re-injects one due concept, off by default (`contract/learning-policy.ts`, `REVIEW_SCHEDULE`, `spacedRepetition`) [V].
 - **No summarizing job.** The ten schedules are sweeps, drains, recoveries, the index, a stall check and the daily drift panel (`fn/wirings/schedules.wiring.ts`) [V].
-- **Hindsight's richer features** (LLM fact extraction, entities, observations, reflect, its four-way BM25/semantic/graph/temporal recall) are used only in pilots or the admin search [D].
+- **Richer retrieval features** (LLM fact extraction, entities, observations, reflect, a four-way BM25/semantic/graph/temporal recall) were used only in pilots, which are deleted [D].
 
 ### Retrieval and injection
 
@@ -97,7 +97,7 @@ Each target node carries `conceptId`, `title`, `understandingPercent`, a `remain
 
 The hot path calls no LLM and no embedding model; the spaced-repetition run measured 27 ms mean per submit (`docs/specs/spaced-repetition.md`, "Experiment results") [V].
 
-A second path exists for `liveFeedback: false`: `getLearningHookContext` runs a Hindsight recall on the prompt (limit 12, 1.8 s) and keeps cached assessments whose evidence ids intersect the hits, with 2 demonstrated items, 2 gaps and `nextCheck` per concept (`core/lib/learning/learning-playground-retrieval.ts`, `resolveRetrievalLookup`) [V]. It is not the installed default.
+A second path exists for `liveFeedback: false`: `getLearningHookContext` runs a vector search on the prompt (limit 12, 1.8 s) and keeps cached assessments whose evidence ids intersect the hits, with 2 demonstrated items, 2 gaps and `nextCheck` per concept (`core/lib/learning/learning-playground-retrieval.ts`, `resolveRetrievalLookup`) [V]. It is not the installed default.
 
 Live tags are provisional and never write mastery; no grading module reads `learning_live_feedback_turns` [D].
 
@@ -120,7 +120,6 @@ Live tags are provisional and never write mastery; no grading module reads `lear
 - **Reactive grading stalled silently for twelve days** behind four vectorless chunks (`db/postgres/0024_reactive_isolation.sql`) [D]; the health check still reads idle when the hook or indexer is down (`core/lib/learning/learning-reactive-health.ts`) [D].
 - **Seven policy weights are stored but unread** (`contract/learning-policy.ts`, header comment) [V].
 - **The manual single-concept path refuses concepts over 400k** (`TODO.md`) [V].
-- **Hindsight is pinned to exactly 0.9.2** by the safety check [V].
 - **No test runs by default**: `ci/required-tests.txt` is empty and every integration suite is gated on a database variable [V]. No test is hard-skipped and there are no `TODO`/`FIXME` comments in the code [V, `rg`].
 - **`CLEANUP.md`** records framework drift, not memory defects; its open items (#11 `declareOnly` tables, #17 and #18 zod semantics) do not block this plan [V].
 - **Privacy debt**: no purge or retention path for a user's data, no owner column on the archive, an unauthenticated ingress into a table nothing reads [V for the ingress, D for the rest].
@@ -131,7 +130,7 @@ Live tags are provisional and never write mastery; no grading module reads `lear
 |---|---|---|---|
 | Write path | Per line of conversation: entity and procedural updates by LLM; periodic summaries | Verbatim capture into an immutable, content-addressed archive; derivation runs later in durable workflows | Learner is stricter. Good reason: restart safety and replay |
 | Source of truth | Raw logs, stated as a principle; summaries are lossy | Raw logs, enforced: immutable rows, hash chain, quotes validated as substrings | Already done, and further than the page |
-| Fact extraction | Tried and abandoned | Never adopted: Hindsight is forced into chunks mode with no LLM | Already done |
+| Fact extraction | Tried and abandoned | Never adopted: chunks are embedded as they are, with no LLM | Already done |
 | Holistic profile | Always-loaded theory of mind | None. Per-concept percents only; "No current reading of this learner" when empty | Real gap |
 | Episodic memory | Daily and weekly summaries, loaded for temporal questions | None. Same-session feedback for 24 hours; `lastExposedAt` on a review node | Real gap, in a different form: Learner needs session episodes, not calendar digests |
 | Entity memory | Free-form entities, hybrid search, duplicate merging | A curated concept catalog with a prerequisite graph | Different for a good reason: a closed ontology has no duplicates. Gap: topics outside the catalog leave no trace |
@@ -253,7 +252,7 @@ Live tags are provisional and never write mastery; no grading module reads `lear
 
 **Measure.** `opened` rows in `learning_notification_feedback`. No experiment.
 
-**Risks.** The search RPC calls Hindsight recall; keep its timeout and its fail-open.
+**Risks.** The search RPC runs a vector search; keep its timeout and its fail-open.
 
 ## Roadmap
 
@@ -267,17 +266,17 @@ Two things outside the list decide whether any of this can be shown to work. The
 
 ## What not to adopt from the page
 
-- **LLM fact extraction, entity schemas, a user-editable memory base.** The page abandoned them; Learner's Hindsight gate already forbids them. Keep the gate.
+- **LLM fact extraction, entity schemas, a user-editable memory base.** The page abandoned them; Learner never extracts facts with an LLM. Keep it that way.
 - **Per-line LLM writes on the hot path.** The hook has a 4-second deadline, and every paid effect must be an idempotent durable step. Derivation stays in background workflows.
 - **Dropping compression on the live path in favor of raw-history Q&A per turn.** The context being spent is the user's own coding session, and one hook part is capped at 8,000 characters. Learner already reads raw history where it belongs, in the cold grader.
 - **The "Franken-prompt" as an injection defense.** Learner's guidance is stored byte for byte and hashed so that a turn can be replayed and compared. A prompt that changes every time would break that. Keep the "data, not instructions" labels.
 - **Calendar summaries.** The owner already rejected a daily digest (`docs/specs/mastery-notifications.md`, "No daily digest"). Episodes by conversation, not by day.
 - **The multi-person "hive mind".** Out of scope for a single-learner, self-hosted tool, and against its privacy posture.
-- **Turning on Hindsight's LLM features (observations, reflect, native consolidation) in production.** They need an LLM-enabled second Hindsight runtime; the pilots stay pilots.
+- **LLM-built observations, reflect or consolidation over the vector store in production.** The pilots that tried them are deleted.
 
 ## Constraints check
 
-- **Pikku-native.** Every change is a `pikkuFunc`, a workflow step or a `*.workflow.ts` wiring. No scripts; no new process. Hindsight stays the one vendored exception and gains no role.
+- **Pikku-native.** Every change is a `pikkuFunc`, a workflow step or a `*.workflow.ts` wiring. No scripts; no new process.
 - **Postgres 17.** Full-text search is built in; no extension is added to Learner's database.
 - **One machine.** No new service. The only new model calls are one profile call a day and one judge call per closed conversation, both on the existing CLI backends.
 - **Restart-proof.** New model calls go through the existing call step and `llm-attempt-lease`; admissions go through the existing coalescer; each new workflow ships the kill-and-resume test that `docs/operations/restart-safety.md` requires.
@@ -285,9 +284,9 @@ Two things outside the list decide whether any of this can be shown to work. The
 
 ## What was verified and what was not
 
-**Read directly by me:** the page and its two siblings' summary sections; `README.md`, `CLAUDE.md`, `TODO.md`, `CLEANUP.md` (first 150 lines); the specs for spaced repetition, randomized injection (first half), blind probes (rule and limits), simulated learner (header and limits), mastery notifications and its status file; `clients/hook/src/index.ts` (first 200 lines); the live turn, live feedback, feedback history, live catalog, teaching default, teaching policy and policy settings modules; `get-learning-hook-context.function.ts`; `resolveRetrievalLookup`; the `search` and `hydrate` methods of the semantic index service; `verifyHindsightArchiveOnlyConfig`; `selectEvidence`; `routeReactive`; `assessmentPriorMode`; the assessment schema; `turnDraw`; `SIM_ARMS` and the sim design; `http.wiring.ts`; `schedules.wiring.ts`; the archive inventory; the migration-time row counts. The catalog size and part count were computed by importing the seed.
+**Read directly by me:** the page and its two siblings' summary sections; `README.md`, `CLAUDE.md`, `TODO.md`, `CLEANUP.md` (first 150 lines); the specs for spaced repetition, randomized injection (first half), blind probes (rule and limits), simulated learner (header and limits), mastery notifications and its status file; `clients/hook/src/index.ts` (first 200 lines); the live turn, live feedback, feedback history, live catalog, teaching default, teaching policy and policy settings modules; `get-learning-hook-context.function.ts`; `resolveRetrievalLookup`; the `search` and `hydrate` methods of the semantic index service; `selectEvidence`; `routeReactive`; `assessmentPriorMode`; the assessment schema; `turnDraw`; `SIM_ARMS` and the sim design; `http.wiring.ts`; `schedules.wiring.ts`; the archive inventory; the migration-time row counts. The catalog size and part count were computed by importing the seed.
 
-**Read by delegated passes, not re-opened:** the archive services and their triggers, the exposure layer, desktop and call capture, the uploader, the semantic index workflow steps, the grading service internals, reactive health, the Hindsight internals, the evaluation harness internals and their metric names, and the hook's install defaults.
+**Read by delegated passes, not re-opened:** the archive services and their triggers, the exposure layer, desktop and call capture, the uploader, the semantic index workflow steps, the grading service internals, reactive health, the vector store internals, the evaluation harness internals and their metric names, and the hook's install defaults.
 
 **Inferred or unknown:**
 - Row counts are from the migration log, not the live database, which I did not query.

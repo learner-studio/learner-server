@@ -8,7 +8,7 @@
  * disables workers or schedules or marks the process production reaches it: each takes its code default (spec,
  * "Inputs of a real run").
  */
-const SCRUB = /^LEARNING_|^LEARNER_SCHEDULES|^LEARNER_HINDSIGHT|^LEARNER_HABITS|^PG_BOSS_|^TEST_DATABASE|^LLM_|^LEARNER_ATTEMPT_|^LEARNER_UNLEASED_|^LEARNER_LLM_|^LEARNER_FAULT_|^LEARNER_GROWTHBOOK|^(CODEX|CLAUDE|AGY|GEMINI)_CLI_|^DISABLE_|^ENABLE_SCHEDULED_JOBS$|^LEARNER_ENV$|^APP_ENV$/
+const SCRUB = /^LEARNING_|^LEARNER_SCHEDULES|^LEARNER_HABITS|^PG_BOSS_|^TEST_DATABASE|^LLM_|^LEARNER_ATTEMPT_|^LEARNER_UNLEASED_|^LEARNER_LLM_|^LEARNER_FAULT_|^LEARNER_GROWTHBOOK|^(CODEX|CLAUDE|AGY|GEMINI)_CLI_|^DISABLE_|^ENABLE_SCHEDULED_JOBS$|^LEARNER_ENV$|^APP_ENV$/
 
 /** `readOnly`: every pool of the process opens read-only (pg reads PGOPTIONS), so a reader cannot write. */
 export async function simEnvironment({ readOnly = false }: { readOnly?: boolean } = {}) {

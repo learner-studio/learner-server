@@ -58,7 +58,6 @@ jobs:
           wait_for 240 'H=$(rpc searchLearningIndex "{\"query\":\"collisions in dictionaries slow down access\",\"limit\":3}"); [ "$(jq ".hits | length" <<<"$H")" -gt 0 ]' || { rpc getLearningIndexStatus '{}'; exit 1; }
           jq -c '.hits[] | {snippet, score}' <<<"$H"; jq -e '.hits[0].snippet | contains("hash table")' <<<"$H"; rpc getLearningIndexStatus '{}' | jq -c '{indexedMessages, pendingMessages, errorMessages, runStatus}'
           du -sh "$APP/embedding-model"; ps -axo rss=,command= | grep "current/learner" | grep -v grep
-          ! pgrep -fl hindsight || exit 1
       - name: The server reads GrowthBook, also after its database was killed
         run: |
           . "$RUNNER_TEMP/lib.sh"; lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(3200|3201|27117) ' | tee gb; test "$(grep -c '127.0.0.1:' gb)" = 3; test "$(wc -l < gb)" -eq 3

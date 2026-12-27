@@ -16,14 +16,12 @@ ported implementation, and everything not ported is listed below.
 | Function framework (define, validation, scopes, sessions, RPC invoke) | `packages/server/src/runtime` | In-repo replacement: `defineFunction` / `defineSessionlessFunction` / `defineVoidFunction` / `defineWorkflow`; `buildRegistry` refuses duplicate names. |
 | Durable workflows | Pikku's durable workflows (`packages/runtime-pikku`) | Steps checkpointed in `learner_workflow_steps`; a killed worker's run resumes on the next worker. Proven by `packages/runtime-pikku/tests/restart-recovery.test.ts` (SIGKILL/SIGTERM mid-step). |
 | Queues (14) and schedules (10) | `packages/server/src/wiring/queues.ts` | Same names, handlers and worker settings. Schedules only run with `LEARNER_SCHEDULES_ENABLED=true`. |
-| REST routes (17) | `packages/server/src/http/routes.ts` | `/api/learning/*`, playground, `/api/learning/hooks/:provider` (unauthenticated, as before), hindsight bridge (machine key required). |
+| REST routes (17) | `packages/server/src/http/routes.ts` | `/api/learning/*`, playground, `/api/learning/hooks/:provider` (unauthenticated, as before). |
 | Auth | `packages/server/src/auth.ts` | Better Auth + API-key plugin, same `x-api-key` header. Admin scope comes from `LEARNER_ADMIN_EMAILS`, never from the key. |
 | Native CLI hook | `clients/hook` | Same toggles, catalog parts, deferral/resume, trace outbox and health reports. `serverUrl` / `keyFile` may be set in `learning-hook.json` (env still wins). The regression and recovery tests are ported (`clients/hook/test`). |
 | Learner web pages (Home, Progress, Live Feedback) | `apps/web` | Tailwind on the same glass tokens. |
 | Learning admin pages (curriculum map with skill tree, Sigma knowledge graph, concept inspector and policy dialog; curriculum builder; conversation history; playground; vector experiment; concept assessment; hook health; index status) | `apps/web`, under `/learner/osmosis` (`/build`, `/history`, `/playground`, `/status`) | shadcn-style components in `src/components/ui`; sigma, graphology and React Flow kept. Old `/learning/*` links redirect. 19 web RPCs added to the contract. |
-| Learning operator scripts and Hindsight runtime launchers | `scripts/learning`, `scripts/hindsight` | See "Scripts and scenarios" below. |
 | Remote transcript upload (new) | `uploadTranscript` RPC | Offset-addressed, replay-safe chunks spooled under `LEARNER_TRANSCRIPT_UPLOAD_ROOT` (default `/var/lib/learner/transcript-uploads`), read by the transcript and lossless archives as extra roots. |
-| Hindsight Python scripts | `scripts/hindsight` | Run with `/opt/learner-hindsight`, built from `vendor/hindsight` by `deploy/hindsight/install.sh` (2026-10-22). |
 | Data: 71 Learning tables + `telemetry_outbox`, Learning workflow runs | `learner` database | See "Data copy" below. |
 
 ## Changed shape
@@ -118,8 +116,6 @@ adapter directory is absent.
   proof of life, which is why its own recovery is not enough after a
   `kill -9`.
 - **Observable differences.**
-  - The hindsight bridge without a key answers 403 under the framework and
-    401 under standalone.
   - Error bodies under the framework also carry `name` and `errorId`; the
     message text is the same.
   - A 500 under the framework is now opaque (`exposeErrors: false`), as it is under standalone. Until
@@ -199,16 +195,10 @@ left behind because its workflow is covered elsewhere:
 | scripts/learning-turn-count-audit.ts | scripts/learning/turn-count-audit.ts | Read-only. Proven on `learner`. |
 | scripts/learning-playground-export.ts | scripts/learning/playground-export.ts | Proven on `learner`: 181 runs, 0 steps, because historical steps were not copied. |
 | scripts/learning-context-ablation-export.ts | scripts/learning/context-ablation-export.ts | Read-only. Proven on `learner`. |
-| scripts/learning-hindsight-cohort.ts | scripts/learning/hindsight-cohort.ts | Output goes to /var/lib/learner/learning-experiments/. |
-| scripts/learning-hindsight-pilot-prepare.ts (+ test) | scripts/learning/hindsight-pilot-prepare.ts (+ test) | |
-| scripts/learning-vector-selection-audit.ts | scripts/learning/vector-selection-audit.ts | Needs `LEARNER_HINDSIGHT_DATABASE_URL`. |
-| scripts/learning-seed-v1-reconcile-hindsight.ts | scripts/learning/seed-v1-reconcile-hindsight.ts | Writes to `learner`. |
 | scripts/learning-prompt-ab-dashboard.ts | scripts/learning/prompt-ab-dashboard.ts | Needs the Langfuse env. |
 | scripts/learning-freeze-blinded-prompt-ab.ts | scripts/learning/freeze-blinded-prompt-ab.ts | |
 | scripts/learning-active-archive-probe.ts | scripts/learning/active-archive-probe.ts | Calls the API on :3010 and enqueues work. |
-| scripts/learning-exposure-integration.ts, learning-hindsight-consolidation-trigger-integration.ts | scripts/learning/isolated-suites.ts | Prints its plan unless given `--run`, which creates disposable databases (operator approval needed). |
-| scripts/learning-hindsight-runtime-lifetime.sh, learning-seed-v1-hindsight-runtime.sh, learning-hindsight-agy-runtime.sh (+ runtime test) | scripts/hindsight/{runtime-lifetime,seed-v1-runtime,agy-runtime}.sh, runtime.test.ts | |
-| scripts/learning-seed-v1-hindsight*.test.py | scripts/hindsight/ | They run only under the Hindsight venv and are not part of `bun run test`. |
+| scripts/learning-exposure-integration.ts | scripts/learning/isolated-suites.ts | Prints its plan unless given `--run`, which creates disposable databases (operator approval needed). |
 | scripts/learning-claude-hook.test.ts, learning-hook-recovery.test.ts, learning-hook-recovery.preload.ts | clients/hook/test/ | |
 | scenarios/learning-hook-health | packages/server/src/functions/learning/learning-hook-health.integration.test.ts | |
 | scenarios/learning-curriculum (graph half) | packages/server/src/functions/learning/get-learning-graph.integration.test.ts | The turn-context half calls a model. |
@@ -218,9 +208,8 @@ left behind because its workflow is covered elsewhere:
 | Dated one-off publications | left behind | These are the cycle and vector-turn reports, the flash-abc proofs, the model-ab preflight, the blinded-review recorder, node-evidence selection, and the rolling audit and monitor. Their results stay in the previous host's `docs/experiments`. |
 | scripts/learning-agy-context-fidelity-probe.ts | left behind | A one-off transport diagnostic that calls a model. |
 | scripts/learning-vector-turn-probe.ts, learning-vector-dev-deploy-monitor.ts | left behind | They drive the previous host's scenario harness and deploy. |
-| scripts/learning-hindsight-native-pilot.py (+ test) | left behind | The ported native-pilot workflow does not invoke it. |
-| Scenarios that call models | left behind | classifier-native-schema, cli-vector-e2e, the concept-tag variants, gradual-assessment, hindsight-native-pilot, hook-delivery, incremental-grading-experiment, mastery-model-comparison, seed-v1, three-turn-effort, curriculum-generation-probe, and the concept-assessment probe. |
-| Scenarios that need a running API and worker | left behind | archive-coalescing, concept-tag-experiment, concept-tag-readiness, hindsight-realtime-consolidation, outcome-steering, playground, prompt-ab-audit, reactive-consolidation, worker, the transcript and lossless archives, exposure, feedback-traces, live-feedback and curriculum-generation. `bun run gate` and the core service tests cover these paths. |
+| Scenarios that call models | left behind | classifier-native-schema, cli-vector-e2e, the concept-tag variants, gradual-assessment, hook-delivery, incremental-grading-experiment, mastery-model-comparison, seed-v1, three-turn-effort, curriculum-generation-probe, and the concept-assessment probe. |
+| Scenarios that need a running API and worker | left behind | archive-coalescing, concept-tag-experiment, concept-tag-readiness, outcome-steering, playground, prompt-ab-audit, reactive-consolidation, worker, the transcript and lossless archives, exposure, feedback-traces, live-feedback and curriculum-generation. `bun run gate` and the core service tests cover these paths. |
 | Scenarios that assert the operator's real data | left behind | hook-context, node-evidence, vector-turn-evidence, semantic-index, prompt-ab, incremental-grading, exposure-parity, and the concept-assessment maintenance half. |
 | Scenario helpers (_learning-vector-turn-proof, _learning-worker-lifecycle, learning-vector-turn-proof.test) | left behind | Helpers for the scenario harness. |
 
@@ -228,7 +217,6 @@ left behind because its workflow is covered elsewhere:
 
 | What | Why |
 |---|---|
-| The host's generated-graph test for the native Hindsight pilot | Tested the old framework's code generator output, which no longer exists. The pilot workflow itself is ported. |
 | `learning-worker-runtime.test.ts` | Tested the old process-role plumbing that was rewritten (`learning-worker-runtime.ts`). Role behaviour is covered by the worker smoke. |
 | The typesafe credential wire | A framework credential-injection hook. The typed-decision provider reads `TYPESAFE_API_KEY` through Pikku's `secrets` (ALL-41; before it, from `LEARNER_TYPESAFE_ENV_FILE` directly); the units load `/etc/learner/typesafe.env` as an `EnvironmentFile`. |
 | Steps of terminal (completed/failed/cancelled) Learning workflow runs | Runs are copied with output and error; their step rows are history only, and the engine never replays a terminal run. Steps of non-terminal runs are copied. |
@@ -292,8 +280,6 @@ Source snapshot 0000005F-00AD2CB7-1: 72 tables, 52,061,249 rows, 0 mismatches
 | learning_extraction_human_reviews | 0 | 0 | yes |
 | learning_extractor_config | 1 | 1 | yes |
 | learning_feedback_traces | 645 | 645 | yes |
-| learning_hindsight_agy_bridge_requests | 0 | 0 | yes |
-| learning_hindsight_consolidation_triggers | 0 | 0 | yes |
 | learning_hook_events | 1260 | 1260 | yes |
 | learning_hook_health_events | 13 | 13 | yes |
 | learning_index_admission | 1 | 1 | yes |
@@ -333,10 +319,14 @@ After the copy:
 - `@workflow_runs(learning*)` counts Learning runs; steps were copied only for
   the one non-terminal run.
 
+## Removed
+
+- 2026-12-27: Hindsight, the external vector store, was removed with its vendored source, runtime launchers, experiments and three experiment tables (migration 0064). Embeddings, the vector table and search are Learner's own (ALL-503, ALL-508).
+
 ## Open problems
 
 - **Concept assessment (resolved 2026-10-22).** The operator granted `learner` read access to
-  `hindsight.public.biztools_learning_vectors`:
+  the vector view of the store then in use:
   - The view has no `security_invoker` option, so no grants on its base tables were needed.
   - Reads use a read-only connection.
   - `typesafe.env` and `langfuse.env` now exist.

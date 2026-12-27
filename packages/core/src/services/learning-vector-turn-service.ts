@@ -54,8 +54,8 @@ export class LearningVectorTurnService {
     if(JSON.stringify(row.config)!==JSON.stringify(config) && assessmentHash(VectorTurnConfig.parse(row.config))!==assessmentHash(config)) throw new Error('Run ID reused with different configuration')
   }
   /**
-   * Concept text and topic labels as plain BGE vectors, the form the stored chunks have. Not `embedQueries`: the
-   * threshold and the topic-merge cosine were tuned without BGE's query instruction, which shifts every score.
+   * Concept text and topic labels as plain BGE vectors, the form the stored chunks have: the threshold and the
+   * topic-merge cosine were tuned without BGE's query instruction, which shifts every score.
    */
   embeddings(texts:string[]):Promise<number[][]> { return embedPassages(texts) }
   async prepare(runId:string) {
