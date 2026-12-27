@@ -198,6 +198,6 @@ export function growthbookNotes(server: Env): string[] {
 }
 
 export const growthbook: Component = {
-  name: 'GrowthBook', cost: '4.3 GB of disk, 2 GB of memory while it runs, and a download of 0.8 GB of Docker images', ships: ['deploy/growthbook'],
+  name: 'GrowthBook', cost: '4.3 GB of disk, 2 GB of memory while it runs, and a download of 0.8 GB of Docker images', without: 'Experiments: A/B tests of habit nudges, and their results.', ships: ['deploy/growthbook'],
   problems, settings: growthbookSettings, steps, after: growthbookNotes,
 }

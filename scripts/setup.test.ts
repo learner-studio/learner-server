@@ -80,6 +80,13 @@ esac
     expect(plan.steps.map((s: { id: string }) => s.id)).toEqual(['dependencies', 'copy', 'server', 'reach', 'pair', 'uploader', 'hook-claude', 'hook-agy'])
     for (const step of plan.steps) expect(Object.keys(step)).toEqual(['id', 'title', 'detail'])
     expect(code).toBe(0)
+    // Every part stays offered; the server step names only those it will install.
+    const without = setup('--dry-run', ...ssh, '--without-hindsight').lines[0]
+    expect(without.parts).toEqual(plan.parts)
+    expect(plan.parts.map((p: { id: string }) => p.id)).toEqual(['hindsight', 'growthbook'])
+    const detail = without.steps.find((s: { id: string }) => s.id === 'server').detail
+    expect(detail).toContain('GrowthBook')
+    expect(detail).not.toContain('Hindsight')
   })
 
   test('a machine without Docker: installing it is a step of the plan, before the server; without GrowthBook neither is in it', () => {
@@ -98,7 +105,7 @@ esac
     writeFileSync(join(state, 'unknown'), '')
     for (const [args, problem] of [[['--server', 'ssh'], '--ssh-host'], [['--nope'], 'nope'], [ssh, 'Host key verification failed']] as const) {
       const { code, lines } = setup('--dry-run', ...args)
-      expect(lines).toEqual([{ ok: false, problem: expect.stringContaining(problem) }])
+      expect(lines).toEqual([{ ok: false, problem: expect.stringContaining(problem), parts: args[0] === '--nope' ? [] : [expect.objectContaining({ id: 'hindsight' }), expect.objectContaining({ id: 'growthbook' })] }])
       expect(code).toBe(1)
     }
     rmSync(join(state, 'unknown'))

@@ -108,7 +108,8 @@ what differs, and a newer checkout upgrades the server.
   130 MB embedding model then, not at first use; it runs offline afterwards. It
   takes 2.1 GB of disk and 0.6 GB of memory, needs 3 GB free to build, and keeps
   its vectors in a database `hindsight` on the server's own Postgres, which needs
-  pgvector (Debian 13: `postgresql-17-pgvector`).
+  pgvector (Debian 13: `postgresql-17-pgvector`). `--without-hindsight` leaves it out, and
+  with it search by meaning and background grading.
 - **Over SSH**, your own configuration and known hosts apply; an unknown host key stops it.
 - **nginx is yours**: for a public URL the server gets ready files in
   `/etc/learner/nginx`, and the installer says where to include them. The web app
