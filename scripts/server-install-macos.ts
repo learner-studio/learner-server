@@ -15,113 +15,41 @@ import { dirname, join } from 'node:path'
 import { createLearnerClient, RpcError, type RpcName } from '@learner/contract'
 import { Client } from 'pg'
 import { envFile, ETC as HOME, mergeEnv, parseEnv, portFree, SETTINGS, text, writeSecret } from './components/host.js'
-import { components } from './components/index.js'
+import { CACHE, INSTALL_ROOT } from './components/hindsight-macos.js'
+import { notOnMac } from './components/index.js'
+import { agentFile, agentPath, DOMAIN, job, load, LOGS, MARK, put, SERVICE, SERVICE_SCRIPT, startedAt, unload, until } from './components/launchd.js'
+import { brew, formula, NO_POSTGRES, startPostgres } from './components/postgres-macos.js'
 import { habitsSettings, habitsSteps } from './habits.js'
 import { versionIn } from './release.js'
-import { connects, healthy, migrations, type ServerFlags, settings } from './server-install.js'
+import { chosen, connects, healthy, migrations, rememberLeftOut, runComponents, sayCosts, type ServerFlags, settings } from './server-install.js'
 import { type Mode, read, runSteps, sh, type Step, withUndo } from './steps.js'
 
 export { approve, mintApiKey } from './server-install.js'
 
-const DB_ENV = join(HOME, 'db.env'), KEY_FILE = join(HOME, 'agent-key.env'), SERVICE = join(HOME, 'learner-service')
-const RELEASES = join(HOME, 'releases'), CURRENT = join(HOME, 'current'), LOGS = join(homedir(), 'Library/Logs/Learner')
+const DB_ENV = join(HOME, 'db.env'), KEY_FILE = join(HOME, 'agent-key.env')
+const RELEASES = join(HOME, 'releases'), CURRENT = join(HOME, 'current')
 const ROLES = ['api', 'worker'] as const
 type Role = (typeof ROLES)[number]
-const label = (role: Role) => `app.learner.server.${role}`
-const agentPath = (role: Role) => join(homedir(), 'Library/LaunchAgents', `${label(role)}.plist`)
-const MARK = 'Written by the Learner installer (scripts/server-install-macos.ts); run it again instead of editing this file.'
 
-/** What launchd starts. launchd has no EnvironmentFile and an agent's plist is no place for a secret, so this reads the env files, each value as it stands (nothing in it is expanded). */
-export const SERVICE_SCRIPT = `#!/bin/sh
-# ${MARK}
-cd "$(dirname "$0")" || exit 1
-for file in db.env learner.env langfuse.env typesafe.env growthbook-read.env; do
-  [ -f "$file" ] || continue
-  while IFS= read -r line || [ -n "$line" ]; do
-    key=\${line%%=*}; value=\${line#*=}
-    case $line in [A-Z]*=*) ;; *) continue ;; esac
-    case $key in *[!A-Z0-9_]*) continue ;; esac
-    case $value in \\"*\\") value=\${value#?}; value=\${value%?} ;; \\'*\\') value=\${value#?}; value=\${value%?} ;; esac
-    export "$key=$value"
-  done < "$file"
-done
-log="$HOME/Library/Logs/Learner/$1.log"
-[ "$(stat -f %z "$log" 2>/dev/null || echo 0)" -gt 52428800 ] && mv -f "$log" "$log.1"
-exec ./current/learner >> "$log" 2>&1
-`
-
-const xml = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+/** The env files the server reads, the later ones over the earlier. */
+const FILES = ['db.env', 'learner.env', 'langfuse.env', 'typesafe.env', 'growthbook-read.env']
 /** The launchd agent of one role. Both run the one release binary; LEARNER_RUNTIME_ROLE picks the work. */
-export function agentFile(role: Role, o: { port: string; version: string }): string {
+export function serverAgent(role: Role, o: { port: string; version: string }): string {
   const api = role === 'api', home = homedir()
-  const env: Record<string, string> = {
+  // launchd ends the job's process group only; a model call runs in a session of its own (durable-cli-call.ts), so it
+  // outlives a worker restart here without anything like systemd-run.
+  return agentFile(role, { command: ['./current/learner'], files: FILES, env: {
     PATH: [`${home}/.local/bin`, `${home}/.bun/bin`, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
     LEARNER_RUNTIME_ROLE: api ? 'api' : 'learning-worker', HOST: '127.0.0.1', PORT: api ? o.port : '0',
     NODE_ENV: 'production', LEARNER_ENV: 'local', LEARNER_REVISION: o.version, LEARNER_BOSS_POOL_MAX: api ? '3' : '4',
     // What the server keeps in /run/learner and /var/lib/learner on Linux.
     LEARNER_RUNTIME_DIRECTORY: join(HOME, 'runtime'), LEARNING_PAUSE_FILE: join(HOME, 'learning-admission-paused'),
     LEARNER_TRANSCRIPT_UPLOAD_ROOT: join(HOME, 'transcript-uploads'), LEARNER_LLM_ATTEMPT_DIR: join(HOME, 'llm-attempts'),
-    LEARNER_LANGFUSE_ENV_FILE: join(HOME, 'langfuse.env'),
+    LEARNER_LANGFUSE_ENV_FILE: join(HOME, 'langfuse.env'), HINDSIGHT_INSTALL_ROOT: INSTALL_ROOT, LEARNER_HINDSIGHT_CACHE: CACHE,
     ...(api ? { LEARNER_WEB_DIST: join(CURRENT, 'web') } : {}),
-  }
-  // launchd ends the job's process group only; a model call runs in a session of its own (durable-cli-call.ts), so it
-  // outlives a worker restart here without anything like systemd-run.
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- ${MARK} -->
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>${label(role)}</string>
-  <key>ProgramArguments</key><array><string>${xml(SERVICE)}</string><string>${role}</string></array>
-  <key>EnvironmentVariables</key>
-  <dict>
-${Object.entries(env).map(([key, value]) => `    <key>${key}</key><string>${xml(value)}</string>`).join('\n')}
-  </dict>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
-  <key>ThrottleInterval</key><integer>5</integer>
-  <key>ExitTimeOut</key><integer>60</integer>
-  <key>StandardErrorPath</key><string>${xml(join(LOGS, 'launchd.log'))}</string>
-</dict>
-</plist>
-`
+  } })
 }
 
-// ---------------------------------------------------------------- launchd
-const DOMAIN = `gui/${process.getuid?.()}`
-/** The job as launchd has it; undefined when it is not loaded. */
-function job(role: Role) {
-  const r = read(['launchctl', 'print', `${DOMAIN}/${label(role)}`])
-  if (r.code !== 0) return undefined
-  const field = (name: string) => r.out.match(new RegExp(`^\\t${name} = (.+)$`, 'm'))?.[1]
-  return { pid: Number(field('pid')) || undefined, runs: Number(field('runs') ?? 0), lastExit: field('last exit code') }
-}
-/** When the process started, in seconds; NaN when it is gone. */
-const startedAt = (pid: number | undefined) => (pid ? Date.parse(read(['ps', '-o', 'lstart=', '-p', String(pid)], { env: { LC_ALL: 'C' } }).out) / 1000 : NaN)
-async function unload(role: Role) {
-  read(['launchctl', 'bootout', `${DOMAIN}/${label(role)}`])
-  // bootout returns before the process has ended (ExitTimeOut, then SIGKILL).
-  for (const deadline = Date.now() + 75_000; job(role); await Bun.sleep(250)) if (Date.now() > deadline) throw new Error(`${label(role)} does not stop`)
-}
-async function load(role: Role) {
-  await unload(role)
-  read(['launchctl', 'enable', `${DOMAIN}/${label(role)}`])
-  // Just after a bootout launchd can still refuse the same label.
-  for (const deadline = Date.now() + 15_000; ; await Bun.sleep(500)) {
-    const r = read(['launchctl', 'bootstrap', DOMAIN, agentPath(role)])
-    if (r.code === 0) return
-    if (Date.now() > deadline) throw new Error(`launchd does not take ${label(role)}: ${r.err}`)
-  }
-}
-async function until(role: Role, probe: () => boolean | Promise<boolean>, signal?: AbortSignal, timeoutMs = 180_000) {
-  const log = join(LOGS, `${role}.log`)
-  for (const deadline = Date.now() + timeoutMs; !(await probe()); await Bun.sleep(500)) {
-    signal?.throwIfAborted()
-    const now = job(role)
-    if (!now || now.runs > 4) throw new Error(`the ${role} does not start (last exit code ${now?.lastExit ?? 'unknown'}): see ${log}`)
-    if (Date.now() > deadline) throw new Error(`the ${role} is not healthy after ${timeoutMs / 1000} s: see ${log}`)
-  }
-}
 const beat = () => { try { return Date.parse(JSON.parse(readFileSync(join(HOME, 'runtime/learning-worker.json'), 'utf8')).observedAt) } catch { return 0 } }
 /** Start the agents as they are on disk, the API first, and return once both are healthy. */
 async function startAgents(port: string, signal?: AbortSignal) {
@@ -133,9 +61,6 @@ async function startAgents(port: string, signal?: AbortSignal) {
 }
 
 // ---------------------------------------------------------------- Postgres
-/** Homebrew's program; an app started from the Finder does not have it on its PATH. */
-const brew = () => ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'].find((path) => existsSync(path))
-const NO_POSTGRES = 'Learner needs Postgres 17, and there is none on this Mac. It can install one with Homebrew, but Homebrew is not here either. Install Homebrew (https://brew.sh; it asks for your password) or Postgres.app with Postgres 17 (https://postgresapp.com), then try again. Or name a database elsewhere with --database-url-file'
 /** The Postgres on this Mac's port 5432, as this user: Homebrew and Postgres.app both make them its superuser. */
 async function asAdmin<T>(work: (client: Client) => Promise<T>): Promise<T> {
   const client = new Client({ host: '127.0.0.1', port: 5432, user: userInfo().username, database: 'postgres', connectionTimeoutMillis: 5000 })
@@ -158,7 +83,7 @@ async function postgresProblem(): Promise<string | undefined> {
 }
 
 /** What this Mac lacks for a server; empty when it can have one. Reads only. */
-export async function serverProblems(flags: ServerFlags): Promise<string[]> {
+export async function serverProblems(flags: ServerFlags, release: string): Promise<string[]> {
   if (process.getuid?.() === 0) return ['run it as yourself, without sudo: on a Mac the server belongs to one user']
   const problems: string[] = []
   if (flags.runAs) problems.push('--run-as is for Linux: on a Mac the server runs as you')
@@ -169,6 +94,7 @@ export async function serverProblems(flags: ServerFlags): Promise<string[]> {
   else if (!envFile(DB_ENV).DATABASE_URL) { const problem = await postgresProblem(); if (problem) problems.push(problem) }
   const port = String(flags.port ?? envFile(SETTINGS).LEARNER_PORT ?? 3010)
   if (!(agentPort() === port && job('api')?.pid) && !(await portFree(Number(port)))) problems.push(`port ${port} is taken by another program (lsof -nP -iTCP:${port} -sTCP:LISTEN names it): stop that, or choose another --port`)
+  for (const c of chosen(flags)) problems.push(...(await c.problems?.(release) ?? []))
   return problems
 }
 const agentPort = () => text(agentPath('api')).match(/<key>PORT<\/key><string>(\d+)<\/string>/)?.[1]
@@ -186,19 +112,11 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
 
   const core: Step[] = []
   if (ours()) {
-    const formula = brew() && join(dirname(dirname(brew()!)), 'opt/postgresql@17')
+    const brewed = formula()
     core.push({
-      title: formula && !existsSync(formula) && !databaseUrl() ? 'Postgres 17: install it with Homebrew (about 80 MB) and run it, now and at each login' : 'Postgres 17 runs on this Mac',
+      title: brewed && !existsSync(brewed) && !databaseUrl() ? 'Postgres 17: install it with Homebrew (about 80 MB) and run it, now and at each login' : 'Postgres 17 runs on this Mac',
       ok: async () => !(await portFree(5432)),
-      run: async () => {
-        const program = brew()
-        if (!program) throw new Error(databaseUrl() ? 'Postgres does not run: start it (Postgres.app: open it)' : NO_POSTGRES)
-        // It must not upgrade or clean up what else this Mac has from Homebrew.
-        const env = { NONINTERACTIVE: '1', HOMEBREW_NO_INSTALL_UPGRADE: '1', HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1', HOMEBREW_NO_INSTALL_CLEANUP: '1', HOMEBREW_NO_ENV_HINTS: '1' }
-        if (!existsSync(formula!)) await sh([program, 'install', 'postgresql@17'], { env })
-        await sh([program, 'services', 'start', 'postgresql@17'], { env })
-        for (const deadline = Date.now() + 60_000; await portFree(5432); await Bun.sleep(500)) if (Date.now() > deadline) throw new Error('Postgres 17 is installed but does not start: `brew services info postgresql@17` names its log')
-      },
+      run: startPostgres,
     })
   }
   core.push(
@@ -242,7 +160,7 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
       ok: async () => {
         // The env files are read at the start: a process older than their last change still runs on the old ones.
         const changed = Math.max(...[DB_ENV, SETTINGS].map((f) => Math.floor(statSync(f).mtimeMs / 1000)))
-        return linked() === target && files.every((f) => text(f.path) === f.content) && ROLES.every((role) => startedAt(job(role)?.pid) >= changed) &&
+        return linked() === target && files.every((f) => text(f.path) === f.content) && ROLES.every((role) => startedAt(role) >= changed) &&
           (await healthy(port)) && Date.now() - beat() < 60_000
       },
       run: async () => {
@@ -257,13 +175,13 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
         console.log(`           ${out.trim().split('\n').at(-1)}`)
         link(target)
         mkdirSync(LOGS, { recursive: true })
-        for (const f of files) put(f.path, f.content)
+        for (const f of files) place(f.path, f.content)
         await startAgents(port, signal)
       },
     },
   )
   const admin = (sql: string) => asAdmin(async (client) => String(Object.values((await client.query(sql)).rows[0] ?? {})[0] ?? ''))
-  const rest: Step[] = [...habitsSteps(wanted.LEARNER_HABITS_DATABASE_URL ?? envFile(SETTINGS).LEARNER_HABITS_DATABASE_URL, release, admin), {
+  const rest: Step[] = [...rememberLeftOut(flags), ...habitsSteps(wanted.LEARNER_HABITS_DATABASE_URL ?? envFile(SETTINGS).LEARNER_HABITS_DATABASE_URL, release, admin), {
     title: `the admin's key in ${KEY_FILE}`,
     ok: async () => {
       const key = envFile(KEY_FILE).LEARNER_API_KEY
@@ -276,19 +194,17 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
   return { core, rest }
 }
 
-const serviceFiles = (port: string, version: string) => [{ path: SERVICE, content: SERVICE_SCRIPT }, ...ROLES.map((role) => ({ path: agentPath(role), content: agentFile(role, { port, version }) }))]
-function put(path: string, content: string) {
-  if (path === DB_ENV || path === SETTINGS) return writeSecret(path, content)
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(`${path}.tmp`, content, { mode: path === SERVICE ? 0o755 : 0o644 })
-  renameSync(`${path}.tmp`, path)
-}
+const serviceFiles = (port: string, version: string) => [{ path: SERVICE, content: SERVICE_SCRIPT }, ...ROLES.map((role) => ({ path: agentPath(role), content: serverAgent(role, { port, version }) }))]
+const place = (path: string, content: string) => (path === DB_ENV || path === SETTINGS ? writeSecret(path, content) : put(path, content, path === SERVICE ? 0o755 : 0o644))
 const linked = () => { try { return readlinkSync(CURRENT) } catch { return undefined } }
 function link(target: string) {
   rmSync(`${CURRENT}.tmp`, { force: true })
   symlinkSync(target, `${CURRENT}.tmp`)
   renameSync(`${CURRENT}.tmp`, CURRENT)
 }
+
+/** What the parts beside the server install from: the release that runs, or before there is one, the one to come. */
+const context = (release = CURRENT) => ({ release: linked() ?? release, env: envFile(SETTINGS) })
 
 /** One install at a time: one that the app started may still be finishing after the app was quit. */
 function lock() {
@@ -302,6 +218,7 @@ function lock() {
 /** Bring the server about. Until it is healthy, a failure or a signal puts back what ran before. */
 export async function applyServer(flags: ServerFlags, release: string): Promise<number> {
   lock()
+  await sayCosts(flags, context())
   const files = [DB_ENV, SETTINGS, SERVICE, ...ROLES.map(agentPath)].map((path) => ({ path, content: text(path) }))
   const old = linked(), port = agentPort(), releases = new Set(existsSync(RELEASES) ? readdirSync(RELEASES) : [])
   const url = envFile(DB_ENV).DATABASE_URL, migrated = await migrations(url), version = versionIn(release)!
@@ -316,7 +233,7 @@ export async function applyServer(flags: ServerFlags, release: string): Promise<
     }
     if (!changed.length && linked() === old && ROLES.every((role) => job(role)?.pid)) { dropNew(); return 'Nothing was changed: the server that ran before still runs.' }
     console.log('           putting the old version and settings back')
-    for (const { path, content } of changed) { if (content) put(path, content); else rmSync(path, { force: true }) }
+    for (const { path, content } of changed) { if (content) place(path, content); else rmSync(path, { force: true }) }
     link(old)
     const failed = await startAgents(port).then(() => undefined, (error: Error) => error.message)
     const now = await migrations(url)
@@ -329,13 +246,14 @@ export async function applyServer(flags: ServerFlags, release: string): Promise<
 
   const done = await withUndo((signal) => runSteps(serverSteps(flags, release, signal).core, 'apply'), restore)
   if (done) for (const name of readdirSync(RELEASES)) if (name !== version) rmSync(join(RELEASES, name), { recursive: true }) // about 250 MB each
-  return done + await runSteps(serverSteps(flags, release).rest, 'apply')
+  return done + await runSteps(serverSteps(flags, release).rest, 'apply') + await runComponents(flags, 'apply', context())
 }
 
 /** `--check` and `--dry-run`: every step, none of them run. */
 export async function inspectServer(flags: ServerFlags, release: string, mode: Exclude<Mode, 'apply'>): Promise<number> {
   const { core, rest } = serverSteps(flags, release)
-  return runSteps([...core, ...rest], mode)
+  await sayCosts(flags, context(release))
+  return await runSteps([...core, ...rest], mode) + await runComponents(flags, mode, context(release))
 }
 
 /** Before other code takes over: no run may be in flight, since it would resume on a changed workflow graph. */
@@ -348,13 +266,14 @@ async function quiesce(connectionString: string, signal?: AbortSignal) {
 }
 
 /** What a person should know, given the settings as installed. */
-export function afterServer(): string[] {
+export function afterServer(flags: ServerFlags): string[] {
   const env = envFile(SETTINGS)
   return [
     `The server runs while you are logged in to this Mac, whether the Learner app is open or not. It pauses while the Mac sleeps. Logs: ${LOGS}`,
     ...(env.LEARNER_PUBLIC_API_URL === `http://127.0.0.1:${env.LEARNER_PORT}` ? ['Only this Mac can reach it.'] : [`${env.LEARNER_PUBLIC_API_URL} is yours to set up: a proxy with TLS that forwards to http://127.0.0.1:${env.LEARNER_PORT}.`]),
     `Approve a client that shows a code: "${CURRENT}/install" approve CODE`,
     env.LEARNER_SCHEDULES_ENABLED === 'true' ? 'Background grading calls the Codex or Claude CLI as you, on your quota.' : 'Background grading is off (--schedules on turns it on; it spends your Codex or Claude quota). Live feedback works without it.',
-    ...components.map((c) => `${c.name} is not installed: this installer does not set it up on a Mac. The server runs without it.`),
+    ...chosen(flags).flatMap((c) => c.after?.(env) ?? []),
+    ...notOnMac.map((c) => `${c.name} is not installed: it cannot be, on a Mac. Missing without it: ${c.without}`),
   ]
 }

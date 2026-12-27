@@ -35,8 +35,7 @@ export interface ServerFlags {
   /** Components to leave out, by id. */
   without?: readonly string[]
 }
-/** None on a Mac: server-install-macos.ts says so. */
-const chosen = (flags: Pick<ServerFlags, 'without'>) => components.filter((c) => process.platform !== 'darwin' && !flags.without?.includes(partId(c)))
+export const chosen = (flags: Pick<ServerFlags, 'without'>) => components.filter((c) => !flags.without?.includes(partId(c)))
 
 /** What learner.env must hold: a flag wins, then what is there already, then the default. A secret is made once. */
 export function settings(flags: ServerFlags, current: Record<string, string>, home: string): Record<string, string> {
@@ -138,6 +137,16 @@ export async function serverProblems(flags: Pick<ServerFlags, 'databaseUrlFile' 
   return problems
 }
 
+/** So that a later run without flags leaves out the same parts. */
+export function rememberLeftOut(flags: ServerFlags): Step[] {
+  const without = (flags.without ?? []).map((id) => `${id}\n`).join('')
+  return without || existsSync(LEFT_OUT) ? [{
+    title: `left out, now and on later runs: ${flags.without?.join(', ') || 'nothing'} (${LEFT_OUT})`,
+    ok: () => text(LEFT_OUT) === without,
+    run: () => { if (without) writeFileSync(LEFT_OUT, without, { mode: 0o644 }); else rmSync(LEFT_OUT) },
+  }] : []
+}
+
 /** The steps, in order: `core` ends with a healthy server, `rest` needs one. `release` is the directory to install from. */
 export function serverSteps(flags: ServerFlags, release: string, signal?: AbortSignal): { core: Step[]; rest: Step[] } {
   const version = versionIn(release)
@@ -217,14 +226,9 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
       },
     },
   ]
-  const without = (flags.without ?? []).map((id) => `${id}\n`).join('')
   const rest: Step[] = [
     ...habitsSteps(wanted.LEARNER_HABITS_DATABASE_URL ?? envFile(SETTINGS).LEARNER_HABITS_DATABASE_URL, release, sqlOk),
-    ...(without || existsSync(LEFT_OUT) ? [{
-      title: `left out, now and on later runs: ${flags.without?.join(', ') || 'nothing'} (${LEFT_OUT})`,
-      ok: () => text(LEFT_OUT) === without,
-      run: () => { if (without) writeFileSync(LEFT_OUT, without, { mode: 0o644 }); else rmSync(LEFT_OUT) },
-    }] : []),
+    ...rememberLeftOut(flags),
     {
       title: `the admin's key in ${KEY_FILE}, readable by ${owner.name}`,
       ok: async () => {
@@ -343,16 +347,16 @@ export async function applyServer(flags: ServerFlags, release: string): Promise<
 
 const componentContext = () => ({ release: linked() ?? CURRENT, env: envFile(SETTINGS) })
 /** What the components still to be installed will take, before anything is changed. */
-async function sayCosts(flags: ServerFlags) {
-  for (const c of chosen(flags)) if (await runSteps(c.steps(componentContext()), 'check', () => {})) console.log(`${c.name} takes ${c.cost}`)
+export async function sayCosts(flags: ServerFlags, context = componentContext()) {
+  for (const c of chosen(flags)) if (await runSteps(c.steps(context), 'check', () => {})) console.log(`${c.name} takes ${c.cost}`)
 }
 
 /** Every component's steps. One that fails is reported at the end: the others, and the server, do not depend on it. */
-async function runComponents(flags: ServerFlags, mode: Mode): Promise<number> {
+export async function runComponents(flags: ServerFlags, mode: Mode, context = componentContext()): Promise<number> {
   let pending = 0
   const failed: string[] = []
   for (const c of chosen(flags)) {
-    try { pending += await runSteps(c.steps(componentContext()), mode) }
+    try { pending += await runSteps(c.steps(context), mode) }
     catch (error) { failed.push(`${c.name}: ${(error as Error).message}`) }
   }
   if (failed.length) throw new Error(`the server runs, but not everything beside it:\n${failed.map((f) => `  - ${f}`).join('\n')}\nRunning this again goes on from there.`)
