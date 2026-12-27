@@ -1,0 +1,95 @@
+# The Learner server on macOS (ALL-278). There is no Mac on the dev box: this runner is where it is proven.
+# Not a required check. This first version is a probe: it reports what breaks, step by step.
+name: server-mac
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/server-mac.yml', 'scripts/server-install-macos.ts']
+  push:
+    branches: [feat/all-278-server-macos]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      RELEASE: .deploy/release/bun-darwin-arm64
+      DATABASE_URL: postgres://learner:probe@127.0.0.1:5432/learner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - name: The machine
+        run: |
+          sw_vers; uname -m; id; launchctl managername; launchctl print "gui/$(id -u)" | head -5 || true
+          brew --version; brew list --versions | grep -i postgres || true
+          for c in docker colima uv python3 psql claude codex; do printf '%s: ' "$c"; command -v "$c" || echo none; done
+          ls -d /Applications/Docker.app /Applications/Postgres.app 2>&1 || true
+      - run: bun install --frozen-lockfile
+      - name: Build the release
+        run: |
+          bun scripts/release.ts bun-darwin-arm64
+          ls -la "$RELEASE"; du -sh "$RELEASE"; file "$RELEASE/learner" "$RELEASE/install"
+          codesign -dv "$RELEASE/learner" 2>&1 || true
+      - name: Postgres 17 from Homebrew
+        run: |
+          time brew install postgresql@17
+          brew services start postgresql@17
+          PG="$(brew --prefix postgresql@17)/bin"; echo "$PG" >> "$GITHUB_PATH"
+          for i in $(seq 30); do "$PG/pg_isready" -h 127.0.0.1 && break; sleep 1; done
+          "$PG/psql" -d postgres -Atc "select version(), current_user" -c "select datname, datcollate, pg_encoding_to_char(encoding) from pg_database"
+          "$PG/psql" -d postgres -c "create role learner login password 'probe'" -c "create database learner owner learner encoding 'UTF8' template template0"
+          launchctl list | grep -i postgres
+      - name: Migrate
+        run: cd "$RELEASE" && ./learner db migrate 2>&1 | tail -20
+      - name: API and worker
+        run: |
+          W="$RUNNER_TEMP/learner"; mkdir -p "$W/uploads" "$W/attempts" "$W/runtime" "$W/cwd"
+          export HOST=127.0.0.1 NODE_ENV=production LEARNER_ENV=local LEARNER_PORT=3010 LEARNER_ADMIN_EMAILS=owner@example.invalid \
+            BETTER_AUTH_SECRET="$(openssl rand -hex 32)" LEARNER_PUBLIC_API_URL=http://127.0.0.1:3010 LEARNING_LOCAL_MVP_ENABLED=true \
+            LEARNER_TRANSCRIPT_UPLOAD_ROOT="$W/uploads" LEARNER_LLM_ATTEMPT_DIR="$W/attempts" LEARNER_RUNTIME_DIRECTORY="$W/runtime"
+          R="$PWD/$RELEASE"; cd "$W/cwd"
+          LEARNER_RUNTIME_ROLE=api PORT=3010 LEARNER_WEB_DIST="$R/web" "$R/learner" > "$W/api.log" 2>&1 & API=$!
+          for i in $(seq 60); do curl -fs http://127.0.0.1:3010/api/health && break; sleep 1; done; echo
+          LEARNER_RUNTIME_ROLE=learning-worker PORT=0 "$R/learner" > "$W/worker.log" 2>&1 & WORKER=$!
+          sleep 25
+          echo "--- api"; tail -40 "$W/api.log"; echo "--- worker"; tail -40 "$W/worker.log"; echo "--- state"; cat "$W"/runtime/*.json; echo
+          kill -0 $API && kill -0 $WORKER
+          curl -fsS http://127.0.0.1:3010/api/health; echo
+          curl -fsS http://127.0.0.1:3010/learner | grep -c 'id="root"'
+          test -f "$W/runtime/learning-worker.json"
+          kill $API $WORKER; wait || true
+      - name: The unit tests of the durable model call
+        if: always()
+        run: bun test packages/llm/src/lib/cli/durable-cli-call.test.ts 2>&1 | tail -30
+
+  hindsight:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: The locked runtime, with PyPI's macOS torch in place of the +cpu build
+        run: |
+          command -v uv || brew install uv
+          D="$RUNNER_TEMP/hindsight"; uv venv --python 3.11 "$D"
+          sed 's/^\(torch==[^+]*\)+cpu/\1/' deploy/hindsight/requirements.lock > "$RUNNER_TEMP/lock"
+          time uv pip install --python "$D/bin/python" --no-deps -r "$RUNNER_TEMP/lock"
+          uv pip install --python "$D/bin/python" --no-deps ./vendor/hindsight
+          du -sh "$D"
+          "$D/bin/python" -c 'import hindsight_api.main, torch, sentence_transformers; print("hindsight runtime ok, torch", torch.__version__)'
+      - name: pgvector for Postgres 17
+        if: always()
+        run: |
+          brew install postgresql@17 pgvector
+          brew services start postgresql@17; PG="$(brew --prefix postgresql@17)/bin"
+          for i in $(seq 30); do "$PG/pg_isready" -h 127.0.0.1 && break; sleep 1; done
+          "$PG/psql" -d postgres -c 'create extension vector' -c '\dx'
