@@ -1029,6 +1029,7 @@ export const tables = defineTables({
       probeConceptHops: {},
       guidanceConceptIds: {},
       guidanceContext: {},
+      guidanceVariant: {},
     },
   },
   learningLlmAttemptLeases: {

@@ -2813,6 +2813,46 @@
             "minimum": 1,
             "maximum": 5
           },
+          "guidanceVariants": {
+            "default": [
+              {
+                "id": "baseline",
+                "weight": 100
+              }
+            ],
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "baseline",
+                    "interpretation"
+                  ]
+                },
+                "weight": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "id",
+                "weight"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "guidanceVariantUnit": {
+            "default": "turn",
+            "type": "string",
+            "enum": [
+              "turn",
+              "session"
+            ]
+          },
           "gradingReplicates": {
             "default": 1,
             "type": "integer",
@@ -2896,6 +2936,8 @@
           "blindProbes",
           "probeRate",
           "probeHops",
+          "guidanceVariants",
+          "guidanceVariantUnit",
           "gradingReplicates",
           "driftPanel",
           "driftPanelCallCap",
@@ -2971,6 +3013,38 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 5
+          },
+          "guidanceVariants": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "baseline",
+                    "interpretation"
+                  ]
+                },
+                "weight": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "id",
+                "weight"
+              ]
+            }
+          },
+          "guidanceVariantUnit": {
+            "type": "string",
+            "enum": [
+              "turn",
+              "session"
+            ]
           },
           "gradingReplicates": {
             "type": "integer",
@@ -3098,6 +3172,46 @@
             "minimum": 1,
             "maximum": 5
           },
+          "guidanceVariants": {
+            "default": [
+              {
+                "id": "baseline",
+                "weight": 100
+              }
+            ],
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "baseline",
+                    "interpretation"
+                  ]
+                },
+                "weight": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "id",
+                "weight"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "guidanceVariantUnit": {
+            "default": "turn",
+            "type": "string",
+            "enum": [
+              "turn",
+              "session"
+            ]
+          },
           "gradingReplicates": {
             "default": 1,
             "type": "integer",
@@ -3181,6 +3295,8 @@
           "blindProbes",
           "probeRate",
           "probeHops",
+          "guidanceVariants",
+          "guidanceVariantUnit",
           "gradingReplicates",
           "driftPanel",
           "driftPanelCallCap",
