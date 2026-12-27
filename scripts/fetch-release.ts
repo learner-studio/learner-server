@@ -16,9 +16,8 @@ import { read } from './steps.js'
 
 /** The one version of the server, the setup tool and the app: the root package.json's, compiled into `learner-setup`. */
 export const RELEASE_VERSION: string = VERSION
-export type ReleaseTarget = Target | 'bun-darwin-arm64'
 /** A published server's file, and the one directory in it. */
-export const serverAsset = (target: ReleaseTarget) => `learner-server-${target.replace(/^bun-/, '')}`
+export const serverAsset = (target: Target) => `learner-server-${target.replace(/^bun-/, '')}`
 
 const STALLED_MS = 60_000
 
@@ -41,7 +40,7 @@ async function get(url: string): Promise<Readable> {
  * directory of its own that is renamed into place last: what stands at the returned path is always whole and verified.
  * `LEARNER_RELEASE_URL` names another place that holds the release's files (a mirror, a test).
  */
-export async function fetchRelease(target: ReleaseTarget, version = RELEASE_VERSION, cache = join(homedir(), '.cache/learner/releases')): Promise<string> {
+export async function fetchRelease(target: Target, version = RELEASE_VERSION, cache = join(homedir(), '.cache/learner/releases')): Promise<string> {
   const dir = join(cache, version, target)
   if (versionIn(dir) === version) return dir
   const from = (process.env.LEARNER_RELEASE_URL ?? `https://github.com/learner-studio/learner-server/releases/download/v${version}`).replace(/\/+$/, '')
@@ -69,5 +68,5 @@ export async function fetchRelease(target: ReleaseTarget, version = RELEASE_VERS
 
 if (import.meta.main) {
   const [target = `bun-${process.platform}-${process.arch}`, version] = process.argv.slice(2)
-  console.log(await fetchRelease(target as ReleaseTarget, version).catch((error: Error) => { console.error(`fetch-release: ${error.message}`); process.exit(1) }))
+  console.log(await fetchRelease(target as Target, version).catch((error: Error) => { console.error(`fetch-release: ${error.message}`); process.exit(1) }))
 }

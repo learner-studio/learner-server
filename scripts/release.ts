@@ -11,7 +11,7 @@ import { components } from './components/index.js'
 import { read, sh } from './steps.js'
 
 const ROOT = join(import.meta.dir, '..')
-export type Target = 'bun-linux-x64' | 'bun-linux-arm64'
+export type Target = 'bun-linux-x64' | 'bun-linux-arm64' | 'bun-darwin-arm64'
 export const releaseDir = (target: Target) => join(ROOT, '.deploy/release', target)
 /** The release this directory holds; written last, so a build that was cut short has none. */
 export const versionIn = (dir: string) => { try { return readFileSync(join(dir, 'VERSION'), 'utf8').trim() } catch { return undefined } }

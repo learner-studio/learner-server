@@ -5,7 +5,7 @@ name: server-mac
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['.github/workflows/server-mac.yml', 'scripts/server-install-macos.ts']
+    paths: ['.github/workflows/server-mac.yml', 'scripts/server-install-macos.ts', 'scripts/setup.ts']
 
 permissions:
   contents: read
@@ -38,7 +38,14 @@ jobs:
           LIB
       - name: Install, and it is healthy
         run: |
-          time "$RELEASE/install" server $FLAGS
+          bun run build:setup --outfile="$RUNNER_TEMP/learner-setup"
+          setup() { "$RUNNER_TEMP/learner-setup" --json --server local $FLAGS --release-dir "$RELEASE" --hook claude "$@"; }
+          setup --dry-run | tee plan; jq -e '.ok and (.steps | any(.id == "server" and (.detail | contains("Homebrew"))))' plan; test ! -e "$APP"
+          time setup --yes | tee events; tail -1 events | jq -e '.ok and .serverUrl == "http://127.0.0.1:3120"'
+          setup --yes | tee again; test "$(jq -r 'select(.event == "step" and .state == "done").message' again | sort -u)" = 'already in place'
+          jq -e --arg key "$APP/agent-key.env" '.keyFile == $key' ~/.claude/learning-hook.json
+          "$RUNNER_TEMP/learner-setup" --check
+          ! "$RUNNER_TEMP/learner-setup" --json --server local --approve-code GONE-0000 > code || exit 1; tail -1 code | jq -e '.ok == false'
           "$RELEASE/install" server $FLAGS --check
           curl -fsS http://127.0.0.1:3120/api/health; echo
           curl -fsS http://127.0.0.1:3120/learner | grep -q 'id="root"'
