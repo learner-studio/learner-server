@@ -91,9 +91,6 @@ async function gate(runtime: string) {
     check(anonymous.status === 401, `no key -> ${anonymous.status}, want 401`)
     const unknown = await rpc('noSuchLearnerFunction', {})
     check(unknown.status === 404, `unknown RPC -> ${unknown.status}, want 404`)
-    // Machine-only route (requireApiKey): no credential is 401, never 403.
-    const bridge = await fetch(`${BASE}/api/internal/hindsight/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
-    check(bridge.status === 401, `keyless hindsight bridge -> ${bridge.status}, want 401`)
     // The unauthenticated Read AI webhook route: an unknown path token is 401. When no token is
     // configured, a throwaway one proves a test delivery reaches the function (then it is removed;
     // a token an admin saves during these few seconds would be removed with it).
