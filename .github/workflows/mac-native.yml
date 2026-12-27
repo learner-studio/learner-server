@@ -1,7 +1,7 @@
 # The macOS native code (apps/desktop): build it and run its light tests on a
 # clean GitHub macOS runner, the only place it is built (the dev box is Linux).
 # Not a required check: it runs on pull requests that touch it, or by hand.
-# No secrets and no server: only fixtures and stand-ins. A second job runs setup's steps for the tools beside it.
+# No secrets and no server: only fixtures and stand-ins. It also runs setup's steps for the tools beside it.
 name: mac-native
 
 on:
@@ -63,29 +63,15 @@ jobs:
           echo '{"cmd":"quit"}' | LEARNER_DATA_DIR="$RUNNER_TEMP/helper-data" \
             "$RUNNER_TEMP/helper/LearnerNative.app/Contents/MacOS/learner-native" helper | tee "$RUNNER_TEMP/helper.out"
           grep -q '"event":"ready"' "$RUNNER_TEMP/helper.out"
-      - name: Keep the logs
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: mac-native-logs
-          path: apps/desktop/ci-out/
-          retention-days: 14
-
-  # What setup installs beside the helper (scripts/mac-tools.ts). screenpipe itself is never downloaded here: another
-  # app in its place shows that setup refuses what its publisher did not sign.
-  tools:
-    runs-on: macos-26
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: .
-    steps:
-      - uses: actions/checkout@v4
+      # What setup installs beside the helper (scripts/mac-tools.ts). screenpipe itself is never downloaded here:
+      # another app in its place shows that setup refuses what its publisher did not sign.
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
+        working-directory: .
       - name: ai-vault and its Node, on a Mac with neither
+        working-directory: .
         run: |
           bun run build:setup --outfile="$RUNNER_TEMP/learner-setup"
           sudo rm -f /opt/homebrew/bin/node /usr/local/bin/node; rm -rf ~/.nvm
@@ -96,6 +82,7 @@ jobs:
           setup chats --yes | tee again; test "$(jq -r 'select(.event == "step" and .state == "done").message' again | sort -u)" = 'already in place'
           "$RUNNER_TEMP/learner-setup" --check
       - name: screenpipe is waited for, can be skipped, and must be its publisher's
+        working-directory: .
         run: |
           setup() { "$RUNNER_TEMP/learner-setup" --json --server skip --mac-features coach "$@"; }
           state() { jq -r 'select(.event == "step" and .state != "start").state' "$1"; }
@@ -108,3 +95,10 @@ jobs:
           ! "$RUNNER_TEMP/learner-setup" --check > check || exit 1; cat check; grep -q 'MISSING.*screenpipe' check
           # The same check accepts an app of the signer it names.
           codesign --verify --deep '-R=anchor apple generic and identifier "com.google.Chrome" and certificate leaf[subject.OU] = "EQHXZ8M8AV"' /Applications/screenpipe.app
+      - name: Keep the logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-native-logs
+          path: apps/desktop/ci-out/
+          retention-days: 14
