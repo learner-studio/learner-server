@@ -14,9 +14,9 @@ import { chownSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, re
 import { dirname, join } from 'node:path'
 import { createLearnerClient, RpcError, type RpcName } from '@learner/contract'
 import { Client } from 'pg'
-import { active, alone, envFile, ETC, MARK, parseEnv, portFree, psql, SETTINGS, sqlOk, startedAt, systemctl, text, unitPath, until, writeSecret } from './components/host.js'
+import { active, alone, envFile, ETC, MARK, mergeEnv, parseEnv, portFree, psql, SETTINGS, sqlOk, startedAt, systemctl, text, unitPath, until, writeSecret } from './components/host.js'
 import { components } from './components/index.js'
-import { mergeEnv, render } from './install.js'
+import { render } from './install.js'
 import { versionIn } from './release.js'
 import { type Mode, read, runSteps, sh, type Step, withUndo } from './steps.js'
 
@@ -31,7 +31,10 @@ export interface ServerFlags {
   schedules?: boolean
   /** Write nginx's copy of the admin's key, for a web UI behind a login gate (deploy/nginx/learner.conf). */
   gateKey?: boolean
+  /** Names of components to leave alone: neither installed nor checked. */
+  without?: readonly string[]
 }
+const parts = (flags: Pick<ServerFlags, 'without'>) => components.filter((c) => !flags.without?.includes(c.name))
 
 /** What learner.env must hold: a flag wins, then what is there already, then the default. A secret is made once. */
 export function settings(flags: ServerFlags, current: Record<string, string>, home: string): Record<string, string> {
@@ -41,7 +44,7 @@ export function settings(flags: ServerFlags, current: Record<string, string>, ho
   const url = current.LEARNER_PUBLIC_API_URL === `http://127.0.0.1:${current.LEARNER_PORT}` ? undefined : current.LEARNER_PUBLIC_API_URL
   const { env } = render({
     port: flags.port ?? Number(current.LEARNER_PORT ?? 3010), apiUrl: flags.apiUrl ?? url,
-    webUrl: flags.webUrl ?? current.LEARNER_WEB_URL, growthbook: false,
+    webUrl: flags.webUrl ?? current.LEARNER_WEB_URL,
   })
   const schedules = flags.schedules === undefined ? {} : Object.fromEntries(
     ['LEARNER_SCHEDULES_ENABLED', 'LEARNING_LOSSLESS_ARCHIVE_SCHEDULE_ENABLED', 'LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED'].map((key) => [key, String(flags.schedules)]))
@@ -52,8 +55,8 @@ export function settings(flags: ServerFlags, current: Record<string, string>, ho
   }
   const missing = Object.fromEntries(Object.entries(defaults).filter(([key]) => !current[key]))
   if ('BETTER_AUTH_SECRET' in missing) missing.BETTER_AUTH_SECRET = randomBytes(32).toString('hex')
-  const parts = Object.assign({}, ...components.map((c) => c.settings?.(current)))
-  return { ...missing, ...parts, ...env, LEARNER_ADMIN_EMAILS: adminEmail, ...schedules }
+  const beside = Object.assign({}, ...parts(flags).map((c) => c.settings?.({ ...current, ...env })))
+  return { ...missing, ...beside, ...env, LEARNER_ADMIN_EMAILS: adminEmail, ...schedules }
 }
 
 /** Both roles run the one release binary; LEARNER_RUNTIME_ROLE picks the work (CLAUDE.md, "Release"). */
@@ -114,7 +117,7 @@ async function connects(url: string) {
 
 const unitPort = () => text(unitPath('learner-api')).match(/^Environment=PORT=(\d+)$/m)?.[1]
 /** What this machine lacks for a server; empty when it can have one. Reads only. */
-export async function serverProblems(flags: Pick<ServerFlags, 'databaseUrlFile' | 'port'>): Promise<string[]> {
+export async function serverProblems(flags: Pick<ServerFlags, 'databaseUrlFile' | 'port' | 'without'>): Promise<string[]> {
   const problems: string[] = []
   if (process.platform !== 'linux' || !existsSync('/run/systemd/system')) return ['the server runs on Linux under systemd; this machine has none']
   for (const unit of UNITS) if (existsSync(unitPath(unit)) && !readFileSync(unitPath(unit), 'utf8').startsWith(MARK)) problems.push(`${unitPath(unit)} was not written by this installer: this machine already runs Learner another way (a checkout is updated with \`bun run deploy\`)`)
@@ -128,7 +131,7 @@ export async function serverProblems(flags: Pick<ServerFlags, 'databaseUrlFile' 
   }
   const port = String(flags.port ?? envFile(SETTINGS).LEARNER_PORT ?? 3010)
   if (!(unitPort() === port && active('learner-api')) && !(await portFree(Number(port)))) problems.push(`port ${port} is taken by another program (ss -ltnp 'sport = :${port}' names it): stop that, or choose another --port`)
-  for (const c of components) problems.push(...(await c.problems?.() ?? []))
+  for (const c of parts(flags)) problems.push(...(await c.problems?.() ?? []))
   return problems
 }
 
@@ -226,7 +229,7 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
       },
     },
   ]
-  const remote = render({ port: Number(port), apiUrl: wanted.LEARNER_PUBLIC_API_URL, growthbook: false })
+  const remote = render({ port: Number(port), apiUrl: wanted.LEARNER_PUBLIC_API_URL })
   if (remote.topology === 'remote') {
     const files = Object.fromEntries(Object.entries(remote.files).filter(([path]) => path.startsWith('nginx/')))
     rest.push({
@@ -290,7 +293,7 @@ async function migrations(url: string | undefined): Promise<number | undefined> 
 /** Bring the server about. Until it is healthy, a failure or a signal puts back what ran before. */
 export async function applyServer(flags: ServerFlags, release: string): Promise<number> {
   lock()
-  await sayCosts()
+  await sayCosts(flags)
   const files = [DB_ENV, SETTINGS, ...UNITS.map(unitPath)].map((path) => ({ path, content: text(path) }))
   const old = linked(), port = unitPort(), releases = new Set(existsSync(OPT) ? readdirSync(OPT) : [])
   const url = envFile(DB_ENV).DATABASE_URL, migrated = await migrations(url)
@@ -325,20 +328,20 @@ export async function applyServer(flags: ServerFlags, release: string): Promise<
 
   const done = await withUndo((signal) => runSteps(serverSteps(flags, release, signal).core, 'apply'), restore)
   if (done) for (const name of readdirSync(OPT)) if (name !== version && versionIn(join(OPT, name)) === name) rmSync(join(OPT, name), { recursive: true }) // about 220 MB each
-  return done + await runSteps(serverSteps(flags, release).rest, 'apply') + await runComponents('apply')
+  return done + await runSteps(serverSteps(flags, release).rest, 'apply') + await runComponents(flags, 'apply')
 }
 
 const componentContext = () => ({ release: linked() ?? CURRENT, env: envFile(SETTINGS) })
 /** What the components still to be installed will take, before anything is changed. */
-async function sayCosts() {
-  for (const c of components) if (c.cost && await runSteps(c.steps(componentContext()), 'check', () => {})) console.log(`${c.name} takes ${c.cost}`)
+async function sayCosts(flags: ServerFlags) {
+  for (const c of parts(flags)) if (c.cost && await runSteps(c.steps(componentContext()), 'check', () => {})) console.log(`${c.name} takes ${c.cost}`)
 }
 
 /** Every component's steps. One that fails is reported at the end: the others, and the server, do not depend on it. */
-async function runComponents(mode: Mode): Promise<number> {
+async function runComponents(flags: ServerFlags, mode: Mode): Promise<number> {
   let pending = 0
   const failed: string[] = []
-  for (const c of components) {
+  for (const c of parts(flags)) {
     try { pending += await runSteps(c.steps(componentContext()), mode) }
     catch (error) { failed.push(`${c.name}: ${(error as Error).message}`) }
   }
@@ -349,8 +352,8 @@ async function runComponents(mode: Mode): Promise<number> {
 /** `--check` and `--dry-run`: every step, none of them run. */
 export async function inspectServer(flags: ServerFlags, release: string, mode: Exclude<Mode, 'apply'>): Promise<number> {
   const { core, rest } = serverSteps(flags, release)
-  await sayCosts()
-  return await runSteps([...core, ...rest], mode) + await runComponents(mode)
+  await sayCosts(flags)
+  return await runSteps([...core, ...rest], mode) + await runComponents(flags, mode)
 }
 
 /** Before other code takes over: no run may be in flight, since it would resume on a changed workflow graph (scripts/deploy.ts does the same). */
@@ -364,9 +367,9 @@ async function quiesce(connectionString: string, signal?: AbortSignal) {
 }
 
 /** What a person still has to do, given the settings as installed. */
-export function afterServer(): string[] {
+export function afterServer(flags: Pick<ServerFlags, 'without'>): string[] {
   const env = envFile(SETTINGS)
-  const remote = render({ port: Number(env.LEARNER_PORT), apiUrl: env.LEARNER_PUBLIC_API_URL, growthbook: false }).topology === 'remote'
+  const remote = render({ port: Number(env.LEARNER_PORT), apiUrl: env.LEARNER_PUBLIC_API_URL }).topology === 'remote'
   return [
     ...(remote ? [
       `nginx is yours to change: copy ${ETC}/nginx/learner-upstream.conf to /etc/nginx/conf.d/ and include ${ETC}/nginx/learner-api.conf in the TLS server block of ${new URL(env.LEARNER_PUBLIC_API_URL!).host}. Then ${env.LEARNER_PUBLIC_API_URL}/api/health answers.`,
@@ -374,7 +377,7 @@ export function afterServer(): string[] {
     `Web app: http://127.0.0.1:${env.LEARNER_PORT}/learner/ is served, but it has no sign-in of its own, so it shows no data until a login gate in front of it adds the admin's key (deploy/nginx/learner.conf, --gate-key). Do not publish it without one.`,
     `Approve a client that shows a code: sudo ${CURRENT}/install approve CODE`,
     ...(env.LEARNER_SCHEDULES_ENABLED === 'true' ? ['Background grading calls the Codex or Claude CLI as the server\'s user: install it and sign in there.'] : ['Background grading is off (--schedules on turns it on; it spends the server user\'s Codex or Claude quota). Live feedback from the hook works without it.']),
-    ...components.flatMap((c) => c.after?.(env) ?? []),
+    ...parts(flags).flatMap((c) => c.after?.(env) ?? []),
   ]
 }
 

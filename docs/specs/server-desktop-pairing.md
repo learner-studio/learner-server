@@ -18,7 +18,8 @@ every other server URL.
 Why remote web and GrowthBook are opt-in, not rendered: the Learner has no
 human sign-in of its own (the dev box's `/learner/` rides biztools' gate,
 `deploy/nginx/learner.conf`), and a fresh GrowthBook gives its owner account
-to the first visitor. Publishing either for a stranger without a gate makes
+to the first visitor (the server install claims it, but anyone who reaches the
+page can still register a sign-in). Publishing either for a stranger without a gate makes
 it world-admin. GrowthBook also cannot live under a subpath without the
 root-level aliases and header map this box uses; a stranger's install gets
 its own origin or nothing. The dev box keeps its existing, gated URLs by
@@ -78,22 +79,19 @@ forwarded-header inference.
 
 `./install.sh` (ALL-276) is the guided install of a whole server and its clients;
 it runs from the standalone build and writes the same endpoint keys. The script
-below only renders the endpoint configuration, and is what adds GrowthBook.
+below only renders the endpoint configuration. GrowthBook comes with the server
+install (`scripts/components/growthbook.ts`): Docker containers on loopback, the owner
+account claimed, a read-only key in `learner.env`.
 
-`bun scripts/install.ts --api-url URL [--growthbook] [--out DIR]` renders,
+`bun scripts/install.ts --api-url URL [--out DIR]` renders,
 into `--out` (default `./install-out`, never `/tmp`), and changes nothing:
 
 - `learner.env.fragment` with the endpoint keys (merged by hand or by
   `--apply` into `/etc/learner/learner.env`, never touching other keys);
-- `deploy/growthbook/docker-compose.yml` + `growthbook.env`
-  (`growthbook/growthbook` pinned image, ports bound to 127.0.0.1,
-  `APP_ORIGIN`/`API_HOST` from the same values as the env fragment), when
-  `--growthbook`;
 - remote: `nginx-learner-api.conf`, a copy of the shipped
   `deploy/nginx/learner-api.conf` (machine routes only, no human gate).
 
-`--apply` writes the env fragment and starts GrowthBook; it refuses if a
-GrowthBook already listens on the ports. Key minting is a separate,
+`--apply` writes the env fragment. Key minting is a separate,
 explicit `mint-api-key.ts` step.
 
 Not in this round, stated plainly: a macOS user-mode install of the server
@@ -126,8 +124,7 @@ for a Mac is the next piece.
     and stored, during an upload and between heartbeats.
   - the test device is revoked at teardown and the revoke is VERIFIED through
     the API: the old key gets 401 and `revokeTestDevice` answers `false`.
-- **Installer render test:** output for both topologies; the env fragment and
-  compose env agree; the remote snippet is byte-identical to the shipped file.
+- **Installer render test:** output for both topologies; the remote snippet is byte-identical to the shipped file.
 - Every new test gets an adversarial review with mutations before merge.
   Round 1: 27 mutations, 7 survived; each survivor now has the check above,
   and the two must-fix ones (nginx catch-all, revoke) were re-run and caught.
