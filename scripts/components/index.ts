@@ -40,6 +40,10 @@ export interface Component {
 
 export const components: readonly Component[] = [hindsight, growthbook]
 export const partId = (c: Component) => c.name.toLowerCase()
-/** The `--without-<id>` flags, for parseArgs, and the ids they name. */
-export const withoutOptions = Object.fromEntries(components.map((c) => [`without-${partId(c)}`, { type: 'boolean' }])) as Record<`without-${string}`, { type: 'boolean' }>
-export const leftOut = (flags: Record<string, unknown>) => components.map(partId).filter((id) => flags[`without-${id}`])
+/** The `--without-<id>` and `--with-<id>` flags, for parseArgs. */
+export const partOptions = Object.fromEntries(components.flatMap((c) => [`without-${partId(c)}`, `with-${partId(c)}`]).map((name) => [name, { type: 'boolean' }])) as Record<`without-${string}` | `with-${string}`, { type: 'boolean' }>
+/** The ids left out: by a flag, or `before` (LEFT_OUT on the server) unless a flag asks for the part now. */
+export const leftOut = (flags: Record<string, unknown>, before: readonly string[] = []) => components.map(partId).filter((id) => {
+  if (flags[`without-${id}`] && flags[`with-${id}`]) throw new Error(`--with-${id} and --without-${id} exclude each other`)
+  return flags[`without-${id}`] || (before.includes(id) && !flags[`with-${id}`])
+})

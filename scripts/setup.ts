@@ -16,8 +16,8 @@ import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { DOCKER_ELSEWHERE, dockerDetail, dockerPackages, installDocker } from './components/docker.js'
-import { ETC, SETTINGS, envFile, portFree } from './components/host.js'
-import { components, leftOut, partId, withoutOptions } from './components/index.js'
+import { ETC, SETTINGS, envFile, portFree, words } from './components/host.js'
+import { components, leftOut, partId, partOptions } from './components/index.js'
 import { buildRelease, releaseDir, sourceVersion, versionIn, type Target } from './release.js'
 import { asLines, describe, read, run, runSteps, sendOutputTo, sh, type Mode, type State, type Step } from './steps.js'
 
@@ -33,7 +33,8 @@ const HELP = `./install.sh                 asks; every answer also has a flag:
   --web-url URL                local, ssh: the web app's URL behind your login gate, <origin>/learner
   --port N  --run-as USER  --database-url-file FILE  --schedules on|off  --gate-key  --without-growthbook  --without-hindsight
                                local, ssh: see scripts/install.ts. FILE is on the server's machine.
-                               --run-as and --gate-key are for Linux
+                               --run-as and --gate-key are for Linux. A part left out stays so on later runs, until
+                               --with-growthbook or --with-hindsight
   --release-dir DIR            local, ssh: install this release (scripts/release.ts made it) instead of building one
   --hook claude,agy|none       live feedback in Claude Code / Antigravity CLI on this machine
   --uploader yes|no            send this machine's Claude and Codex sessions to a server elsewhere
@@ -60,10 +61,10 @@ const shellQuote = (arg: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(arg) ? arg 
 export const OPTIONS = {
   server: { type: 'string' }, 'ssh-host': { type: 'string' }, 'server-url': { type: 'string' }, 'admin-email': { type: 'string' }, 'public-url': { type: 'string' },
   'web-url': { type: 'string' }, port: { type: 'string' }, 'run-as': { type: 'string' }, 'database-url-file': { type: 'string' }, schedules: { type: 'string' },
-  'gate-key': { type: 'boolean' }, ...withoutOptions, 'release-dir': { type: 'string' }, hook: { type: 'string' }, uploader: { type: 'string' }, 'client-id': { type: 'string' },
+  'gate-key': { type: 'boolean' }, ...partOptions, 'release-dir': { type: 'string' }, hook: { type: 'string' }, uploader: { type: 'string' }, 'client-id': { type: 'string' },
   yes: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, check: { type: 'boolean' }, json: { type: 'boolean' }, 'approve-code': { type: 'string' }, help: { type: 'boolean' },
 } as const
-type Flags = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>['values']
+type Flags = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>['values'] & Partial<Record<`with-${string}` | `without-${string}`, boolean>>
 
 /** The optional parts this setup can put on that server. */
 const offered = (f: Flags, platform: NodeJS.Platform = process.platform) => (f.server === 'ssh' || (f.server === 'local' && platform !== 'darwin') ? components : [])
@@ -82,7 +83,7 @@ export function conflict(f: Flags, platform: NodeJS.Platform = process.platform)
   return oneOf('server', ['local', 'ssh', 'existing', 'skip']) ?? oneOf('uploader', ['yes', 'no']) ?? oneOf('schedules', ['on', 'off'])
     ?? (hooks.some((h) => h !== 'claude' && h !== 'agy') ? '--hook takes claude, agy or none (Codex: its hook has no installer yet)' : undefined)
     ?? (f.server === 'local' && platform === 'darwin' && (f['run-as'] || f['gate-key']) ? '--run-as and --gate-key are for a server on Linux: on a Mac it runs as you, without nginx' : undefined)
-    ?? (f.schedules === 'on' && (f.server === 'local' || f.server === 'ssh') && !canGrade(f, platform) ? `background grading needs Hindsight, which finds its evidence: ${leftOut(f).includes('hindsight') ? 'keep Hindsight (without --without-hindsight), or turn grading off (--schedules off)' : 'this server cannot have it yet, so turn grading off (--schedules off)'}` : undefined)
+    ?? (f.schedules === 'on' && (f.server === 'local' || f.server === 'ssh') && !canGrade(f, platform) ? `background grading needs Hindsight, which finds its evidence: ${leftOut(f).includes('hindsight') ? 'keep Hindsight (--with-hindsight, not --without-hindsight), or turn grading off (--schedules off)' : 'this server cannot have it yet, so turn grading off (--schedules off)'}` : undefined)
     ?? (f.server === 'ssh' && !f['ssh-host'] ? '--server ssh needs --ssh-host' : undefined)
     ?? (f['approve-code'] !== undefined && !/^[A-Za-z0-9][A-Za-z0-9-]{3,31}$/.test(f['approve-code']) ? '--approve-code takes the code that the client shows' : undefined)
     ?? (f['approve-code'] && f.server !== 'local' && f.server !== 'ssh' ? '--approve-code is for a server that this setup installed (--server local or ssh): elsewhere the server\'s admin approves the code in its web app' : undefined)
@@ -156,7 +157,7 @@ const PROBE = `echo "os=$(uname -s)"; echo "arch=$(uname -m)"; echo "uid=$(id -u
 has() { for d in "$1"/*; do [ -f "$d/VERSION" ] && printf '%s ' "$(basename "$d")"; done; }
 echo "installed=$(has /opt/learner)"; echo "staged=$(has "$HOME/.cache/learner")"; [ -e /opt/learner/current ] && echo current=1
 [ -S /run/postgresql/.s.PGSQL.5432 ] && echo postgres=1
-command -v docker >/dev/null && echo docker=1; (. /etc/os-release && echo "distro=$ID" && echo "release=$VERSION_ID")
+echo "leftout=$(cat /etc/learner/left-out 2>/dev/null | tr '\\n' ' ')"; command -v docker >/dev/null && echo docker=1; (. /etc/os-release && echo "distro=$ID" && echo "release=$VERSION_ID")
 [ -f /etc/systemd/system/learner-api.service ] && case "$(head -n 1 /etc/systemd/system/learner-api.service)" in "# Written by the Learner installer"*) ;; *) echo foreign=1;; esac; true`
 
 /** Look at the machine (reads only). `host` undefined: this one. Host keys are checked as your ssh config says. */
@@ -211,7 +212,7 @@ async function serverSteps(f: Flags, m: Machine): Promise<PlanStep[]> {
   const from = await source(f, mac ? 'bun-darwin-arm64' : m.facts.arch === 'aarch64' ? 'bun-linux-arm64' : 'bun-linux-x64')
   const has = (where: 'installed' | 'staged') => (m.facts[where] ?? '').split(' ').includes(from.version)
   const there = () => (f.server === 'local' ? from.dir : `${m.facts.home}/.cache/learner/${from.version}`)
-  const args = [...SERVER_FLAGS.flatMap((name) => (f[name] ? [`--${name}`, f[name]] : [])), ...(f['gate-key'] ? ['--gate-key'] : []), ...leftOut(f).map((id) => `--without-${id}`)]
+  const args = [...SERVER_FLAGS.flatMap((name) => (f[name] ? [`--${name}`, f[name]] : [])), ...(f['gate-key'] ? ['--gate-key'] : []), ...leftOut(f).map((id) => `--without-${id}`), ...components.map((c) => `with-${partId(c)}` as const).filter((name) => f[name]).map((name) => `--${name}`)]
   const installed = () => `${m.releases}/${from.version}/install`
   const steps: PlanStep[] = []
   if (from.get) steps.push({
@@ -396,11 +397,19 @@ async function plan(f: Flags, interactive: boolean): Promise<PlanStep[]> {
   if (wrong) fail(wrong)
   for (const name of ['public-url', 'server-url'] as const) if (f[name]?.startsWith('http:') && !/^http:\/\/(127\.|localhost|\[::1\])/.test(f[name])) say(`Warning: ${f[name]} is not encrypted: keys and sessions can be read on the way unless the network itself is (a VPN).`)
   if (f.server === 'ssh' && !serverUrl(f)) say(`Without a public URL only ${f['ssh-host']} itself can reach the server.`)
+  const m = f.server === 'local' || f.server === 'ssh' ? machine(f['ssh-host'], interactive) : undefined
+  const before = words(m?.facts.leftout), without = leftOut(f, before)
+  for (const c of offered(f)) if (before.includes(partId(c)) && !f[`without-${partId(c)}`]) {
+    const stays = without.includes(partId(c))
+    if (stays) f[`without-${partId(c)}`] = true
+    say(stays ? `${c.name} stays left out, as this server was set up. --with-${partId(c)} installs it.` : `This server was set up without ${c.name}. It is installed now.`)
+  }
+  const late = conflict(f) // with what the server remembers
+  if (late) fail(late)
   if ((f.server === 'local' || f.server === 'ssh') && !canGrade(f)) {
     f.schedules = 'off' // said to the installer too: a server from before may have it on
     say('Background grading is off on this server: it needs Hindsight. Live feedback works without it.')
   }
-  const m = f.server === 'local' || f.server === 'ssh' ? machine(f['ssh-host'], interactive) : undefined
   const server = m ? await serverSteps(f, m) : [], here = clientSteps(f, m, interactive)
   // Compiled, everything is inside, and only what stays on this machine needs a lasting place.
   const first = COMPILED ? [] : here.length || (m && !f['release-dir']) ? [dependencies] : []
@@ -424,6 +433,7 @@ async function json(argv: string[]) {
   const result = (ok: boolean, problem: string | null) => print({ event: 'result', ok, serverUrl: (f && serverUrl(f)) ?? null, problem })
   try {
     f = parseArgs({ args: argv, options: OPTIONS }).values
+    for (const id of components.map(partId)) if (!f[`without-${id}`]) f[`with-${id}`] = true // its person sees a switch for each part
     if (f.check || (!planning && !f.yes && !f['approve-code'])) fail('--json goes with --dry-run, --yes or --approve-code')
     if (planning) {
       const notes: string[] = [], steps: object[] = []

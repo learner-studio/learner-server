@@ -178,7 +178,8 @@ web app at `<web>/device` (device authorization; no key is ever copied by hand).
 loopback (:3200 and :3201), with its owner account already claimed; the owner's
 sign-in is in `/etc/learner/growthbook/owner.env`. Where Docker is missing, the plan
 installs it first (Debian 13, Ubuntu 22.04 and later: the distribution's packages).
-`--without-growthbook` skips both. The new GrowthBook is empty: the Speaking Coach
+`--without-growthbook` skips both, on later runs too, until `--with-growthbook` (it removes
+nothing that is installed). The new GrowthBook is empty: the Speaking Coach
 experiment is not in it, so `getSpeakingCoachDesign` answers 503 there.
 
 A remote install publishes no web UI or GrowthBook until you put them behind

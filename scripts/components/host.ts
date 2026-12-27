@@ -11,6 +11,9 @@ import { read, sh } from '../steps.js'
 
 /** Settings and keys; on a Mac (server-install-macos.ts) everything the server has. */
 export const ETC = process.platform === 'darwin' ? join(homedir(), 'Library/Application Support/Learner') : '/etc/learner', SETTINGS = `${ETC}/learner.env`
+/** The parts this server was set up without, an id per line, for later runs. Not a secret: setup.ts reads it before it is root. */
+export const LEFT_OUT = `${ETC}/left-out`
+export const words = (list = '') => list.split(/\s+/).filter(Boolean)
 /** The first line of every unit this installer writes; it never replaces one without it. */
 export const MARK = '# Written by the Learner installer (scripts/server-install.ts); run it again instead of editing this file.'
 

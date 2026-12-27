@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { conflict } from './setup.js'
 import { growthbook } from './components/growthbook.js'
+import { leftOut } from './components/index.js'
 import { parseEnv, portFree } from './components/host.js'
 import { settings, unitFile } from './server-install.js'
 import { asLines, runSteps, withUndo } from './steps.js'
@@ -52,7 +53,7 @@ describe('--json: what the app reads', () => {
   const dir = mkdtempSync(join(tmpdir(), 'setup-json-')), bin = join(dir, 'bin'), state = join(dir, 'state'), release = join(dir, 'release')
   for (const d of [bin, state, release]) mkdirSync(d)
   writeFileSync(join(release, 'VERSION'), 'v1\n')
-  const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\ndistro=debian\\nrelease=13\\n'; [ -e "${state}/nodocker" ] || echo docker=1; ${extra}`
+  const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\ndistro=debian\\nrelease=13\\n'; [ -e "${state}/nodocker" ] || echo docker=1; [ -e "${state}/leftout" ] && echo leftout=growthbook; ${extra}`
   writeFileSync(join(bin, 'ssh'), `#!/bin/bash
 echo "$*" >> "${state}/asked"
 case "\${*: -1}" in
@@ -100,6 +101,18 @@ esac
     expect(setup(...ssh, '--yes').lines).toContainEqual({ event: 'step', id: 'docker', state: 'done', message: '' })
     expect(existsSync(join(state, 'nodocker'))).toBe(false)
     rmSync(join(state, 'v1'))
+  })
+
+  test('a part left out before stays out until a flag, or the app, whose person sees its switch, asks for it', () => {
+    writeFileSync(join(state, 'leftout'), '')
+    const r = Bun.spawnSync([process.execPath, join(import.meta.dir, 'setup.ts'), '--dry-run', ...ssh], { stdin: 'ignore', env: { ...process.env, HOME: dir, PATH: `${bin}:${process.env.PATH}` } })
+    expect(r.stdout.toString()).toContain('GrowthBook stays left out')
+    expect(r.stdout.toString()).not.toContain('GrowthBook (')
+    expect(setup('--dry-run', ...ssh).lines[0]).toMatchObject({ ok: true, notes: expect.arrayContaining(['This server was set up without GrowthBook. It is installed now.']) })
+    rmSync(join(state, 'leftout'))
+    expect(leftOut({}, ['growthbook'])).toEqual(['growthbook'])
+    expect(leftOut({ 'with-growthbook': true, 'without-hindsight': true }, ['growthbook'])).toEqual(['hindsight'])
+    expect(() => leftOut({ 'with-growthbook': true, 'without-growthbook': true })).toThrow('exclude each other')
   })
 
   test('a plan that cannot be made says why: answers that do not fit, an unknown flag, a host that refuses', () => {
