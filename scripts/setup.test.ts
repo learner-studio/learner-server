@@ -5,6 +5,8 @@ import { type AddressInfo, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { conflict } from './setup.js'
+import { growthbook } from './components/growthbook.js'
+import { leftOut } from './components/index.js'
 import { parseEnv, portFree } from './components/host.js'
 import { settings, unitFile } from './server-install.js'
 import { asLines, runSteps, withUndo } from './steps.js'
@@ -24,6 +26,7 @@ describe('setup: which answers work together', () => {
     ['another user for a server on macOS', { server: 'local', 'admin-email': admin, 'run-as': 'ada' }, 'darwin', 'it runs as you'],
     ['a client of an SSH server with no URL', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin, hook: 'claude' }, 'linux', '--public-url'],
     ['an uploader beside its own server', { server: 'local', 'admin-email': admin, uploader: 'yes' }, 'linux', 'another machine'],
+    ['grading without Hindsight', { server: 'local', 'admin-email': admin, schedules: 'on', 'without-hindsight': true }, 'linux', 'keep Hindsight'],
     ['a hook without a server', { server: 'skip', hook: 'claude' }, 'linux', 'needs a server'],
     ['an ssh option as the host', { server: 'ssh', 'ssh-host': '-oProxyCommand=x', 'admin-email': admin }, 'linux', 'host name'],
     ['a URL with a password', { server: 'existing', 'server-url': 'https://a:b@h/x' }, 'linux', 'without credentials'],
@@ -53,11 +56,12 @@ describe('--json: what the app reads', () => {
   const dir = mkdtempSync(join(tmpdir(), 'setup-json-')), bin = join(dir, 'bin'), state = join(dir, 'state'), release = join(dir, 'release')
   for (const d of [bin, state, release]) mkdirSync(d)
   writeFileSync(join(release, 'VERSION'), 'v1\n')
-  const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\ndocker=1\\n'; ${extra}`
+  const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\ndistro=debian\\nrelease=13\\n'; [ -e "${state}/nodocker" ] || echo docker=1; [ -e "${state}/leftout" ] && printf 'leftout=growthbook\\nparts=hindsight growthbook\\n'; ${extra}`
   writeFileSync(join(bin, 'ssh'), `#!/bin/bash
 echo "$*" >> "${state}/asked"
 case "\${*: -1}" in
   'sh -s') cat >/dev/null; [ -e "${state}/unknown" ] && { echo 'Host key verification failed.' >&2; exit 255; }; ${facts(`[ -e "${state}/v1" ] && echo 'installed=v1 '; true`)} ;;
+  *'install -y -q --no-remove'*docker.io*) rm "${state}/nodocker" ;;
   *tar*) cat >/dev/null ;;
   *'server --admin-email'*--check) [ -e "${state}/v1" ] ;;
   *'server --admin-email'*) echo 'two\nlines' ; if [ -e "${state}/broken" ]; then echo 'noise' >&2; echo 'install: port 3010 is taken' >&2; exit 1; fi; touch "${state}/v1" ;;
@@ -77,7 +81,7 @@ esac
   test('the plan is one object: each step by id, and what to know before agreeing', () => {
     const { code, lines: [plan, ...rest] } = setup('--dry-run', ...ssh, '--public-url', 'http://learner.example.org/api', '--hook', 'claude,agy', '--uploader', 'yes')
     expect(rest).toEqual([])
-    expect(plan).toMatchObject({ ok: true, notes: [expect.stringContaining('not encrypted')] })
+    expect(plan).toMatchObject({ ok: true, notes: [expect.stringContaining('not encrypted')], grading: { requires: ['hindsight'] } })
     expect(plan.steps.map((s: { id: string }) => s.id)).toEqual(['dependencies', 'copy', 'server', 'reach', 'pair', 'uploader', 'hook-claude', 'hook-agy'])
     for (const step of plan.steps) expect(Object.keys(step)).toEqual(['id', 'title', 'detail'])
     expect(code).toBe(0)
@@ -90,11 +94,39 @@ esac
     expect(detail).not.toContain('Hindsight')
   })
 
+  test('a machine without Docker: installing it is a step of the plan, before the server; without GrowthBook neither is in it', () => {
+    writeFileSync(join(state, 'nodocker'), '')
+    const plan = (...args: string[]) => setup('--dry-run', ...ssh, ...args).lines[0].steps.filter((s: { id: string }) => s.id === 'docker' || s.id === 'server')
+    const [docker, server] = plan()
+    expect([docker.id, docker.detail, server.detail]).toEqual(['docker', expect.stringContaining('docker.io, docker-cli, docker-compose'), expect.stringContaining(`GrowthBook (${growthbook.cost})`)])
+    expect(plan('--without-growthbook')).toEqual([{ ...server, detail: expect.not.stringContaining('GrowthBook') }])
+    expect(existsSync(join(state, 'nodocker'))).toBe(true)
+    expect(setup(...ssh, '--yes').lines).toContainEqual({ event: 'step', id: 'docker', state: 'done', message: '' })
+    expect(existsSync(join(state, 'nodocker'))).toBe(false)
+    rmSync(join(state, 'v1'))
+  })
+
+  test('a part left out before stays out until a flag asks for it, and the plan says what the server has of each', () => {
+    writeFileSync(join(state, 'leftout'), '')
+    const r = Bun.spawnSync([process.execPath, join(import.meta.dir, 'setup.ts'), '--dry-run', ...ssh], { stdin: 'ignore', env: { ...process.env, HOME: dir, PATH: `${bin}:${process.env.PATH}` } })
+    expect(r.stdout.toString()).toContain('GrowthBook stays left out')
+    expect(r.stdout.toString()).not.toContain('GrowthBook (')
+    const again = setup('--dry-run', ...ssh).lines[0]
+    expect(again.notes).toContainEqual(expect.stringContaining('GrowthBook stays left out'))
+    expect(again.parts.map((p: { id: string; state: string }) => [p.id, p.state])).toEqual([['hindsight', 'installed'], ['growthbook', 'leftOut']])
+    expect(setup('--dry-run', ...ssh, '--with-growthbook').lines[0]).toMatchObject({ ok: true, notes: expect.arrayContaining(['This server was set up without GrowthBook. It is installed now.']) })
+    rmSync(join(state, 'leftout'))
+    expect(leftOut({}, ['growthbook'])).toEqual(['growthbook'])
+    expect(leftOut({ 'with-growthbook': true, 'without-hindsight': true }, ['growthbook'])).toEqual(['hindsight'])
+    expect(() => leftOut({ 'with-growthbook': true, 'without-growthbook': true })).toThrow('exclude each other')
+  })
+
   test('a plan that cannot be made says why: answers that do not fit, an unknown flag, a host that refuses', () => {
     writeFileSync(join(state, 'unknown'), '')
     for (const [args, problem] of [[['--server', 'ssh'], '--ssh-host'], [['--nope'], 'nope'], [ssh, 'Host key verification failed']] as const) {
       const { code, lines } = setup('--dry-run', ...args)
-      expect(lines).toEqual([{ ok: false, problem: expect.stringContaining(problem), parts: args[0] === '--nope' ? [] : [expect.objectContaining({ id: 'hindsight' }), expect.objectContaining({ id: 'growthbook' })] }])
+      const known = args[0] !== '--nope'
+      expect(lines).toEqual([{ ok: false, problem: expect.stringContaining(problem), grading: { requires: ['hindsight'] }, unavailable: [], needs: known ? expect.arrayContaining(['Postgres 17']) : [], base: known ? expect.objectContaining({ name: 'API, worker and web app' }) : null, parts: args[0] === '--nope' ? [] : [expect.objectContaining({ id: 'hindsight' }), expect.objectContaining({ id: 'growthbook' })] }])
       expect(code).toBe(1)
     }
     rmSync(join(state, 'unknown'))

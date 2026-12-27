@@ -66,7 +66,9 @@ The pages are `apps/web/src/pages/app/Setup.tsx`, shown in the app only. One cho
 - The app contains no installer logic. For a server it installs it calls `learner-setup`
   (`$LEARNER_SETUP_BIN`, else beside the app's executable) with the flags of `./install.sh --help`:
   - `--json --dry-run <flags>`: the review. One JSON object: `{"ok":true,"steps":[{"id","title","detail"}],"notes":[]}`
-    or `{"ok":false,"problem"}`.
+    or `{"ok":false,"problem"}`. Both have `"parts":[{"id","name","cost","without"}]`: the optional parts
+    that server can have. The details screen asks for them with only `--server`, and shows each as a
+    switch, on by default; one that is off is passed as `--without-<id>`, and with `--json` the others count as asked for.
   - `--json --yes <flags>`: the install. One JSON object per line: `{"event":"step","id","state":"start|done|failed","message"}`,
     `{"event":"log","line"}`, and last `{"event":"result","ok","serverUrl","problem"}`.
   - `--approve-code CODE <flags>`: approves this app's own code on the server it installed. Exit 0, or
@@ -74,7 +76,7 @@ The pages are `apps/web/src/pages/app/Setup.tsx`, shown in the app only. One cho
 - It always passes `--hook none --uploader no`: the app runs both itself after pairing, with its
   own device key. For a server that already runs it calls no setup at all.
 - The server can go on this computer too: a Linux machine, or a Mac with Apple silicon (there
-  without Hindsight and GrowthBook, and the wizard says so).
+  with the optional parts the setup tool offers for a Mac, if any).
 - On a Mac whose bundle carries the helper, "Coaching while you talk" switches its `coach`
   feature on or off, once, when paired. A build without the helper shows the choice disabled.
 

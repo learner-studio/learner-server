@@ -27,7 +27,7 @@ export class LearnerDesktopHabitsStore {
         e.breached30s ? 1 : 0, e.breached60s ? 1 : 0, e.wasRewarded ? 1 : 0, JSON.stringify({ ...e.metadata, client_id: clientId })]
       const start = params.length
       params.push(...row)
-      return `(${row.map((_, i) => `$${start + i + 1}${cols[i] === 'metadata' ? '::jsonb' : cols[i] === 'timestamp' ? '::timestamptz' : ''}`).join(', ')})`
+      return `(${row.map((_, i) => `$${start + i + 1}${cols[i] === 'metadata' ? '::text::jsonb' : cols[i] === 'timestamp' ? '::timestamptz' : ''}`).join(', ')})`
     })
     const result = await this.query(
       `insert into habit_events (${cols.map((c) => `"${c}"`).join(', ')}) values ${tuples.join(', ')} on conflict (event_id) do nothing returning event_id`,

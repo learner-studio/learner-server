@@ -66,7 +66,7 @@ export async function wizardChecks({ check, newApp, admin, decide, device, base,
   const same = (a: unknown, b: unknown, what: string) => must(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`)
 
   const ssh = launch('wizard-ssh')
-  const FLAGS = ['--server', 'ssh', '--ssh-host', 'me@server.example.org', '--admin-email', 'admin@example.org', '--public-url', base, '--schedules', 'on', '--hook', 'none', '--uploader', 'no']
+  const FLAGS = ['--server', 'ssh', '--ssh-host', 'me@server.example.org', '--admin-email', 'admin@example.org', '--public-url', base, '--schedules', 'on', '--hook', 'none', '--uploader', 'no', '--without-growthbook']
   await check('first launch opens the wizard with "over SSH" chosen; a missing answer is told, not taken', async () => {
     await ssh.app.open()
     await ssh.at('server')
@@ -74,7 +74,7 @@ export async function wizardChecks({ check, newApp, admin, decide, device, base,
     await ssh.shot('1-server')
     await ssh.click('setup-next')
     await ssh.at('details')
-    must(/Hindsight.*GrowthBook/.test(await ssh.app.run(`${FIND} return $('setup-includes').textContent`) as string), 'the screen does not say what the install includes')
+    await until('the optional part and its cost', 10_000, () => ssh.app.run(`return document.body.textContent.includes('Takes about 4 GB of Docker images')`))
     await ssh.click('setup-next')
     const s = await ssh.wait('the missing SSH host', (s) => s.error)
     must(s.screen === 'details' && /SSH host/.test(s.error), JSON.stringify(s))
@@ -85,6 +85,7 @@ export async function wizardChecks({ check, newApp, admin, decide, device, base,
     await ssh.type('setup-admin-email', 'admin@example.org')
     await ssh.type('setup-public-url', base)
     await ssh.click('Grade past sessions in the background')
+    await ssh.click('GrowthBook')
     await ssh.shot('2-details')
     await ssh.click('setup-next')
     await ssh.at('machine')
@@ -202,7 +203,7 @@ export async function wizardChecks({ check, newApp, admin, decide, device, base,
     await local.wait('the plan', (s) => s.screen === 'review' && s.work === 'ready')
     await local.click('setup-next')
     await local.paired()
-    same(local.lines('calls.jsonl')[1], ['--json', '--yes', '--server', 'local', '--admin-email', 'admin@example.org', '--schedules', 'off', '--hook', 'none', '--uploader', 'no'], 'the install\'s flags')
+    same(local.lines('calls.jsonl').find((c) => c[1] === '--yes'), ['--json', '--yes', '--server', 'local', '--admin-email', 'admin@example.org', '--schedules', 'off', '--hook', 'none', '--uploader', 'no'], 'the install\'s flags')
     return 'paired, 1 live key'
   })
   await local.app.close()

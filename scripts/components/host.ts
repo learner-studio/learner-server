@@ -11,6 +11,9 @@ import { read, sh } from '../steps.js'
 
 /** Settings and keys; on a Mac (server-install-macos.ts) everything the server has. */
 export const ETC = process.platform === 'darwin' ? join(homedir(), 'Library/Application Support/Learner') : '/etc/learner', SETTINGS = `${ETC}/learner.env`
+/** The parts this server was set up without, an id per line, for later runs. Not a secret: setup.ts reads it before it is root. */
+export const LEFT_OUT = `${ETC}/left-out`
+export const words = (list = '') => list.split(/\s+/).filter(Boolean)
 /** The first line of every unit this installer writes; it never replaces one without it. */
 export const MARK = '# Written by the Learner installer (scripts/server-install.ts); run it again instead of editing this file.'
 
@@ -37,6 +40,9 @@ export async function until(what: string, probe: () => boolean | Promise<boolean
 /** SQL as this machine's `postgres` superuser. It goes to stdin, so it may hold a secret. */
 export const psql = (sql: string, database = 'postgres') => read(['runuser', '-u', 'postgres', '--', 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-Atq', '-d', database], { input: sql, cwd: '/' })
 export const sqlOk = (sql: string, database?: string) => { const r = psql(sql, database); if (r.code !== 0) throw new Error(`psql: ${r.err}`); return r.out }
+
+/** Is this LEARNER_HABITS_DATABASE_URL the one the installer made (habits.ts)? */
+export const ownHabits = (url = '') => /^postgres:\/\/learner_habits:[0-9a-f]+@127\.0\.0\.1:5432\/habits$/.test(url)
 
 /** Set or replace only `keys` in an env file's text; every other line stays byte for byte. */
 export function mergeEnv(text: string, env: Record<string, string>): string {

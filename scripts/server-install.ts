@@ -14,8 +14,9 @@ import { chownSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, re
 import { dirname, join } from 'node:path'
 import { createLearnerClient, RpcError, type RpcName } from '@learner/contract'
 import { Client } from 'pg'
-import { active, alone, envFile, ETC, MARK, mergeEnv, parseEnv, portFree, psql, SETTINGS, sqlOk, startedAt, systemctl, text, unitPath, until, writeSecret } from './components/host.js'
+import { active, alone, envFile, ETC, LEFT_OUT, MARK, mergeEnv, parseEnv, portFree, psql, SETTINGS, sqlOk, startedAt, systemctl, text, unitPath, until, writeSecret } from './components/host.js'
 import { components, partId } from './components/index.js'
+import { habitsSettings, habitsSteps } from './habits.js'
 import { render } from './install.js'
 import { versionIn } from './release.js'
 import { type Mode, read, runSteps, sh, type Step, withUndo } from './steps.js'
@@ -147,7 +148,7 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
   const { home } = account(user)
   // The key is for the person installing (their hook reads it), whoever the server runs as; run as plain root, it stays whose it is.
   const owner = account(process.env.SUDO_USER ?? (existsSync(KEY_FILE) ? String(statSync(KEY_FILE).uid) : user))
-  const wanted = settings(flags, envFile(SETTINGS), home)
+  const wanted = { ...settings(flags, envFile(SETTINGS), home), ...habitsSettings(envFile(SETTINGS), envFile(DB_ENV).DATABASE_URL, Boolean(flags.databaseUrlFile)) }
   const port = wanted.LEARNER_PORT!
   const target = `${OPT}/${version}`
   const units = UNITS.map((unit) => ({ unit, path: unitPath(unit), text: unitFile(unit, { user, home, port, version }) }))
@@ -216,7 +217,14 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
       },
     },
   ]
+  const without = (flags.without ?? []).map((id) => `${id}\n`).join('')
   const rest: Step[] = [
+    ...habitsSteps(wanted.LEARNER_HABITS_DATABASE_URL ?? envFile(SETTINGS).LEARNER_HABITS_DATABASE_URL, release, sqlOk),
+    ...(without || existsSync(LEFT_OUT) ? [{
+      title: `left out, now and on later runs: ${flags.without?.join(', ') || 'nothing'} (${LEFT_OUT})`,
+      ok: () => text(LEFT_OUT) === without,
+      run: () => { if (without) writeFileSync(LEFT_OUT, without, { mode: 0o644 }); else rmSync(LEFT_OUT) },
+    }] : []),
     {
       title: `the admin's key in ${KEY_FILE}, readable by ${owner.name}`,
       ok: async () => {
