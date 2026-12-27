@@ -9,6 +9,7 @@ mod chats;
 mod core;
 mod feed;
 mod helpers;
+mod native;
 mod pairing;
 mod pikku;
 mod platform;
@@ -111,7 +112,9 @@ pub fn run() {
                 let _ = w.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![view, start_pairing, open_notification, web_session, wizard_view, wizard_next, wizard_do])
+        .invoke_handler(tauri::generate_handler![
+            view, start_pairing, open_notification, web_session, wizard_view, wizard_next, wizard_do, native::native_status, native::native_command
+        ])
         .manage(Core::new(store))
         .setup(move |app| {
             if !alone {
@@ -134,6 +137,7 @@ pub fn run() {
                     _ => {}
                 })
                 .build(app)?;
+            native::start(core.store.clone());
             core.wizard_resume();
             std::thread::spawn(move || {
                 core.run(move |v| {

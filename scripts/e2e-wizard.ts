@@ -55,6 +55,8 @@ export async function wizardChecks({ check, newApp, admin, decide, device, base,
     const paired = async () => {
       await app.until('paired, ok, green, on the main view', 90_000, (v) => v.pair === 'paired' && v.pairingState === 'ok' && v.health === 'green')
       must((await wait('the main view', (s) => s.home)).screen === 'done', 'the wizard is still open')
+      // The page's own session, opened by Rust with the device key: the header names the device.
+      await until(`${name}: the page to sign in`, 30_000, () => app.run(`${FIND} return $('learner-header')?.textContent.includes(arguments[0])`, name))
       const d = await until('the device on the server', 30_000, () => device(name))
       must(d.liveKeys === 1, `${d.liveKeys} live keys`)
     }

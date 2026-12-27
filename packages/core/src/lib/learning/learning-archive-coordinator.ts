@@ -59,6 +59,7 @@ const LANES={
   index:{stateTable:'learning_index_admission',receiptTable:'learning_index_notifications',workflowName:'learningSemanticIndexWorkflow',concurrency:1},
   assessment:{stateTable:'learning_reactive_admission',receiptTable:'learning_reactive_notifications',workflowName:'learningReactiveConceptWorkflow',concurrency:9},
   profile:{stateTable:'learning_learner_profile_admission',receiptTable:'learning_learner_profile_notifications',workflowName:'learningLearnerProfileWorkflow',concurrency:1},
+  episode:{stateTable:'learning_episode_admission',receiptTable:'learning_episode_notifications',workflowName:'learningEpisodeAnalysisWorkflow',concurrency:1},
 } as const
 export function createLearningCoalescer(lane:keyof typeof LANES) {
   const {stateTable,receiptTable,workflowName}=LANES[lane]

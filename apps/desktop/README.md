@@ -75,7 +75,7 @@ run"). What the app has today:
 
 ## The helper protocol
 
-The one Learner app ([`apps/app`](../app/README.md)) runs this program as a helper on macOS and
+The one Learner app ([`apps/web/src-tauri`](../web/src-tauri/README.md)) runs this program as a helper on macOS and
 talks to it over the helper's stdin and stdout: one JSON object per line, UTF-8, both ways.
 `LearnerDesktop helper` starts it. Its log goes to `~/.ai-aggregator/logs/menubar.log`, never to
 stdout. Code: `menu-bar-app/Helper.swift`.
