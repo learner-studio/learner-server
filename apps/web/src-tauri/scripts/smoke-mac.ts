@@ -3,7 +3,7 @@
 // "waiting for approval" step, which the app resumes at launch, so the key goes into the
 // Keychain and comes back out by the app's own code.
 //
-//   bun apps/app/scripts/smoke-mac.ts <Learner.dmg> <output folder>
+//   bun apps/web/src-tauri/scripts/smoke-mac.ts <Learner.dmg> <output folder>
 //
 // For a throwaway machine (CI): it uses the user's real Application Support and Keychain.
 import { $ } from 'bun'
@@ -91,8 +91,8 @@ try {
   console.log('PASS the app pairs, keeps its files in Application Support/Learner and beats as macos')
 
   const second = launch()
-  must((await second.exited) === 3, `a second copy exited ${second.exitCode}, not 3`)
-  console.log('PASS a second copy exits 3')
+  must((await second.exited) === 0, `a second copy exited ${second.exitCode}, not 0`)
+  console.log('PASS a second copy ends and leaves the first running')
 
   // A Keychain prompt nobody can answer would hang here: the time limit makes it a failure.
   const read = Bun.spawn([bin, 'key', ID], { stdout: 'pipe', timeout: 20_000 })

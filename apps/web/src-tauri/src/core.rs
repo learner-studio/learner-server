@@ -8,6 +8,7 @@ use crate::pairing::{self, Next, Pin, Progress};
 use crate::platform;
 use crate::rpc::{self, Kind, Rpc};
 use crate::store::Store;
+use crate::wizard::Wizard;
 use crate::{chats, helpers, native};
 use chrono::Utc;
 use serde::Serialize;
@@ -39,6 +40,15 @@ pub struct View {
     pub chats_sent: u64,
     pub uploader: String,
     pub hook: String,
+}
+
+/// What the page signs in to the paired server with. The device key itself never leaves this process.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSession {
+    pub api_base: String,
+    pub token: String,
+    pub expires_at: String,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -114,6 +124,8 @@ impl Periods {
 #[derive(Default)]
 pub struct Inbox {
     pub start: Option<(String, String)>,
+    /// Drop the pairing that waits for its approval.
+    pub cancel: bool,
     pub open: Vec<String>,
 }
 
@@ -121,20 +133,25 @@ pub struct Core {
     pub store: Store,
     pub view: Mutex<View>,
     pub inbox: Mutex<Inbox>,
+    pub wizard: Wizard,
 }
 
 impl Core {
     pub fn new(store: Store) -> Arc<Core> {
         let pin: Option<Pin> = store.read(pairing::PIN);
+        let paired = pin.is_some();
+        let api_url = std::env::var("LEARNER_API_URL").ok().or(pin.as_ref().map(|p| p.api_url.clone())).unwrap_or_default();
+        let client_id = std::env::var("LEARNER_CLIENT_ID").ok().or(pin.map(|p| p.client_id)).unwrap_or_else(default_client_id);
+        let wizard = Wizard::load(&store, &api_url, &client_id, paired);
         let view = View {
-            api_url: std::env::var("LEARNER_API_URL").ok().or(pin.as_ref().map(|p| p.api_url.clone())).unwrap_or("http://127.0.0.1:3010".into()),
-            client_id: std::env::var("LEARNER_CLIENT_ID").ok().or(pin.map(|p| p.client_id)).unwrap_or_else(default_client_id),
+            api_url,
+            client_id,
             pair_state: "idle".into(),
             health: "red".into(),
             health_reason: "starting".into(),
             ..View::default()
         };
-        Arc::new(Core { store, view: Mutex::new(view), inbox: Mutex::new(Inbox::default()) })
+        Arc::new(Core { store, view: Mutex::new(view), inbox: Mutex::new(Inbox::default()), wizard })
     }
 
     pub fn snapshot(&self) -> View {
@@ -143,6 +160,35 @@ impl Core {
 
     fn set(&self, f: impl FnOnce(&mut View)) {
         f(&mut self.view.lock().unwrap());
+    }
+
+    /// Pair with this server under this name, in place of any pairing still waiting.
+    pub fn request_pairing(&self, api_url: &str, client_id: &str) {
+        self.wizard_pairing(api_url, client_id);
+        self.set(|v| {
+            v.api_url = api_url.into();
+            v.client_id = client_id.into();
+            v.pair_state = "checking".into();
+        });
+        self.inbox.lock().unwrap().start = Some((api_url.into(), client_id.into()));
+    }
+
+    /// An hour-long session as the device's owner, opened with the device key; None when not paired.
+    pub fn web_session(&self) -> Result<Option<WebSession>, String> {
+        let Some(pin) = self.store.read::<Pin>(pairing::PIN) else { return Ok(None) };
+        let rpc = Rpc { base: rpc::normalized(&pin.api_url), key: pairing::secret_get(&pin.client_id)?, client_id: pin.client_id };
+        let reply = rpc.call("createWebSession", json!({ "clientId": rpc.client_id }));
+        let text = |name: &str| reply.body.get(name).and_then(Value::as_str).map(str::to_string);
+        match (reply.ok(), text("token"), text("expiresAt")) {
+            (true, Some(token), Some(expires_at)) => Ok(Some(WebSession { api_base: rpc.base, token, expires_at })),
+            _ => Err(format!("the server opened no session for this app: {}", reply.describe())),
+        }
+    }
+
+    pub fn cancel_pairing(&self) {
+        let mut inbox = self.inbox.lock().unwrap();
+        inbox.start = None;
+        inbox.cancel = true;
     }
 
     /// The worker: never returns. `on_change` gets each new View (the tray follows it).
@@ -239,7 +285,14 @@ impl Worker {
     }
 
     fn pairing(&mut self) {
-        let start = self.core.inbox.lock().unwrap().start.take();
+        let (start, cancel) = {
+            let mut inbox = self.core.inbox.lock().unwrap();
+            (inbox.start.take(), std::mem::take(&mut inbox.cancel))
+        };
+        // An approved pairing is past cancelling: it finishes.
+        if cancel && !matches!(self.flow, Some(Progress::Exchanging { .. } | Progress::Confirming { .. })) {
+            self.flow_ended("idle", String::new());
+        }
         if let Some((url, id)) = start {
             self.core.set(|v| {
                 v.pair_state = "checking".into();
@@ -265,10 +318,11 @@ impl Worker {
                 let link = verification_uri_complete.clone().unwrap_or(verification_uri.clone());
                 self.core.set(|v| {
                     v.pair_state = "waiting".into();
-                    v.pair_message = "approve this code in Learner (signed in as an admin)".into();
+                    v.pair_message.clear(); // the Pair screen says who approves the code
                     v.user_code = Some(user_code.clone());
                     v.verify_url = Some(link);
                 });
+                self.core.wizard_approve(user_code, false);
                 pairing::after_poll(p.clone(), pairing::poll(&p), Utc::now().timestamp())
             }
             Progress::Exchanging { .. } | Progress::Confirming { .. } if p.token().is_empty() => {
@@ -386,6 +440,7 @@ impl Worker {
 
     fn paired(&mut self, p: &Progress) {
         let (api_url, client_id) = (p.target().0.to_string(), p.target().1.to_string());
+        self.core.wizard_paired();
         pairing::done(&self.core.store, &client_id);
         self.flow = None;
         self.rpc = None;
@@ -413,7 +468,9 @@ impl Worker {
     }
 
     fn flow_ended(&mut self, state: &str, message: String) {
-        eprintln!("pairing: {message}");
+        if !message.is_empty() {
+            eprintln!("pairing: {message}");
+        }
         self.flow = None;
         self.core.store.remove(pairing::PROGRESS);
         self.core.set(|v| {
@@ -456,12 +513,16 @@ impl Worker {
         }
         if self.hook.due() {
             let pin = Pin { api_url: rpc.base.clone(), client_id: rpc.client_id.clone() };
-            let r = helpers::install_hook(&pin);
+            let chosen = self.core.wizard.answers();
+            let providers: Vec<&str> = [("claude", chosen.hook_claude), ("agy", chosen.hook_agy)].iter().filter(|p| p.1).map(|p| p.0).collect();
+            let r: Result<Vec<String>, String> = providers.iter().map(|p| helpers::install_hook(&pin, p)).collect();
+            let r = r.map(|done| if done.is_empty() { "off (your choice in setup)".to_string() } else { done.join(" · ") });
             self.core.set(|v| v.hook = r.clone().unwrap_or_else(|e| e));
             self.hook.done(r.map(|_| ()), base);
         }
         let endpoints: Option<Value> = self.core.store.read(pairing::ENDPOINTS);
-        let want = endpoints.as_ref().and_then(|e| e.pointer("/uploader/required")).and_then(Value::as_bool).unwrap_or(false);
+        let required = endpoints.as_ref().and_then(|e| e.pointer("/uploader/required")).and_then(Value::as_bool).unwrap_or(false);
+        let want = required && self.core.wizard.answers().uploader;
         let pin = Pin { api_url: rpc.base.clone(), client_id: rpc.client_id.clone() };
         let state_dir = self.core.store.path("uploader");
         let problem = self.uploader.supervise(want, &pin, &rpc.key, &state_dir, self.p.uploader_interval).or_else(|| {
@@ -469,7 +530,13 @@ impl Worker {
             helpers::uploader_problem(status.as_ref())
         });
         self.uploader_problem = problem.clone();
-        self.core.set(|v| v.uploader = if want { problem.unwrap_or("running".into()) } else { "off (the server reads this machine's sessions)".into() });
+        self.core.set(|v| {
+            v.uploader = match (required, want) {
+                (_, true) => problem.unwrap_or("running".into()),
+                (true, false) => "off (your choice in setup)".into(),
+                _ => "off (the server reads this machine's sessions)".into(),
+            }
+        });
         if [&self.health, &self.heartbeat, &self.feed, &self.chats].iter().any(|j| j.problem.as_deref().is_some_and(|p| p.contains("HTTP 401") || p.contains("HTTP 403"))) {
             // The key was refused: read it again from the Secret Service next tick.
             self.rpc = None;
