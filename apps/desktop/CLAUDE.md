@@ -4,7 +4,7 @@
   the device key, uploads, the tray and settings; nothing here talks to learner-server. The two sides
   share only the protocol in [README.md](README.md#the-helper-protocol): change that text first.
 - **Workflow:** the repository's own ([docs/checks.md](../../docs/checks.md)). It builds only on macOS:
-  `.github/workflows/mac-native.yml` builds it and runs the light and medium lanes on a GitHub runner.
+  `.github/workflows/mac-native.yml` builds it and runs the light lane on a GitHub runner.
 - **This repository is public:**
   - Never commit secrets, logins, personal data or real names.
   - Never print any of them in test output, because Actions logs and artifacts are public too.

@@ -1,7 +1,7 @@
 // swift-tools-version:6.0
 // The Learner app's macOS helper (one executable target) and its three test lanes.
 //   LightTests   fixtures only, whole lane under 1 minute          (CI)
-//   MediumTests  real child processes and local stand-ins, 1-3 min (CI)
+//   MediumTests  real child processes and local stand-ins, 1-3 min (by hand)
 //   HeavyTests   the live machine: screenpipe, ai-vault, 3+ min    (by hand)
 // scripts/test.sh runs a lane: scripts/test.sh light|medium|heavy|all
 // Voice ID links sherpa-onnx statically from local binaries: run scripts/fetch-voice-id.sh once.

@@ -11,7 +11,7 @@
 #   heavy   Tests/HeavyTests    The live machine: screenpipe on :3030, ai-vault and
 #                               its logins, the Pavlok if paired; the audio benchmark
 #                               through screenpipe's speech-to-text. 3+ min. By hand, on
-#                               a Mac in use: CI runs light and medium only. A suite
+#                               a Mac in use: CI runs light only. A suite
 #                               skips (with a reason) when its dependency is missing.
 #
 # Usage: scripts/test.sh [light|medium|heavy|all] [extra swift test args]

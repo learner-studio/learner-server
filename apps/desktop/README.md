@@ -169,10 +169,10 @@ The installed helper answers the same (`/Applications/Learner.app/Contents/Helpe
 
 ## Tests
 
-`.github/workflows/mac-native.yml` builds the helper and runs the light and medium lanes on a clean
+`.github/workflows/mac-native.yml` builds the helper and runs the light lane on a clean
 GitHub macOS runner, for every pull request that touches this folder; it also packages the helper
 and checks that it starts and quits. The runner has no microphone, wristband, screenpipe or logins,
-so the heavy lane is run by hand on a Mac in use. Every lane prints its test environment: `runner`
+and the medium and heavy lanes are run by hand on a Mac. Every lane prints its test environment: `runner`
 (`LEARNER_TEST_ENV=runner`) or `mac`; tests read it as `TestEnvironment.current`.
 
 Everything is Swift (Swift Testing, `swift test`), in three lanes:
