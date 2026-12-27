@@ -18,6 +18,7 @@ export const versionIn = (dir: string) => { try { return readFileSync(join(dir, 
 
 /** The commit, plus the working tree's own hash when it differs from it: one name per content. */
 export function sourceVersion(): string {
+  if (process.env.LEARNER_RELEASE_VERSION) return process.env.LEARNER_RELEASE_VERSION // a published release: release.yml
   const git = (args: string[], env?: Record<string, string>) => {
     const r = read(['git', ...args], { cwd: ROOT, env })
     if (r.code !== 0) throw new Error(`git ${args[0]} failed: the installer runs from a git clone (${r.err})`)
