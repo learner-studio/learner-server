@@ -43,10 +43,10 @@ jobs:
           printf '#!/bin/sh\necho stand-in\n' > "$RUNNER_TEMP/learner-setup"
           LEARNER_SETUP_BIN="$RUNNER_TEMP/learner-setup" apps/app/scripts/bundle.sh
       - name: Launch the bundled app from the disk image
-        run: apps/app/scripts/smoke-mac.sh apps/app/src-tauri/target/release/bundle/dmg/*.dmg "$RUNNER_TEMP/smoke"
+        timeout-minutes: 5
+        run: bun apps/app/scripts/smoke-mac.ts apps/app/src-tauri/target/release/bundle/dmg/*.dmg "$RUNNER_TEMP/smoke"
       # The artifact is for trying the app, so it carries no stand-in setup tool.
       - name: Bundle without a setup tool
-        if: success()
         run: |
           rm -rf apps/app/src-tauri/target/release/bundle
           apps/app/scripts/bundle.sh
