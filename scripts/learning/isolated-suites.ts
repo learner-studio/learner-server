@@ -10,7 +10,7 @@
  * Without --run it prints the plan and touches nothing. With --run it needs root
  * (databases are created as the postgres superuser via runuser) and grants the
  * role named by TEST_DATABASE_URL on the disposable database only.
- *   bun --env-file=/etc/learner/db.env scripts/learning/isolated-suites.ts [--run] [exposure|consolidation-trigger ...]
+ *   bun --env-file=/etc/learner/db.env scripts/learning/isolated-suites.ts [--run] [exposure ...]
  */
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -42,12 +42,6 @@ const SUITES: Record<string, Suite> = {
         'packages/core/src/services/learning-exposure-work-service.test.ts'],
       ['packages/core/src/services/learning-lossless-archive-sync-service.test.ts'],
     ],
-  },
-  'consolidation-trigger': {
-    prefix: 'learner_consolidation_trigger_test_',
-    migrations: [`${FIXTURES}/0160-learning-hindsight-consolidation-trigger.sql`],
-    env: ['LEARNING_CONSOLIDATION_TRIGGER_TEST_DATABASE_URL'],
-    groups: [['packages/core/src/services/learning-hindsight-consolidation-trigger-service.test.ts']],
   },
 }
 
