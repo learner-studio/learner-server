@@ -73,6 +73,77 @@ run"). What the app has today:
   always the full conversation; the server dedupes), `recordAppHeartbeat` (with a pairing
   report: the API URL in use, the endpoints version held, and screenpipe's local URL).
 
+## The helper protocol
+
+The one Learner app ([`apps/app`](../app/README.md)) runs this program as a helper on macOS and
+talks to it over the helper's stdin and stdout: one JSON object per line, UTF-8, both ways.
+`LearnerDesktop helper` starts it. Its log goes to `~/.ai-aggregator/logs/menubar.log`, never to
+stdout. Code: `menu-bar-app/Helper.swift`.
+
+**Life.** The helper sends `ready`, then does nothing until `start`: no microphone, no Bluetooth, no
+export, so macOS asks only for what the app switched on. `quit`, SIGTERM or the end of stdin (the app
+is gone, however it died) shut it down cleanly: the turn in progress becomes a trial row, the
+database closes, a running export stops, exit 0. A second helper on the same data folder waits up to
+20 s for the first to leave, then exits 3. To change the features, quit it and start another.
+
+**It holds no server URL and no device key.** Everything for learner-server goes through the app.
+
+Commands, app to helper (`cmd` names it):
+
+| `cmd` | Fields | Does |
+|---|---|---|
+| `start` | `features`: any of `coach`, `capture`, `chats` | `coach`: speech detection, cues, wristband, Voice ID. `capture`: watches screenpipe, restarts its lost audio devices, keeps its sign-in flag set. `chats`: the hourly ai-vault export. Once per run |
+| `set` | `key`, `value` | Changes a setting (below); kept across runs |
+| `reset_streak`, `dismiss_toast` | | Ends the current turn; hides the cue |
+| `scan_wristband` | | Turns `keepConnected` on and scans |
+| `test_fire` | `modality` (`zap`, `vibe`, `beep`), `intensity` 1-100 | One stimulus, because a person asked. Answered by `test_fired` |
+| `enroll_voice` | | Opens the enrollment window |
+| `export_now` | | Runs the chat export now |
+| `sign_in` | `provider` (`chatgpt`, `claude`) | Signs ai-vault in again from the browser |
+| `trials_result` | `sent`, `parked`: event ids | The server's verdict on the last `trials` batch |
+| `quit` | | Clean shutdown |
+
+Settings for `set`: `wristband`, `keepConnected`, `reward`, `onlyDuringCalls`, `voiceIndicator`,
+`warningBeep` (booleans); `warningZap`, `warningVibe`, `hardStopZap`, `hardStopVibe` (0-100, 0 is
+off); `preset` (`both_shock`, `vibe_shock`, `shock_vibe`, `both_vibe`, `both_dual`, `all_zero`);
+`assignmentMode` (`cluster_randomized`, `baseline`, `caw_audio`, `pavlok_shock`, `haptic_vibe`);
+`pavlokToken` (a string, never sent back); `signInBrowser` (`brave`, `chrome`).
+
+Events, helper to app (`event` names it):
+
+| `event` | Fields |
+|---|---|
+| `ready` | `protocol` (1), `version` |
+| `state` | `state`: the whole state, sent when it changed, at most once a second (below) |
+| `trials` | `events`: up to 100 trial rows shaped as `recordHabitEvents` events, oldest first |
+| `chats` | `summary`: an export run ended; new conversations may be in the ai-vault folder |
+| `test_fired` | `delivered`, `detail` |
+| `error` | `message`, and `cmd` when a command was refused |
+
+`trials`: one batch is outstanding at a time. The app sends it with its own key and answers
+`trials_result` once the server has decided: `sent` rows are done, `parked` rows (the server refused
+the row itself) are kept and never resent, and an id in neither is offered again. While the server is
+unreachable the app keeps the batch and does not answer. A row stays in the helper's database until
+it is answered for, so a crash on either side only sends a row twice, and the server dedupes by
+`eventId`.
+
+`state` (a field that does not apply is left out):
+
+| Field | Value |
+|---|---|
+| `features` | What `start` switched on |
+| `capture` | `state` (`unknown`, `recording`, `degraded`, `stopped`), `detail`, `version`, `phase` |
+| `coach` | `level` (`quiet`, `warning`, `alert`), `talkSec` (with a warning or alert), `call`, `arm`, `listening`, `problem` |
+| `wristband` | `status` (text), `connected` |
+| `voiceId` | `status` (text), `enrolled` |
+| `chats` | `summary`, `running`, `lastRun`, `expiredLogins` |
+| `trials` | `unsent`, `parked`, `total` |
+| `settings` | Every `set` key but `pavlokToken`, which shows as `pavlokTokenSet` |
+| `problems` | `source`, `text`, `waiting` (held off by a rate limit: nothing is broken) |
+
+A line that is not a known command is answered with `error` and changes nothing. The app ignores
+events and fields it does not know.
+
 ## Architecture
 
 One Swift app (`menu-bar-app/*.swift`, built with SwiftPM) running a few workflows, all on

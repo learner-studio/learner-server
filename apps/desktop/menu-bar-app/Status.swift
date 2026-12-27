@@ -185,10 +185,7 @@ enum StatusProbe {
         s.outboxDepth = HabitEventLogger.shared.getUnsyncedCount()
         s.trialCount = HabitEventLogger.shared.getTotalTrialCount()
         s.archiveParked = Archive.shared.parkedCount
-        s.problems = Job.all.compactMap { j in j.problem.map { Problem(source: j.name, text: $0) } }
-            + Job.all.compactMap { j in j.waiting.map { Problem(source: j.name, text: $0, waiting: true) } }
-            + helpers.compactMap { h in h.problem.map { Problem(source: "Helper:\(h.name)", text: $0) } }
-            + (HabitEventLogger.shared.problem.map { [Problem(source: "Trials", text: $0)] } ?? [])
+        s.problems = problems() + helpers.compactMap { h in h.problem.map { Problem(source: "Helper:\(h.name)", text: $0) } }
         s.problems += extraProblems
         if uploaderActive {
             let cli = CLISessions.readStatus()
@@ -197,6 +194,13 @@ enum StatusProbe {
         }
         logChanges(from: previous, to: s, serverError: server.error)
         return s
+    }
+
+    /// Lasting problems of the jobs and the trial database.
+    static func problems() -> [Problem] {
+        Job.all.compactMap { j in j.problem.map { Problem(source: j.name, text: $0) } }
+            + Job.all.compactMap { j in j.waiting.map { Problem(source: j.name, text: $0, waiting: true) } }
+            + (HabitEventLogger.shared.problem.map { [Problem(source: "Trials", text: $0)] } ?? [])
     }
 
     private static func count(_ dir: String) -> Int {
