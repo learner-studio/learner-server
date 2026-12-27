@@ -29,7 +29,8 @@ const PROJECT = 'learner-growthbook', VOLUME = `${PROJECT}_mongo_data`
 const SERVICES = ['growthbook', 'mongo']
 const GUARD = 'learner-growthbook-guard'
 /** New connections forwarded into the bridge from anywhere else; this machine's own go through OUTPUT. Docker leaves `mangle` alone. */
-const RULE = 'FORWARD ! -i br-learner-gb -o br-learner-gb -m conntrack --ctstate NEW -j DROP'
+const BRIDGE = 'br-learner-gb'
+const RULE = `FORWARD ! -i ${BRIDGE} -o ${BRIDGE} -m conntrack --ctstate NEW -j DROP`
 const GUARD_UNIT = `${MARK}
 [Unit]
 Description=Keep other machines out of GrowthBook's containers
@@ -116,6 +117,7 @@ const compose = (...args: string[]) => ['docker', 'compose', '-p', PROJECT, '-f'
 function current(): boolean {
   const running = read(compose('ps', '--status', 'running', '--services')).out.split('\n').sort().join(), up = read(compose('up', '-d', '--dry-run'))
   if (running !== SERVICES.join()) throw new Error('its containers do not run')
+  if (!existsSync(`/sys/class/net/${BRIDGE}`)) throw new Error(`its network is not on the bridge ${BRIDGE}, which the firewall rule guards: sudo docker compose -p ${PROJECT} down, then run this again`)
   if (up.code !== 0 || /\b(Creat|Recreat|Start)/.test(up.out + up.err)) throw new Error('its containers run on older settings')
   return true
 }
