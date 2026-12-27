@@ -1,12 +1,13 @@
-//! Learner Desktop for Linux. `learner-desktop` runs the app (window + tray);
-//! `learner-desktop key <clientId>` prints the device key from the Secret Service, which is
-//! how the Claude Code hook reads it (the macOS app points it at /usr/bin/security).
+//! The Learner app for macOS and Linux. `learner-desktop` runs the app (window + tray);
+//! `learner-desktop key <clientId>` prints the device key from the key store, which is
+//! how the Claude Code hook reads it.
 
 mod chats;
 mod core;
 mod feed;
 mod helpers;
 mod pairing;
+mod platform;
 mod rpc;
 mod store;
 
@@ -54,12 +55,13 @@ fn main() {
     // One app per config folder: a second one would race the first on every file.
     let lock = std::fs::File::create(store.path("app.lock")).expect("config folder is writable");
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        eprintln!("another Learner Desktop already runs on {}", store.dir.display());
+        eprintln!("another Learner already runs on {}", store.dir.display());
         std::process::exit(3);
     }
     let core = Core::new(store);
 
     tauri::Builder::default()
+        .plugin(platform::autostart())
         .manage(core.clone())
         // Closing the window keeps the app in the tray, as the menu-bar app.
         .on_window_event(|w, e| {
@@ -72,13 +74,13 @@ fn main() {
         .setup(move |app| {
             let green = Image::from_bytes(include_bytes!("../icons/green.png"))?;
             let red = Image::from_bytes(include_bytes!("../icons/red.png"))?;
-            let show = MenuItem::with_id(app, "show", "Open Learner Desktop", true, None::<&str>)?;
+            let show = MenuItem::with_id(app, "show", "Open Learner", true, None::<&str>)?;
+            let login = platform::login_item(app.handle())?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let tray = TrayIconBuilder::with_id("health")
                 .icon(red.clone())
-                .title("Learner: starting")
                 .tooltip("Learner: starting")
-                .menu(&Menu::with_items(app, &[&show, &quit])?)
+                .menu(&Menu::with_items(app, &[&show, &login, &quit])?)
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "show" => {
                         if let Some(w) = app.get_webview_window("main") {
@@ -94,12 +96,13 @@ fn main() {
                 core.run(move |v| {
                     let text = if v.health == "green" { "Learner: OK".to_string() } else { format!("Learner: {}", v.health_reason) };
                     let _ = tray.set_icon(Some(if v.health == "green" { green.clone() } else { red.clone() }));
-                    let _ = tray.set_title(Some(&text));
+                    let _ = tray.set_title(platform::tray_title(&text));
                     let _ = tray.set_tooltip(Some(&text));
                 })
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Learner Desktop failed to start");
+        .build(tauri::generate_context!())
+        .expect("Learner failed to start")
+        .run(platform::on_run_event);
 }

@@ -20,7 +20,9 @@ import { Config, learner, paths } from './config.js'
  * User level matters: a hook in a project's settings.local.json runs only for sessions started
  * in that one folder. It never prints a key, and it leaves every other hook and setting alone.
  */
-export const HOOK_MARKER = 'clients/hook/src/index.ts'
+const HOOK_MARKER = /clients\/hook\/src\/index\.ts|\/learner-setup'? hook\b/
+/** Compiled into `learner-setup` (scripts/setup.ts) there is no checkout: that program is the hook too. */
+const COMPILED = import.meta.dir.startsWith('/$bunfs')
 export const EVENTS = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop'] as const
 const TIMEOUT_SECONDS = 4
 type Hook = { type?: string; command?: string; timeout?: number; [k: string]: unknown }
@@ -28,9 +30,9 @@ type Group = { matcher?: string; hooks?: Hook[]; [k: string]: unknown }
 export type Settings = { hooks?: Record<string, Group[]>; permissions?: { allow?: string[]; [k: string]: unknown }; [k: string]: unknown }
 
 const quote = (part: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(part) ? part : `'${part.replaceAll("'", `'\\''`)}'`)
-/** The command line Claude Code runs: this bun, this checkout's hook. */
-export const hookCommand = (bun = process.execPath, entry = join(import.meta.dir, 'index.ts')) => `${quote(bun)} ${quote(entry)}`
-const isOurs = (hook: Hook) => typeof hook.command === 'string' && hook.command.includes(HOOK_MARKER)
+/** The command line Claude Code runs: this bun and this checkout's hook, or this program. */
+export const hookCommand = (bun = process.execPath, entry = COMPILED ? 'hook' : join(import.meta.dir, 'index.ts')) => `${quote(bun)} ${quote(entry)}`
+const isOurs = (hook: Hook) => typeof hook.command === 'string' && HOOK_MARKER.test(hook.command)
 
 /** The groups this install owns, per event: the control hook, and on a prompt the catalog companions. */
 export function learnerHooks(command: string, catalogParts = 5): Record<(typeof EVENTS)[number], Group> {
@@ -63,7 +65,7 @@ export function withLearnerHooks(settings: Settings, command: string, catalogPar
 
 /** The two commands the hook asks Claude to run, allowed without a prompt (the reply would otherwise stall on approval). */
 export const learnerPermissions = (command: string) => [`Bash(${command} --submit*)`, `Bash(${command} --catalog*)`]
-const isOurRule = (rule: unknown) => typeof rule === 'string' && rule.startsWith('Bash(') && rule.includes(HOOK_MARKER)
+const isOurRule = (rule: unknown) => typeof rule === 'string' && rule.startsWith('Bash(') && HOOK_MARKER.test(rule)
 export function withoutLearnerPermissions(settings: Settings): Settings {
   const allow = settings.permissions?.allow
   if (!Array.isArray(allow) || !allow.some(isOurRule)) return settings
@@ -171,9 +173,9 @@ async function installAgy(command: string) {
   process.stdout.write(JSON.stringify({ installed: true, settings: settingsPath, changed: wroteSettings || wroteConfig, command: hook.command }) + '\n')
 }
 
-export async function main() {
+async function install() {
   // The bun on PATH's own name, not the file it links to: /usr/bin/bun stays right across bun upgrades.
-  const command = hookCommand(flag('--bun') ?? Bun.which('bun') ?? process.execPath)
+  const command = hookCommand(COMPILED ? process.execPath : flag('--bun') ?? Bun.which('bun') ?? process.execPath)
   if (flag('--provider') === 'agy') return installAgy(command)
   const claudeDir = dirname(paths.config)
   const settingsPath = join(claudeDir, 'settings.json')
@@ -214,9 +216,11 @@ export async function main() {
   process.stdout.write(JSON.stringify({ installed: true, settings: settingsPath, changed: wroteSettings || wroteConfig, command }) + '\n')
 }
 
-if (import.meta.main) {
-  try { await main() } catch (error) {
+export async function main() {
+  try { await install() } catch (error) {
     process.stderr.write(`learner hook install failed: ${error instanceof Error ? error.message : 'unknown error'}\n`)
     process.exitCode = 1
   }
 }
+
+if (import.meta.main) await main()

@@ -6,6 +6,7 @@
  * A part that fails leaves the server running and does not stop the parts after it; the install then exits non-zero.
  */
 import type { Step } from '../steps.js'
+import { hindsight } from './hindsight.js'
 
 export interface ComponentContext {
   /** The installed release (/opt/learner/<version>); what a component `ships` is in it, at its path in the repository. */
@@ -21,10 +22,10 @@ export interface Component {
   cost?: string
   /** Files and directories of the repository it installs from. */
   ships?: readonly string[]
-  /** What this machine lacks for it, each with the command that fixes it; empty when it can be installed. Reads only. */
-  problems?: () => string[] | Promise<string[]>
+  /** What this machine lacks for it, each with the command that fixes it; empty when it can be installed. Reads only. `release`: the one being installed. */
+  problems?: (release: string) => string[] | Promise<string[]>
   /**
-   * Keys the server needs in learner.env, given what is there now. Written with the server's own settings, before it
+   * Keys the server needs in learner.env, given what it will hold: what is there now, under the server's own settings. Written with the server's own settings, before it
    * starts, so it restarts at most once. Return the same values for the same input: a secret already there is kept.
    */
   settings?: (current: Record<string, string>) => Record<string, string>
@@ -34,4 +35,4 @@ export interface Component {
   after?: (env: Record<string, string>) => string[]
 }
 
-export const components: readonly Component[] = []
+export const components: readonly Component[] = [hindsight]

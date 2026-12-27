@@ -374,6 +374,12 @@ forgetting and does not know what it lost. A restated fact costs no capacity.
   `learning-sim-prompts.ts`; `meta.plan` records the ids). It goes through the same agent, channel and matcher; it makes
   no live turn, match call or grading, so its planned calls are `off`'s. It measures whether a followed, explicit fact
   list moves this instrument; it is not a Learner arm. (Revision 9's `oracle` and `blind` arms are deleted.)
+- **`interpretation`** (revision 11, 2026-12-27; `SIM_PREREGISTRATION.revision11`): arm `on`'s path under the shipped
+  default policy with `guidanceVariants` set to the single variant `interpretation` (`SIM_HOOK_POLICIES`), so every
+  turn's guidance is built under that variant and stored with it. It makes arm `on`'s calls and grades like it.
+  Exploratory: no verdict, no alpha, no gate, look or primary pair. Revision 11 adds this arm and changes nothing
+  else of revision 10; the start rules (`simIterationRefusal`) are still revision 10's, so a paid run of this arm
+  on `learner_sim` needs its own start rule first.
 
 The agent is free to ignore the injection in every arm.
 
