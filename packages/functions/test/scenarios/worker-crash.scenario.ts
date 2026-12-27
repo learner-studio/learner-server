@@ -12,11 +12,12 @@ export const workerCrashScenario = pikkuScenario({
   description: 'The worker probe: identity step, a 5 s durable sleep, identity step. Run by scripts/scenarios.ts, which kills the worker mid-step.',
   tags: ['crash-probe'],
   func: async (_services, _data, { scenario, virtualUsers }) => {
-    if (!virtualUsers?.operator) throw new Error('workerCrashScenario needs the operator virtual user: run it with `bun scripts/scenarios.ts`')
+    if (!virtualUsers?.operator || !virtualUsers.otherOperator) throw new Error('workerCrashScenario needs the operator and otherOperator virtual users: run it with `bun scripts/scenarios.ts`')
     const probe = await scenario.do('starts a worker probe', 'startLearningWorkerProbe', { delay: '5s' }, { virtualUser: virtualUsers.operator })
     // A killed worker's step is re-run once its lease lapses (60 s) and a recovery pass sees it.
-    const done = await scenario.expectEventually('the probe completes on its own', 'getLearningWorkerProbe', { runId: probe.runId },
-      (r) => r.status === 'completed' || r.status === 'failed', { virtualUser: virtualUsers.operator, within: '5m', interval: '2s' })
+    // The probe has no owner: another operator reads it.
+    const done = await scenario.expectEventually('another operator sees the probe complete on its own', 'getLearningWorkerProbe', { runId: probe.runId },
+      (r) => r.status === 'completed' || r.status === 'failed', { virtualUser: virtualUsers.otherOperator, within: '5m', interval: '2s' })
     await scenario.then('the probe completed on one live worker', 'completedOnOneWorker', { run: done })
     return done.output
   },

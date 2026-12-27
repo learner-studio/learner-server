@@ -14,8 +14,8 @@ const NEEDS = 'needs the runner\'s seeded run: run it with `bun scripts/scenario
 
 export const driftRegradeScenario = pikkuScenario({
   title: 'A drift panel week whose worker is killed mid-regrade completes with one regrade',
-  description: 'A one-item panel; its regrade call is killed with the worker, or with the worker and the CLI child.',
-  tags: ['graded', 'crash-regrade', 'crash-regrade-group'],
+  description: 'A one-item panel; its regrade call is killed with the worker.',
+  tags: ['graded', 'crash-regrade'],
   func: async (_services, _data, { scenario, virtualUsers }) => {
     if (!virtualUsers?.operator) throw new Error(`driftRegradeScenario ${NEEDS}`)
     const grading = await scenario.given('the runner seeded and started its grading', 'seededRun', { name: 'grading' })

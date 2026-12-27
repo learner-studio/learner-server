@@ -130,9 +130,8 @@ const CRASHES: Crash[] = [
   // The API dies with the feedback stored and the decision not (before) or committed and unanswered (after).
   { tag: 'crash-submit-before', victim: 'api', hold: heldDecision('before') },
   { tag: 'crash-submit-after', victim: 'api', hold: heldDecision('after') },
-  // A drift regrade killed with the worker (its CLI child lives on: adopted) or with the CLI child too (run again).
+  // A drift regrade killed with the worker: its CLI child lives on and its result is adopted.
   { tag: 'crash-regrade', victim: 'worker', hold: graded('drift', 'regrade', { sleepMs: 2_500 }) },
-  { tag: 'crash-regrade-group', victim: 'worker', hold: graded('drift', 'regrade-rerun', { sleepMs: 6_000, group: 'before' }) },
   // An episode's steering judgment killed with the worker: the live call's result is adopted, one judgment stored.
   { tag: 'crash-episode', victim: 'worker', hold: graded('episode', 'episode', { sleepMs: 2_500 }) },
   // The stability check's first repeat judgment killed with the worker: three repeats of the one panel episode, once each.

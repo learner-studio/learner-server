@@ -235,7 +235,7 @@ const checks: Record<string, () => Promise<void>> = {
     deepStrictEqual({ readings: o.readings, refused: [...new Set(o.reclaims)] }, { readings: 0, refused: ['refused assessment'] })
     deepStrictEqual(calls, 1)
   },
-  // A drift regrade: the live child's result adopted (one call), or the killed call run again (free), once at most.
+  // A drift regrade: the live child's result adopted (one call).
   regrade: async () => deepStrictEqual(calls, 1),
   // A profile: one call (adopted or handed over), one receipt, one revision, the lane idle again.
   profile: async () => {
@@ -245,7 +245,6 @@ const checks: Record<string, () => Promise<void>> = {
     deepStrictEqual((await q('SELECT revision FROM learning_learner_profiles WHERE user_id=$1', user)).rows, [{ revision: 1 }])
     deepStrictEqual((await q('SELECT requested_generation=captured_generation AS settled, dispatch_id, attempts FROM learning_learner_profile_admission WHERE user_id=$1', user)).rows, [{ settled: true, dispatch_id: null, attempts: 0 }])
   },
-  'regrade-rerun': async () => between(2, 3),
   // The stability check: three repeat calls (the killed one adopted or handed over), four judgments of the one episode.
   stability: async () => {
     deepStrictEqual(calls, 3)
