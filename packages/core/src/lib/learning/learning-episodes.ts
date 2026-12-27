@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import { metaDbQuery as defaultQuery, type MetaPgQueryFn } from '../db-metadata/_shared.js'
 import { createLearningCoalescer } from './learning-archive-coordinator.js'
+import { MIN_GRADER_NOISE_DF } from './grader-noise.js'
 import { driveAttempt, pgLeaseStore, steeringAttemptKey, type LeaseStore } from './llm-attempt-lease.js'
 import {
-  DEFAULT_OUTCOME_EVALUATOR_CONFIG, OUTCOME_EVALUATOR_VERSION, abstainedJudgment, canonicalizeEpisode, outcomeSteeringPrompt, parseOutcomeSteeringJudgment, sha256, uuidFromHash,
+  DEFAULT_OUTCOME_EVALUATOR_CONFIG, EPISODE_GROUPING_VERSION, OUTCOME_EVALUATOR_VERSION, OUTCOME_STEERING_DIMENSIONS, abstainedJudgment, canonicalizeEpisode, outcomeSteeringPrompt, parseOutcomeSteeringJudgment, sha256, uuidFromHash,
   type OutcomeSteeringJudgment,
 } from './outcome-steering.js'
 import type { LearningEpisodeStore } from '../../services/learning-episode-store.js'
@@ -110,4 +111,68 @@ export async function judgeEpisode(store: Pick<LearningEpisodeStore, 'getArtifac
   })
   if (outcome.kind === 'refused') await store.failEvaluation(evaluationId, `Reserved and never recorded; not repeated: ${outcome.reason}`)
   return { evaluationId, status: (await stored()).status }
+}
+
+/**
+ * The stability check (upgrade 5's gate, in the drift panel's design): a fixed panel of judged episodes, chosen once
+ * per learner, each judged again STEERING_PANEL_REPLICATES times with the same judge on the same artifact. What it
+ * reports per dimension is the pooled spread of the estimates inside an episode, and how often the repeats agree on
+ * whether the dimension can be judged at all. A repeat (replicate >= 1) is never a reading of the learner.
+ */
+export const STEERING_PANEL_SIZE = 10
+export const STEERING_PANEL_REPLICATES = 3
+const JUDGE = [OUTCOME_EVALUATOR_VERSION, sha256(DEFAULT_OUTCOME_EVALUATOR_CONFIG)]
+
+export const SteeringPanel = z.object({ created: z.boolean(), size: z.number().int(), candidates: z.number().int() })
+/**
+ * The learner's panel, chosen once: `size` episodes the current judge has judged, in an order fixed by their ids (no
+ * later episode can displace one). With fewer candidates than `size` nothing is stored, so a later call can still choose.
+ */
+export async function selectSteeringPanel(userId: string, q: MetaPgQueryFn = defaultQuery, size = STEERING_PANEL_SIZE): Promise<z.infer<typeof SteeringPanel>> {
+  const stored = async () => (await q<{ n: number }>('SELECT count(*)::int AS n FROM learning_steering_panel_items WHERE user_id=$1', [userId])).rows[0]!.n
+  const existing = await stored()
+  if (existing) return { created: false, size: existing, candidates: existing }
+  const judged = `SELECT a.artifact_id FROM learning_episode_artifacts a JOIN learning_outcome_steering_evaluations e USING (artifact_id)
+    WHERE a.user_id=$1 AND a.grouping_version=$2 AND e.replicate=0 AND e.status='completed' AND e.evaluator_version=$3 AND e.config_hash=$4`
+  const params = [userId, EPISODE_GROUPING_VERSION, ...JUDGE]
+  const candidates = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM (${judged}) c`, params)).rows[0]!.n
+  if (candidates < size) return { created: false, size: 0, candidates }
+  // One statement: the whole panel or none of it; a concurrent selection loses the insert.
+  const inserted = await q(`INSERT INTO learning_steering_panel_items(user_id, item, artifact_id)
+    SELECT $1, (row_number() OVER (ORDER BY md5(c.artifact_id::text)))::int - 1, c.artifact_id FROM (${judged}) c ORDER BY md5(c.artifact_id::text) LIMIT $5
+    ON CONFLICT DO NOTHING RETURNING item`, [...params, size])
+  return { created: inserted.rows.length > 0, size: await stored(), candidates }
+}
+
+/** Every repeat judgment of the learner's panel; judging one is idempotent, so a finished one costs nothing. */
+export async function planSteeringStability(userId: string, q: MetaPgQueryFn = defaultQuery) {
+  const panel = (await q<{ artifact_id: string }>('SELECT artifact_id FROM learning_steering_panel_items WHERE user_id=$1 ORDER BY item', [userId])).rows
+  return panel.flatMap(({ artifact_id: artifactId }) => Array.from({ length: STEERING_PANEL_REPLICATES }, (_, i) => ({ artifactId, replicate: i + 1 })))
+}
+
+export const SteeringStability = z.object({
+  panel: z.number().int(), judgments: z.number().int(), failed: z.number().int(), minimumDf: z.number().int(),
+  dimensions: z.array(z.object({
+    dimension: z.enum(OUTCOME_STEERING_DIMENSIONS),
+    /** Pooled within-episode sd of the estimates (0..1); null with no episode judged twice. Trusted from `minimumDf` degrees of freedom. */
+    sd: z.number().nullable(), df: z.number().int(), groups: z.number().int(), enough: z.boolean(),
+    /** Share of panel episodes whose judgments all agree on judged or abstained; null with no episode judged twice. */
+    abstainAgreement: z.number().nullable(),
+  })),
+})
+/** The panel's judgments by the current judge (replicate 0 and the repeats), pooled per dimension. Numbers only. */
+export async function steeringStability(userId: string, q: MetaPgQueryFn = defaultQuery): Promise<z.infer<typeof SteeringStability>> {
+  const params = [userId, ...JUDGE]
+  const evaluations = `FROM learning_steering_panel_items p JOIN learning_outcome_steering_evaluations e ON e.artifact_id=p.artifact_id AND e.evaluator_version=$2 AND e.config_hash=$3 WHERE p.user_id=$1`
+  const counts = (await q<{ panel: number; judgments: number; failed: number }>(`SELECT (SELECT count(*)::int FROM learning_steering_panel_items WHERE user_id=$1) AS panel,
+    count(*) FILTER (WHERE e.status='completed')::int AS judgments, count(*) FILTER (WHERE e.status='failed')::int AS failed ${evaluations}`, params)).rows[0]!
+  const rows = (await q<{ dimension: string; df: number; ss: number | null; groups: number; compared: number; agreed: number }>(`WITH g AS (
+      SELECT d.dimension, p.item, count(*) AS total, count(*) FILTER (WHERE d.status='judged') AS n, var_samp(d.estimate) FILTER (WHERE d.status='judged') AS v
+      ${evaluations.replace(' WHERE ', ' JOIN learning_outcome_steering_dimensions d USING (evaluation_id) WHERE ')} AND e.status='completed' GROUP BY d.dimension, p.item)
+    SELECT dimension, coalesce(sum(n - 1) FILTER (WHERE n > 1), 0)::int AS df, (sum((n - 1) * v) FILTER (WHERE n > 1))::float8 AS ss, (count(*) FILTER (WHERE n > 1))::int AS groups,
+      (count(*) FILTER (WHERE total > 1))::int AS compared, (count(*) FILTER (WHERE total > 1 AND n IN (0, total)))::int AS agreed FROM g GROUP BY dimension`, params)).rows
+  return { ...counts, minimumDf: MIN_GRADER_NOISE_DF, dimensions: OUTCOME_STEERING_DIMENSIONS.map((dimension) => {
+    const r = rows.find((row) => row.dimension === dimension) ?? { df: 0, ss: null, groups: 0, compared: 0, agreed: 0 }
+    return { dimension, sd: r.df > 0 ? Math.sqrt(Number(r.ss) / r.df) : null, df: r.df, groups: r.groups, enough: r.df >= MIN_GRADER_NOISE_DF, abstainAgreement: r.compared ? r.agreed / r.compared : null }
+  }) }
 }

@@ -2,11 +2,14 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { randomUUID } from 'node:crypto'
 import { bindDatabase, createDatabase } from '@learner/core/db/handle.js'
 import { ownTestDatabaseUrl } from '@learner/core/db/own-test-database.js'
-import { EPISODE_IDLE_GAP_MINUTES, buildEpisode } from '@learner/core/lib/learning/learning-episodes.js'
+import { EPISODE_IDLE_GAP_MINUTES, buildEpisode, selectSteeringPanel } from '@learner/core/lib/learning/learning-episodes.js'
 import { LearningEpisodeStore } from '@learner/core/services/learning-episode-store.js'
 import { call } from '../../../test/fixtures/call.js'
 import { seedConversation, steeringAnswer } from '../../../test/fixtures/episode-seed.js'
-import { admitLearningEpisodesStep, buildLearningEpisodeStep, claimLearningEpisodePassStep, judgeLearningEpisodeStep, settleLearningEpisodePassStep } from './learning-episodes.function.js'
+import {
+  admitLearningEpisodesStep, buildLearningEpisodeStep, claimLearningEpisodePassStep, judgeLearningEpisodeStep, planSteeringStabilityStep, settleLearningEpisodePassStep,
+  summarizeSteeringStabilityStep,
+} from './learning-episodes.function.js'
 
 process.env.LEARNING_LOCAL_MVP_ENABLED = 'true'
 process.env.LEARNING_PAUSE_FILE = '/nonexistent/learning-admission-paused'
@@ -24,7 +27,7 @@ describe.skipIf(!url)('conversation episodes (learner_episode_test_<checkout>)',
   const judge = { calls: 0, async callLLMWithStructuredOutput(input: Record<string, unknown>) {
     judge.calls++
     const first = /\nm1 \| user \| [^|]+\| "([^"]{20})/.exec(input.prompt as string)![1]!
-    return (input.parseFn as (raw: unknown) => unknown)(steeringAnswer(first))
+    return (input.parseFn as (raw: unknown) => unknown)(steeringAnswer(first, 0.5 + 0.1 * (judge.calls % 3)))
   } }
   const starts: Array<{ userId: string; sessionId: string; dispatchId: string; runId: string }> = []
   const services = { locks: { withLock: (_site: string, _key: string, fn: () => Promise<unknown>) => fn() }, learningEpisodeStore: store, llmService: judge } as never
@@ -40,6 +43,7 @@ describe.skipIf(!url)('conversation episodes (learner_episode_test_<checkout>)',
     // One owner with automatic paid work on. Whatever an earlier run of this file left is admitted and settled first.
     await q(`DELETE FROM learning_reactive_settings`)
     await q(`INSERT INTO learning_reactive_settings(user_id,enabled,config,revision) VALUES($1,true,'{"enabled":true,"assessmentEnabled":true}','episode-test')`, [OWNER])
+    await q('DELETE FROM learning_episode_artifacts WHERE user_id=$1', [OWNER])
     await admit()
     await q(`UPDATE learning_episode_admission SET captured_generation=requested_generation, dispatch_id=NULL, run_id=NULL, active_slot=NULL, attempts=0`)
   }, 60_000)
@@ -101,5 +105,28 @@ describe.skipIf(!url)('conversation episodes (learner_episode_test_<checkout>)',
     await admit()
     await admit()
     expect(await admission(conversation)).toMatchObject({ requested_generation: '1', captured_generation: '1', dispatch_id: null, attempts: 0 })
+  }, 120_000)
+
+  test('the stability panel is chosen once, its episodes judged again three times each, and the spread pooled per dimension', async () => {
+    // A second judged episode beside the first test's.
+    await seedConversation(handle.kysely as never, OWNER, 2, EPISODE_IDLE_GAP_MINUTES + 10)
+    await admit()
+    await runPass()
+    expect(await selectSteeringPanel(OWNER, undefined, 3)).toEqual({ created: false, size: 0, candidates: 2 })
+    expect(await selectSteeringPanel(OWNER, undefined, 2)).toEqual({ created: true, size: 2, candidates: 2 })
+    expect(await selectSteeringPanel(OWNER)).toEqual({ created: false, size: 2, candidates: 2 })
+    const { items } = await call(planSteeringStabilityStep, services, { userId: OWNER }, {} as never)
+    expect(items.map((item) => item.replicate)).toEqual([1, 2, 3, 1, 2, 3])
+    const calls = judge.calls
+    // Each step twice, as a resumed run repeats the one caught in flight.
+    for (const item of [...items, ...items]) await call(judgeLearningEpisodeStep, services, item, {} as never)
+    expect(judge.calls - calls).toBe(6)
+    const summary = await call(summarizeSteeringStabilityStep, services, { userId: OWNER }, {} as never)
+    expect(summary).toMatchObject({ panel: 2, judgments: 8, failed: 0, minimumDf: 30 })
+    const [framing, transfer] = [summary.dimensions[0]!, summary.dimensions.at(-1)!]
+    expect(framing).toMatchObject({ dimension: 'outcome_framing', df: 6, groups: 2, enough: false, abstainAgreement: 1 })
+    expect(framing.sd).toBeGreaterThan(0.05)
+    expect(framing.sd).toBeLessThan(0.15)
+    expect(transfer).toEqual({ dimension: 'cross_domain_transfer', sd: null, df: 0, groups: 0, enough: false, abstainAgreement: 1 })
   }, 120_000)
 })
