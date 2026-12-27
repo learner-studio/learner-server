@@ -20,7 +20,7 @@ workspace and Pikku's codegen, with its own rules (`apps/desktop/CLAUDE.md`).
 | `apps/desktop` | The Swift helper the app starts on macOS: coaching, Pavlok, screenpipe, chat export; built and tested by `.github/workflows/mac-native.yml`. |
 | `clients/hook` | Claude/Codex native hook (`src/index.ts`). |
 | `clients/uploader` | `learner-upload`: tails a remote machine's Claude/Codex transcripts into `uploadTranscript` (device key). Durable + self-healing; see its README. |
-| `db` | `postgres/` (every migration) and `tables.ts` (what Pikku cannot derive from it). |
+| `db` | `postgres/` (every migration), `habits/` (the `habits` database, applied by the server installers) and `tables.ts` (what Pikku cannot derive from it). |
 | `scripts`, `tests`, `ci` | Runners and operator scripts (`scripts/components`: the parts of a server install beside the server); the test preload and the import rule; the required-tests list. |
 | `deploy`, `docker` | The dev box (systemd, nginx, its runbook); the release image. |
 | `vendor/hindsight` | The vector store the semantic index calls, built by `deploy/hindsight/install.sh`; a server install does it (`scripts/components/hindsight.ts`). |
