@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { isRunActive } from '@learner/core/lib/workflow/workflow-runs.js'
 import { INDEX_SCOPE,indexCoalescer,markIndexDirty } from '@learner/core/lib/learning/learning-index-admission.js'
 import { LearningIndexStatus, LearningIndexRunInput, LearningIndexBatch, LearningSemanticHit, LearningSemanticHydration,
-  LearningIndexFreezeInput, LearningIndexPlan, LearningIndexOperationInput, LearningIndexOperationOutput } from '@learner/core/lib/learning/learning-semantic-index.js'
+  LearningIndexFreezeInput, LearningIndexPlan } from '@learner/core/lib/learning/learning-semantic-index.js'
 
 export const EmptyLearningIndexInput = z.object({})
 export const StartLearningIndexInput = z.object({ maxMessages: z.number().int().min(1).max(100).optional() })
@@ -53,13 +53,13 @@ export const freezeLearningIndexStep = pikkuSessionlessFunc({
   title: 'Freeze currently queryable canonical message versions', input: LearningIndexFreezeInput, output: LearningIndexRunInput,
   func: async ({ learningSemanticIndex }, { runId, maxMessages }) => learningSemanticIndex.freeze(runId, maxMessages),
 })
-export const retainLearningIndexStep = pikkuSessionlessFunc({
-  title: 'Reconcile and retain source chunks without LLM calls', input: LearningIndexOperationInput, output: LearningIndexOperationOutput,
-  func: async ({ learningSemanticIndex }, { runId, operationId }) => learningSemanticIndex.retainBatch(runId, operationId),
+export const embedLearningIndexStep = pikkuSessionlessFunc({
+  title: 'Embed pending source chunks with the local model and store one vector per chunk', input: LearningIndexRunInput, output: LearningIndexBatch,
+  func: async ({ learningSemanticIndex }, { runId }) => learningSemanticIndex.embedBatch(runId),
 })
-export const prepareLearningIndexOperationsStep = pikkuSessionlessFunc({
-  title: 'Certify source slices and freeze deterministic retain operations', input: LearningIndexRunInput, output: LearningIndexPlan,
-  func: async ({ learningSemanticIndex }, { runId }) => learningSemanticIndex.prepareOperations(runId),
+export const chunkLearningIndexStep = pikkuSessionlessFunc({
+  title: 'Certify source slices by the model tokenizer and plan the embed steps', input: LearningIndexRunInput, output: LearningIndexPlan,
+  func: async ({ learningSemanticIndex }, { runId }) => learningSemanticIndex.chunk(runId),
 })
 export const finishLearningIndexStep = pikkuSessionlessFunc({
   title: 'Publish canonical index coverage receipt', input: LearningIndexRunInput, output: LearningIndexStatus,

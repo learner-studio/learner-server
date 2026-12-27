@@ -40,7 +40,7 @@ export const retryLearningIndexAdmission = pikkuFunc({expose:true,scopes:['admin
     await learningSemanticIndex.withStartLock(async()=>{
       const state=await indexCoalescer.archiveSessionStatus(INDEX_SCOPE.userId,INDEX_SCOPE.sessionId)
       if(state.state!=='blocked') throw new Error('Only a blocked index lane can be repaired; live runs are never reset')
-      await learningSemanticIndex.retryFailedOperations()
+      await learningSemanticIndex.retryFailedChunks()
       await indexCoalescer.retryArchiveSession(INDEX_SCOPE.userId,INDEX_SCOPE.sessionId)
     })
     await rpc.invoke('dispatchLearningIndexStep',{})
