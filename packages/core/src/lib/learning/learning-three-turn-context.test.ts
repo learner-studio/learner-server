@@ -17,7 +17,6 @@ import {
   buildThreeTurnSequences,
   ONE_PAIR_CONTEXT_STRATEGY,
   ONE_PAIR_EXPERIMENT_LABEL,
-  SEED_V1_CONTEXT_STRATEGY,
   THREE_TURN_CONTEXT_STRATEGY,
   THREE_TURN_EFFECTIVE_BATCH_BYTE_CEILING,
   THREE_TURN_EXPERIMENT_LABEL,
@@ -175,27 +174,4 @@ test('three-turn protocol accepts only frozen pilot/full inputs and batches with
   })
   assert.equal(onePair.contextStrategy, ONE_PAIR_CONTEXT_STRATEGY)
   assert.throws(() => StartLearningClassifierV6Input.parse({ ...onePair, replayRunId: undefined }))
-})
-
-test('Seed V1 Flash High keeps all 100 cases in one configured 400K batch', () => {
-  const learner = { ...sequence.messages[2]!, sequenceNumber: 1, section: 'target' as const, contextRelation: 'target' as const }
-  const response = { ...sequence.messages[3]!, sequenceNumber: 2, section: 'target' as const, contextRelation: 'target' as const }
-  const cases = Array.from({ length: 100 }, (_, index) => ({ caseId: `seed-${index}`, snapshot: {
-    ...snapshot,
-    seedV1PairSequence: { strategy: SEED_V1_CONTEXT_STRATEGY, messages: [
-      { ...learner, id: `human-${index}` },
-      { ...response, id: `assistant-${index}` },
-    ] as [typeof learner, typeof response] },
-    current: { ...snapshot.current, id: `human-${index}` },
-  } }))
-  const batches = batchClassifierV6CasesForConfig(cases, {
-    contextStrategy: SEED_V1_CONTEXT_STRATEGY,
-    effectiveBatchByteCeiling: 400_000,
-    nativeSchemaReserveTokens: THREE_TURN_NATIVE_SCHEMA_RESERVE_TOKENS,
-  })
-  assert.deepEqual(batches.map(batch => batch.length), [100])
-  const prompt = classifierV6PromptForConfig(cases, { contextStrategy: SEED_V1_CONTEXT_STRATEGY })
-  assert.match(prompt, /post-target assistant response remains in the immutable audit snapshot but is deliberately omitted/)
-  assert.ok(Buffer.byteLength(prompt) < 200_000)
-  assert.doesNotMatch(prompt, /ORDERED SEED V1 PAIRS/)
 })

@@ -11,11 +11,7 @@ import {
   THREE_TURN_NATIVE_SCHEMA_RESERVE_TOKENS,
   ONE_PAIR_CONTEXT_STRATEGY,
   ONE_PAIR_EXPERIMENT_LABEL,
-  SEED_V1_CONTEXT_STRATEGY,
-  SEED_V1_EFFECTIVE_CONTEXT_TOKENS,
-  SEED_V1_EXPERIMENT_LABEL,
 } from './learning-three-turn-context.js'
-import { assertSelectableCombination, llmBackendSchema, cliEffortSchema } from '@learner/llm/lib/llm/model-catalog.js'
 
 type Attempt = { number: number; batchId: string; state: 'started' | 'completed' | 'rejected'; error?: string }
 type Audit = { judged: false; classifierVersion: 6; attempts: Attempt[] }
@@ -46,21 +42,16 @@ export async function runClassifierV6Attempt(llm: Llm, runId: string, attempt: n
   if (run.config.catalogHash !== CLASSIFIER_V6_CATALOG_HASH) throw new Error('Frozen concept catalog changed; refusing to reinterpret short concept IDs')
   const isThreeTurn = run.config.contextStrategy === THREE_TURN_CONTEXT_STRATEGY
   const isOnePair = run.config.contextStrategy === ONE_PAIR_CONTEXT_STRATEGY
-  const isSeedV1 = run.config.contextStrategy === SEED_V1_CONTEXT_STRATEGY
-  const isContextExperiment = isThreeTurn || isOnePair || isSeedV1
-  if (isSeedV1) {
-    assertSelectableCombination(llmBackendSchema.parse(run.config.backend), run.config.model, cliEffortSchema.parse(run.config.effort))
-  }
-  if (isContextExperiment && (run.config.experimentLabel !== (isThreeTurn ? THREE_TURN_EXPERIMENT_LABEL : isOnePair ? ONE_PAIR_EXPERIMENT_LABEL : SEED_V1_EXPERIMENT_LABEL)
-    || run.config.classifierPromptRevision !== (isSeedV1 ? 7 : 5)
-    || (!isSeedV1 && run.config.model !== 'gpt-5.6-luna')
-    || (!isSeedV1 && !['medium', 'high', 'xhigh'].includes(run.config.effort))
+  const isContextExperiment = isThreeTurn || isOnePair
+  if (isContextExperiment && (run.config.experimentLabel !== (isThreeTurn ? THREE_TURN_EXPERIMENT_LABEL : ONE_PAIR_EXPERIMENT_LABEL)
+    || run.config.classifierPromptRevision !== 5
+    || run.config.model !== 'gpt-5.6-luna'
+    || !['medium', 'high', 'xhigh'].includes(run.config.effort)
     || run.config.maxBatchTokens !== THREE_TURN_MAX_BATCH_TOKENS
     || run.config.maxAttempts !== 1
-    || run.config.activeContextTokens !== (isSeedV1 ? run.config.maxBatchTokens : THREE_TURN_ACTIVE_CONTEXT_TOKENS)
+    || run.config.activeContextTokens !== THREE_TURN_ACTIVE_CONTEXT_TOKENS
     || run.config.nativeSchemaReserveTokens !== THREE_TURN_NATIVE_SCHEMA_RESERVE_TOKENS
-    || (isSeedV1 && run.config.effectiveBatchByteCeiling !== run.config.maxBatchTokens)
-    || (!isSeedV1 && run.config.effectiveBatchByteCeiling !== THREE_TURN_EFFECTIVE_BATCH_BYTE_CEILING))) {
+    || run.config.effectiveBatchByteCeiling !== THREE_TURN_EFFECTIVE_BATCH_BYTE_CEILING)) {
     throw new Error('Frozen matched-context experiment config is invalid')
   }
   const rows = await loadBenchmarkCases(runId, 0, 500)
@@ -190,7 +181,7 @@ export async function finalizeClassifierV6(runId: string) {
   if (run?.config.replayRunId) {
     type ResultRow = { run_id: string; case_id: string; input_hash: string; status: string; extraction: { matches?: Array<{ conceptId?: string }> } | null; duration_ms: number; input_tokens: number | null; output_tokens: number | null }
     const sourceRunId = run.config.replayRunId
-    const sourceRun = (await metaDbQuery<{ config: RunConfig; summary: { arms?: { hindsight?: { durationMs?: number; inputTokens?: number | null; outputTokens?: number | null } } } | null }>('SELECT config,summary FROM learning_extraction_benchmark_runs WHERE run_id=$1', [sourceRunId])).rows[0]
+    const sourceRun = (await metaDbQuery<{ config: RunConfig; }>('SELECT config FROM learning_extraction_benchmark_runs WHERE run_id=$1', [sourceRunId])).rows[0]
     const rows = (await metaDbQuery<ResultRow>(
       `SELECT r.run_id,r.case_id,c.input_hash,r.status,r.extraction,r.duration_ms,r.input_tokens,r.output_tokens
        FROM learning_extraction_benchmark_results r JOIN learning_extraction_benchmark_cases c USING (run_id,case_id)
@@ -219,8 +210,7 @@ export async function finalizeClassifierV6(runId: string) {
       union += new Set([...current, ...source]).size
       if (shared === current.size && shared === source.size) exactCaseConceptSets += 1
     }
-    const hindsight = sourceRun?.summary?.arms?.hindsight
-    const sourceAttempts = sourceRun?.config.attemptAudit?.length ? sourceRun.config.attemptAudit : hindsight ? [hindsight] : undefined
+    const sourceAttempts = sourceRun?.config.attemptAudit?.length ? sourceRun.config.attemptAudit : undefined
     comparison = { reportDate: new Date().toISOString().slice(0, 10), dataset: 'frozen', sourceRunId,
       arm: stats(currentRows, run.config.attemptAudit), source: stats(sourceRows, sourceAttempts),
       comparison: { exactCaseConceptSets, totalCases: currentRows.length, conceptJaccard: union ? intersection / union : 1 } }
