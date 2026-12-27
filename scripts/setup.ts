@@ -446,7 +446,7 @@ let stateOf: (id: string) => 'leftOut' | 'installed' | 'new' | undefined = () =>
 function basis(f: Flags | undefined): { needs: string[]; base: { name: string; cost: string } | null } {
   const name = 'API, worker and web app', linux = ['Linux with systemd, on x86_64 or aarch64', 'root, or sudo without a password', 'Postgres 17 with pgvector']
   if (f?.server === 'existing') return { needs: ['its URL'], base: null }
-  if (f?.server === 'local' && MAC) return { needs: ['Apple silicon', 'Homebrew, or a Postgres 17 that runs'], base: { name: `${name}, with Postgres 17 from Homebrew if there is none`, cost: 'about 120 MB to download, and 80 MB more for Postgres' } }
+  if (f?.server === 'local' && MAC) return { needs: ['Apple silicon', 'Homebrew, or a Postgres 17 that runs'], base: { name: `${name}, with Postgres 17 from Homebrew if there is none`, cost: 'about 150 MB to download, and 80 MB more for Postgres' } }
   const base = { name, cost: 'about 160 MB to download and 350 MB of disk' }
   if (f?.server === 'local') return { needs: linux, base }
   if (f?.server === 'ssh') return { needs: ['SSH access with your own key', ...linux, 'a URL where this machine reaches the server, for its feedback and sessions'], base }
