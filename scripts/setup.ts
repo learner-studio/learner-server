@@ -276,7 +276,10 @@ async function client(name: keyof typeof CLIENTS, args: string[]) {
   if (name.endsWith('-install') && process.execPath !== PROGRAM && !args.includes('--check') && !args.includes('--uninstall')) {
     if (!(await program.ok())) await program.run()
     process.exitCode = (await run([PROGRAM, name, ...args])).code
-  } else await CLIENTS[name]()
+  } else {
+    process.argv.splice(2, 1) // the client reads its own arguments, and this name is not one
+    await CLIENTS[name]()
+  }
 }
 /** Run a client's own installer; its answer is one JSON line. */
 const installer = (name: 'hook' | 'uploader', ...args: string[]) => read(COMPILED ? [existsSync(PROGRAM) ? PROGRAM : process.execPath, `${name}-install`, ...args] : [process.execPath, join(ROOT, 'clients', name, 'src/install.ts'), ...args])
