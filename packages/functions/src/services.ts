@@ -18,7 +18,6 @@ import { LearningSemanticIndexService } from '@learner/core/services/learning-se
 import { LearningCurriculumStore } from '@learner/core/services/learning-curriculum-store.js'
 import { LearningCurriculumGenerationStore } from '@learner/core/services/learning-curriculum-generation-store.js'
 import { LearningEpisodeStore } from '@learner/core/services/learning-episode-store.js'
-import { LearningTranscriptArchiveService } from '@learner/core/services/learning-transcript-archive-service.js'
 import { LearningLosslessArchiveService } from '@learner/core/services/learning-lossless-archive-service.js'
 import { LearningExposureService } from '@learner/core/services/learning-exposure-service.js'
 import { LearningExposureIngestService } from '@learner/core/services/learning-exposure-ingest-service.js'
@@ -60,7 +59,6 @@ export interface LearnerServices {
   learningCurriculumStore: LearningCurriculumStore
   learningCurriculumGenerationStore: LearningCurriculumGenerationStore
   learningEpisodeStore: LearningEpisodeStore
-  learningTranscriptArchiveService: LearningTranscriptArchiveService
   learningLosslessArchiveService: LearningLosslessArchiveService
   learningExposureService: LearningExposureService
   learningExposureIngestService: LearningExposureIngestService
@@ -129,12 +127,6 @@ export const createSingletonServices = pikkuServices(async (config, existing) =>
   if (config.role === 'api') await learningCurriculumStore.syncSeeds(LEARNING_CURRICULA)
   const learningEpisodeStore = new LearningEpisodeStore(kysely)
   const uploadRoots = transcriptUploadRoots(config.transcriptUploadRoot)
-  const learningTranscriptArchiveService = LearningTranscriptArchiveService.local(kysely, {
-    ...(env.LEARNING_OPENAI_SESSION_ROOT ? { openaiRoot: env.LEARNING_OPENAI_SESSION_ROOT } : {}),
-    ...(env.LEARNING_ANTHROPIC_LOG_ROOT ? { anthropicRoot: env.LEARNING_ANTHROPIC_LOG_ROOT } : {}),
-    ...(env.LEARNING_GOOGLE_CONVERSATION_ROOT ? { googleRoot: env.LEARNING_GOOGLE_CONVERSATION_ROOT } : {}),
-    extraRoots: [{ provider: 'anthropic', root: uploadRoots.claude }, { provider: 'openai', root: uploadRoots.codex }],
-  })
   const learningLosslessArchiveService = new LearningLosslessArchiveService(kysely)
   const learningExposureService = new LearningExposureService(kysely)
   const learningExposureIngestService = new LearningExposureIngestService(kysely, learningLosslessArchiveService, learningExposureService, {
@@ -206,7 +198,7 @@ export const createSingletonServices = pikkuServices(async (config, existing) =>
     markdownReader: new FirecrawlMarkdownReader(config.firecrawlUrl),
     llmService, typesafeDecision, telemetryOutbox,
     learningSemanticIndex, learningCurriculumStore, learningCurriculumGenerationStore, learningEpisodeStore,
-    learningTranscriptArchiveService, learningLosslessArchiveService,
+    learningLosslessArchiveService,
     learningExposureService, learningExposureIngestService, learningLosslessArchiveSyncService, learningCliVectorE2E,
     learningConceptAssessment, learningVectorTurns, learnerDesktopHabits, growthbookRead,
     jobs,
