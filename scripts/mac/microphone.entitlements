@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- For the helper (Contents/Helpers/LearnerNative.app), which listens on the microphone, and for the app, which macOS holds responsible for the helper it starts. Under the hardened runtime the microphone stays silent without this right, whatever the person allows. -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+</dict>
+</plist>

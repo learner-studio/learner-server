@@ -28,7 +28,12 @@
     "scenarios": "bun scripts/scenarios.ts",
     "e2e:desktop": "bun scripts/e2e-desktop.ts",
     "e2e:wizard": "bun scripts/e2e-desktop.ts --wizard",
-    "hooks:install": "git config core.hooksPath .githooks"
+    "hooks:install": "git config core.hooksPath .githooks",
+    "sign:mac": "bun scripts/mac/sign.ts",
+    "notarize:mac": "bun scripts/mac/notarize.ts",
+    "release:mac": "bun scripts/mac/release.ts",
+    "rc:refresh": "bun scripts/mac/rc-refresh.ts",
+    "hook:target": "bun clients/hook/src/target.ts"
   },
   "dependencies": {
     "@pikku/core": "0.12.180",
