@@ -14,7 +14,6 @@ export interface Setup {
   screen: Screen
   answers: Answers
   os: string
-  localBlocked: string | null
   coachingBlocked: string | null
   installed: boolean
   work: { state: '' | 'loading' | 'ready' | 'blocked' | 'running' | 'failed' | 'done'; steps: Step[]; notes: string[]; problem: string; log: string[] }
@@ -38,9 +37,12 @@ export function reviewButton({ work, answers }: Setup): { label: string; action:
   return { label, action: work.state === 'blocked' ? 'plan' : 'run', busy: work.state === 'loading' || work.state === 'running' }
 }
 
+/** A server on this Mac: for its user, with no sudo, and without the parts that need Linux. */
+export const serverOnMac = ({ os }: Pick<Setup, 'os'>, a: Answers) => os === 'macos' && a.server === 'local'
+
 /** What is about to happen, in one paragraph, before anything changes. */
-export function reviewSummary({ answers: a, installed }: Setup): string {
+export function reviewSummary({ answers: a, installed, os }: Setup): string {
   if (a.server === 'existing') return `This machine will connect to ${a.existingUrl}. Nothing is installed on the server.`
-  const where = a.server === 'ssh' ? `on ${a.sshHost}, over SSH` : 'on this computer'
-  return `The server will be installed ${where}, with Hindsight and GrowthBook. Its admin is ${a.adminEmail}; background grading is ${a.grading ? 'on' : 'off'}. ${installed ? 'It was installed already; starting again changes only what is missing.' : 'Nothing has changed yet.'}`
+  const where = a.server === 'ssh' ? `on ${a.sshHost}, over SSH` : os === 'macos' ? 'on this Mac' : 'on this computer'
+  return `The server will be installed ${where}, ${serverOnMac({ os }, a) ? 'without Hindsight and GrowthBook' : 'with Hindsight and GrowthBook'}. Its admin is ${a.adminEmail}; background grading is ${a.grading ? 'on' : 'off'}. ${installed ? 'It was installed already; starting again changes only what is missing.' : 'Nothing has changed yet.'}`
 }
