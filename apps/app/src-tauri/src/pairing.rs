@@ -14,6 +14,7 @@
 //! again (a 401 there means an earlier confirm got through, and the stored key stands).
 //! Only a 401 on the exchange (session confirmed or expired) needs a new code.
 
+use crate::platform::KEY_STORE;
 use crate::rpc::{self, Kind};
 use crate::store::Store;
 use serde::{Deserialize, Serialize};
@@ -318,18 +319,18 @@ pub fn done(store: &Store, client_id: &str) {
 }
 
 // ---------------------------------------------------------------------------------------
-// The Secret Service (libsecret's store; the macOS Keychain's stand-in).
+// The key store: the login Keychain on macOS, the Secret Service on Linux.
 
 fn entry(client_id: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SECRET_SERVICE, client_id).map_err(|e| format!("Secret Service: {e}"))
+    keyring::Entry::new(SECRET_SERVICE, client_id).map_err(|e| format!("{KEY_STORE}: {e}"))
 }
 
 fn token_entry(client_id: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(TOKEN_SERVICE, client_id).map_err(|e| format!("Secret Service: {e}"))
+    keyring::Entry::new(TOKEN_SERVICE, client_id).map_err(|e| format!("{KEY_STORE}: {e}"))
 }
 
 pub fn token_set(client_id: &str, token: &str) -> Result<(), String> {
-    token_entry(client_id)?.set_password(token).map_err(|e| format!("could not keep the pairing session in the Secret Service: {e}"))
+    token_entry(client_id)?.set_password(token).map_err(|e| format!("could not keep the pairing session in the {KEY_STORE}: {e}"))
 }
 
 pub fn token_get(client_id: &str) -> Option<String> {
@@ -343,11 +344,11 @@ pub fn token_delete(client_id: &str) {
 }
 
 pub fn secret_get(client_id: &str) -> Result<String, String> {
-    entry(client_id)?.get_password().map_err(|e| format!("no device key in the Secret Service ({e})"))
+    entry(client_id)?.get_password().map_err(|e| format!("no device key in the {KEY_STORE} ({e})"))
 }
 
 fn secret_set(client_id: &str, key: &str) -> Result<(), String> {
-    entry(client_id)?.set_password(key).map_err(|e| format!("could not store the key in the Secret Service: {e}"))
+    entry(client_id)?.set_password(key).map_err(|e| format!("could not store the key in the {KEY_STORE}: {e}"))
 }
 
 fn secret_delete(client_id: &str) {
@@ -359,6 +360,22 @@ fn secret_delete(client_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Linux needs a session bus for this: `e2e:desktop` covers it there.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_keychain_keeps_replaces_and_forgets_a_key() {
+        let id = format!("cargo-test-{}", std::process::id());
+        secret_set(&id, "one").unwrap();
+        secret_set(&id, "two").unwrap();
+        token_set(&id, "token").unwrap();
+        assert_eq!(secret_get(&id).unwrap(), "two");
+        assert_eq!(token_get(&id).as_deref(), Some("token"));
+        secret_delete(&id);
+        token_delete(&id);
+        assert!(secret_get(&id).is_err());
+        assert!(token_get(&id).is_none());
+    }
 
     fn waiting(expires_at: i64) -> Progress {
         Progress::Waiting {
