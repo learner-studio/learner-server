@@ -215,6 +215,17 @@ export const ConfirmDeviceKeyInput = ExchangeDeviceSessionInput
 export const ConfirmDeviceKeyOutput = z.object({ clientId: DesktopClientId })
 
 // ---------------------------------------------------------------------------
+// The web UI inside the app (docs/specs/server-desktop-pairing.md, "The web UI inside the app").
+
+/** A real device's key only (`x-api-key`, scope `device`), and only for itself. */
+export const CreateWebSessionInput = z.object({ clientId: DesktopClientId })
+/**
+ * A short web session as the device's owner, sent as `Authorization: Bearer <token>` to /rpc. The app's page holds it in
+ * memory and asks for a new one before `expiresAt`. It is a credential: never in a URL, browser storage, a file or a log.
+ */
+export const CreateWebSessionOutput = z.object({ token: z.string().min(1), expiresAt: IsoInstant })
+
+// ---------------------------------------------------------------------------
 // CI test devices (docs/specs/server-desktop-pairing.md, "CI test devices").
 
 /** A CI run's id, e.g. GitHub's `<run_id>-<attempt>`. */
