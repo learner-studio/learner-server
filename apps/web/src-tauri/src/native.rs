@@ -121,7 +121,8 @@ pub fn native_command(command: Value) -> Result<(), String> {
 }
 
 fn supported() -> bool {
-    cfg!(target_os = "macos") || std::env::var_os("LEARNER_NATIVE_BIN").is_some()
+    // The helper listens and reads the screen and the chats: never for the release candidate.
+    !crate::channel::is_candidate() && (cfg!(target_os = "macos") || std::env::var_os("LEARNER_NATIVE_BIN").is_some())
 }
 
 fn binary() -> Option<PathBuf> {

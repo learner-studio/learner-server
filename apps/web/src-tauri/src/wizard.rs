@@ -10,7 +10,7 @@
 //! The hook and the uploader are always `--hook none --uploader no` there: after pairing the
 //! app runs them with its own device key (core.rs), so one machine is one device.
 
-use crate::{imports, native};
+use crate::{channel, imports, native};
 use crate::core::Core;
 use crate::store::Store;
 use crate::{pairing, platform, rpc};
@@ -493,13 +493,13 @@ impl Core {
             screen: s.saved.screen,
             answers: s.saved.answers.clone(),
             os: std::env::consts::OS,
-            helper_blocked: (!native::available()).then_some(NO_HELPER),
+            helper_blocked: if channel::is_candidate() { Some(channel::TEST_DATA_ONLY) } else { (!native::available()).then_some(NO_HELPER) },
             installed: s.saved.installed,
             left_out: s.saved.left_out.clone(),
             offers: s.offers.clone(),
             chat_tools: s.chat_tools.clone(),
             work: s.work.clone(),
-            afterwards: s.saved.answers.afterwards(),
+            afterwards: s.saved.answers.afterwards().into_iter().chain(channel::is_candidate().then(|| channel::TEST_DATA_ONLY.into())).collect(),
             approval: s.approval.clone(),
         }
     }
@@ -537,6 +537,9 @@ impl Core {
         answers.coaching &= native::available();
         answers.chats &= native::available();
         answers.chat_imports &= cfg!(target_os = "macos");
+        if channel::is_candidate() {
+            (answers.uploader, answers.chat_imports) = (false, false);
+        }
         let mut s = self.wizard.0.lock().unwrap();
         if let Some(why) = answers.problem(s.saved.screen) {
             return Err(why.into());
@@ -811,6 +814,26 @@ mod tests {
             device_name: "laptop".into(),
             ..Answers::default()
         }
+    }
+
+    #[test]
+    fn the_release_candidate_starts_nothing_that_reads_the_persons_data() {
+        std::env::set_var("LEARNER_NATIVE_BIN", "/bin/sh"); // a helper is there, as in the other test
+        crate::channel::AS_CANDIDATE.set(true);
+        assert!(!native::available(), "the macOS helper: coaching, screenpipe, the chat export");
+        assert!(!crate::core::wants_uploader(true, true), "the transcript uploader");
+        assert_eq!(imports::chat_imports_file("/any/export.zip".into()), Err(crate::channel::TEST_DATA_ONLY.into()));
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::new(crate::store::Store::at(dir.path().into()));
+        let mut s = core.wizard.0.lock().unwrap();
+        core.wizard_save(&mut s, |v| v.screen = Screen::Machine).unwrap();
+        drop(s);
+        core.wizard_next(Answers { uploader: true, coaching: true, chats: true, chat_imports: true, ..ssh() }).unwrap();
+        let view = core.wizard_view();
+        let a = &view.answers;
+        assert!(!a.uploader && !a.coaching && !a.chats && !a.chat_imports, "every choice shows off");
+        assert_eq!(view.helper_blocked, Some(crate::channel::TEST_DATA_ONLY));
+        assert_eq!(view.afterwards.last().map(String::as_str), Some(crate::channel::TEST_DATA_ONLY));
     }
 
     #[test]

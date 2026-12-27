@@ -163,6 +163,9 @@ pub fn start(store: Store) {
         s.saved = store.read(FILE).unwrap_or_default();
         s.store = Some(store);
     }
+    if crate::channel::is_candidate() {
+        return;
+    }
     std::thread::spawn(move || {
         let mut seen = Seen::new();
         loop {
@@ -208,6 +211,9 @@ pub fn chat_imports_set(on: bool) -> Result<(), String> {
 /// "Choose an export file": this zip now, also when it was imported before. Off the main thread: ai-vault runs.
 #[tauri::command(async)]
 pub fn chat_imports_file(path: String) -> Result<(), String> {
+    if crate::channel::is_candidate() {
+        return Err(crate::channel::TEST_DATA_ONLY.into());
+    }
     let _running = RUNNING.lock().unwrap();
     let mut done = STATE.lock().unwrap().saved.done.clone();
     finish(Importer::here().import(Path::new(&path), true, &mut done, &mut save).map(usize::from))
