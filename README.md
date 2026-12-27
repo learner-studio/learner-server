@@ -58,6 +58,7 @@ the macOS app.
 | `packages/functions` | The backend: functions, workflows and their wirings on Pikku (HTTP, pg-boss queues, durable workflows, schedules). |
 | `db/postgres` | The migrations (`pikku db migrate`). |
 | `apps/web` | Vite + React + Tailwind UI. |
+| `apps/app` | The Learner app in Tauri ([README](apps/app/README.md)); builds on Linux today. |
 | `apps/desktop` | learner-desktop, the macOS menu-bar app ([README](apps/desktop/README.md)). |
 | `clients/hook` | The Claude Code / Codex native hook. |
 | `clients/uploader` | `learner-upload`: captures a remote machine's CLI sessions ([README](clients/uploader/README.md)). |

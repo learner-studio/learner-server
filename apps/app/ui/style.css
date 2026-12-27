@@ -1,0 +1,9 @@
+body { font: 14px system-ui, sans-serif; margin: 16px; color: #222; }
+header { display: flex; gap: 8px; align-items: center; }
+#health { width: 14px; height: 14px; border-radius: 50%; display: inline-block; background: #c33; }
+#health[data-state="green"] { background: #2a5; }
+label { display: block; margin: 4px 0; }
+input { width: 100%; box-sizing: border-box; }
+#notifications li { cursor: pointer; margin: 6px 0; }
+#notifications li[data-opened="true"] { color: #777; }
+.code:has(#user-code:empty) { display: none; }
