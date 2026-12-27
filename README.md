@@ -13,7 +13,7 @@ This repository is one application: the server, the web UI, the CLI clients and
 the macOS app.
 
 > Status: a prototype run by one person on one dev box. Interfaces, the schema
-> and the data model change without notice. There are no releases, no
+> and the data model change without notice. Releases carry no
 > migration guarantees and no support. Read the code before you trust it with
 > anything.
 
@@ -119,7 +119,8 @@ what differs, and a newer checkout upgrades the server.
   and needs the embedding model. Setup refuses it on a server without.
 - **Not there yet**: a server on a Mac over SSH, and wiring the hook into Codex.
 
-The Learner app is a download from the releases page. Its setup wizard runs this same installer
+The Learner app is a download from the releases page: for a Mac with Apple silicon (Intel Macs are
+not supported) and for Linux. Its setup wizard runs this same installer
 as one program, `learner-setup` (`bun run build:setup [--target=bun-darwin-arm64] --outfile=learner-setup`),
 which needs no checkout and no Bun: it downloads the server's release, and is itself the hook and
 the uploader that it installs. With `--json` it speaks to a program instead of a person, and
