@@ -608,7 +608,11 @@ async function main() {
       try {
         await lock.query('BEGIN')
         await lock.query('LOCK TABLE apikey IN SHARE MODE')
+        // The keyring does not answer at first: the approved session is stored on a retry, and must be on disk as well.
+        process.kill(keyring, 'SIGSTOP')
         must((await decide(admin, code)).status === 200, 'approval refused')
+        await held.until('the session refused by the frozen keyring', 30_000, (v) => v.message.startsWith('could not keep the pairing session'))
+        process.kill(keyring, 'SIGCONT')
         await until('the exchange to wait on the key insert', 60_000, async () =>
           (await lock.query(`SELECT 1 FROM pg_locks WHERE relation = 'apikey'::regclass AND NOT granted`)).rowCount)
         process.kill(keyring, 'SIGSTOP')
