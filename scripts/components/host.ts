@@ -3,7 +3,8 @@
  * Only Node's modules and steps.ts are imported here and in every component: release.ts, and through it setup.ts,
  * reads the list on a fresh clone, before `bun install`.
  */
-import { chmodSync, chownSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chmodSync, chownSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -69,3 +70,15 @@ export const portFree = (port: number) => new Promise<boolean>((resolve) => {
   const probe = createServer().once('error', () => resolve(false))
   probe.listen({ host: '127.0.0.1', port, exclusive: true }, () => probe.close(() => resolve(true)))
 })
+
+/** Download `url` to `file`, and refuse it unless it has this checksum. */
+export async function download(url: string, file: string, sha256: string, headers: Record<string, string> = {}) {
+  try {
+    const response = await fetch(url, { headers }).catch((error: Error) => { throw new Error(`cannot download ${url}: ${error.message}`) })
+    if (!response.ok || !response.body) throw new Error(`cannot download ${url}: HTTP ${response.status}`)
+    const hash = createHash('sha256'), out = Bun.file(file).writer()
+    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) { hash.update(chunk); out.write(chunk); await out.flush() }
+    await out.end()
+    if (hash.digest('hex') !== sha256) throw new Error(`${url} is not the file this release expects (its checksum differs)`)
+  } catch (error) { rmSync(file, { force: true }); throw error }
+}

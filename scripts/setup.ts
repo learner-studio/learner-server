@@ -25,17 +25,17 @@ import { asLines, describe, read, run, runSteps, sendOutputTo, sh, type Mode, ty
 const HELP = `./install.sh                 asks; every answer also has a flag:
 
   --server ssh|local|existing|skip
-      ssh        on a Linux machine elsewhere (systemd, Postgres 17; uses sudo): --ssh-host HOST (your own ssh config and keys)
+      ssh        on a Linux machine elsewhere (systemd, Postgres 17 with pgvector; uses sudo): --ssh-host HOST (your own ssh config and keys)
       local      on this machine: such a Linux machine, or a Mac with Apple silicon (Postgres 17 from Homebrew if it has none)
       existing   a server that already runs: --server-url URL
   --admin-email EMAIL          local, ssh: who owns the server
   --public-url URL             local, ssh: the API's URL for other machines, e.g. https://learner.example.org/learner-api
                                (without it only the server's own machine can reach it)
   --web-url URL                local, ssh: the web app's URL behind your login gate, <origin>/learner
-  --port N  --run-as USER  --database-url-file FILE  --schedules on|off  --gate-key  --without-growthbook  --without-hindsight
+  --port N  --run-as USER  --database-url-file FILE  --schedules on|off  --gate-key  --without-growthbook  --without-embeddings
                                local, ssh: see scripts/install.ts. FILE is on the server's machine.
                                --run-as and --gate-key are for Linux. A part left out stays so on later runs, until
-                               --with-growthbook or --with-hindsight
+                               --with-growthbook or --with-embeddings
   --release-dir DIR            local, ssh: install this release (scripts/release.ts made it) instead of building one
   --hook claude,agy|none       live feedback in Claude Code / Antigravity CLI on this machine
   --uploader yes|no            send this machine's Claude and Codex sessions to a server elsewhere
@@ -74,8 +74,8 @@ type Flags = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>['values']
 
 /** The optional parts this setup can put on that server. */
 const offered = (f: Flags, platform: NodeJS.Platform = process.platform) => (f.server === 'local' && platform === 'darwin' ? macComponents : f.server === 'ssh' || f.server === 'local' ? linuxComponents : [])
-/** Background grading (`--schedules on`) and the parts it does not work without, by id: Hindsight's vectors find its evidence. */
-const GRADING = { requires: ['hindsight'] }
+/** Background grading (`--schedules on`) and the parts it does not work without, by id: it finds its evidence by meaning. */
+const GRADING = { requires: ['embeddings'] }
 const canGrade = (f: Flags, platform?: NodeJS.Platform) => GRADING.requires.every((id) => offered(f, platform).some((c) => partId(c) === id) && !leftOut(f).includes(id))
 
 /** Why these answers cannot work together, or undefined. */
@@ -91,7 +91,7 @@ export function conflict(f: Flags, platform: NodeJS.Platform = process.platform)
     ?? (macFeatures(f).some((name) => !MAC_FEATURES.includes(name)) ? `--mac-features takes ${MAC_FEATURES.join(', ')} or none` : undefined)
     ?? (macFeatures(f).length && platform !== 'darwin' ? '--mac-features is for a Mac' : undefined)
     ?? (f.server === 'local' && platform === 'darwin' && (f['run-as'] || f['gate-key']) ? '--run-as and --gate-key are for a server on Linux: on a Mac it runs as you, without nginx' : undefined)
-    ?? (f.schedules === 'on' && (f.server === 'local' || f.server === 'ssh') && !canGrade(f, platform) ? `background grading needs Hindsight, which finds its evidence: keep Hindsight (--with-hindsight, not --without-hindsight), or turn grading off (--schedules off)` : undefined)
+    ?? (f.schedules === 'on' && (f.server === 'local' || f.server === 'ssh') && !canGrade(f, platform) ? `background grading needs the embedding model, which finds its evidence: keep it (--with-embeddings, not --without-embeddings), or turn grading off (--schedules off)` : undefined)
     ?? (f.server === 'ssh' && !f['ssh-host'] ? '--server ssh needs --ssh-host' : undefined)
     ?? (f['approve-code'] !== undefined && !/^[A-Za-z0-9][A-Za-z0-9-]{3,31}$/.test(f['approve-code']) ? '--approve-code takes the code that the client shows' : undefined)
     ?? (f['approve-code'] && f.server !== 'local' && f.server !== 'ssh' ? '--approve-code is for a server that this setup installed (--server local or ssh): elsewhere the server\'s admin approves the code in its web app' : undefined)
@@ -223,7 +223,7 @@ async function serverSteps(f: Flags, m: Machine): Promise<PlanStep[]> {
   if (mac) {
     const brew = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'].some((path) => existsSync(path))
     if (!brew && !f['database-url-file'] && !existsSync(join(ETC, 'db.env')) && await portFree(5432)) fail('Learner needs Postgres 17, and this Mac has neither that nor Homebrew to install it with. Install Homebrew (https://brew.sh; it asks for your password) or Postgres.app with Postgres 17, then try again')
-  } else if (!m.facts.postgres && !m.facts.current && !f['database-url-file']) fail(`${m.name} has no running Postgres 17: install it (Debian 13: sudo apt install postgresql), or name a database with --database-url-file`)
+  } else if (!m.facts.postgres && !m.facts.current && !f['database-url-file']) fail(`${m.name} has no running Postgres 17: install it (Debian 13: sudo apt install postgresql postgresql-17-pgvector), or name a database with --database-url-file`)
   const docker = mac || m.facts.docker || leftOut(f).includes('growthbook') ? undefined : dockerPackages(m.facts.distro, m.facts.release) ?? fail(`${m.name} has no Docker, which GrowthBook runs in: ${DOCKER_ELSEWHERE}`)
   const from = await source(f, mac ? 'bun-darwin-arm64' : m.facts.arch === 'aarch64' ? 'bun-linux-arm64' : 'bun-linux-x64')
   const has = (where: 'installed' | 'staged') => (m.facts[where] ?? '').split(' ').includes(from.version)
@@ -257,7 +257,7 @@ async function serverSteps(f: Flags, m: Machine): Promise<PlanStep[]> {
   const chosen = offered(f).filter((c) => !leftOut(f).includes(partId(c))).map((c) => `; ${c.name} (${c.cost})`).join('')
   steps.push({
     id: 'server', title: `install the server on ${m.name}`, detail: mac
-      ? `as you, without sudo: Postgres 17 with Homebrew (about 80 MB) unless this Mac runs it already, database \`learner\`, settings, keys and the release in ${ETC}, and launchd agents (app.learner.server.*) that start at each login${chosen}`
+      ? `as you, without sudo: Postgres 17 with Homebrew (about 80 MB) unless this Mac runs it already, database \`learner\` with vector search (pgvector, compiled here if that Postgres has none), settings, keys and the release in ${ETC}, and launchd agents (app.learner.server.*) that start at each login${chosen}`
       : `as root: database \`learner\`, /etc/learner, /opt/learner, units learner-api and learner-worker, the admin's key${chosen}`,
     ok: () => {
       if (!has('installed')) return false
@@ -426,7 +426,7 @@ async function plan(f: Flags, interactive: boolean): Promise<PlanStep[]> {
   if (late) fail(late)
   if ((f.server === 'local' || f.server === 'ssh') && !canGrade(f)) {
     f.schedules = 'off' // said to the installer too: a server from before may have it on
-    say('Background grading is off on this server: it needs Hindsight. Live feedback works without it.')
+    say('Background grading is off on this server: it needs the embedding model. Live feedback works without it.')
   }
   const server = m ? await serverSteps(f, m) : [], here = clientSteps(f, m, interactive)
   // Compiled, everything is inside, and only what stays on this machine needs a lasting place.
@@ -444,7 +444,7 @@ async function approveFlag(f: Flags, interactive: boolean) {
 let stateOf: (id: string) => 'leftOut' | 'installed' | 'new' | undefined = () => undefined
 /** What this choice of server needs first, and what is always installed there. */
 function basis(f: Flags | undefined): { needs: string[]; base: { name: string; cost: string } | null } {
-  const name = 'API, worker and web app', linux = ['Linux with systemd, on x86_64 or aarch64', 'root, or sudo without a password', 'Postgres 17']
+  const name = 'API, worker and web app', linux = ['Linux with systemd, on x86_64 or aarch64', 'root, or sudo without a password', 'Postgres 17 with pgvector']
   if (f?.server === 'existing') return { needs: ['its URL'], base: null }
   if (f?.server === 'local' && MAC) return { needs: ['Apple silicon', 'Homebrew, or a Postgres 17 that runs'], base: { name: `${name}, with Postgres 17 from Homebrew if there is none`, cost: 'about 120 MB to download, and 80 MB more for Postgres' } }
   const base = { name, cost: 'about 130 MB to download and 280 MB of disk' }
