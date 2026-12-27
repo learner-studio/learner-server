@@ -28,7 +28,7 @@ import { ROOT, killOnInterrupt, launch, launched, sleep, stop, until } from './s
 const DESKTOP = join(ROOT, 'apps/app')
 const TAURI = join(DESKTOP, 'src-tauri')
 const BIN = join(TAURI, 'target/release/learner-desktop')
-const HEADLESS = join(DESKTOP, 'apps/app/scripts/headless.sh')
+const HEADLESS = join(DESKTOP, 'scripts/headless.sh')
 const PORT = Number(process.env.LEARNER_PORT ?? 3029)
 const [NGINX_PORT, RECORDER_PORT, DRIVER_PORT, NATIVE_PORT] = [PORT + 1, PORT + 2, PORT + 3, PORT + 4]
 const BASE = `http://127.0.0.1:${PORT}`
