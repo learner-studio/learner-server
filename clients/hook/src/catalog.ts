@@ -1,7 +1,7 @@
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises'
 import { LearningFeedbackCatalog } from '@learner/contract'
 import { z } from 'zod'
-import { paths } from './config.js'
+import { currentTarget, paths } from './config.js'
 
 /**
  * The concept catalog, cached on disk by version.
@@ -12,7 +12,8 @@ import { paths } from './config.js'
  * (which run concurrently and never call the server on the hot path) read it.
  */
 export type Catalog = z.infer<typeof LearningFeedbackCatalog>
-const cachePath = () => `${paths.traceDir}/catalog.json`
+/** One cache for each Learner: the release candidate's concepts are its own. */
+const cachePath = () => `${paths.traceDir}/catalog${currentTarget() === 'rc' ? '-rc' : ''}.json`
 
 export async function cachedCatalog(): Promise<Catalog | null> {
   return readFile(cachePath(), 'utf8').then((text) => LearningFeedbackCatalog.parse(JSON.parse(text))).catch(() => null)

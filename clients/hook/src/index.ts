@@ -7,7 +7,7 @@ import {
 } from '@learner/contract'
 import { cachedCatalog, storeCatalog } from './catalog.js'
 import { hookCommand } from './install.js'
-import { learner, loadConfig, paths } from './config.js'
+import { connection, inChat, learner, loadConfig, paths } from './config.js'
 import { deferLearningTurn, resumeLearningTurn, isTransientLearningFailure, retryTransient } from './recovery.js'
 
 /**
@@ -129,6 +129,8 @@ export async function submitLearningFeedback(raw: unknown) {
   const config = await loadConfig()
   const identity = z.object({ sessionId: z.string().uuid(), turnId: z.string().uuid(), catalogVersion: z.string() }).parse(raw)
   const { sessionId } = identity
+  inChat(sessionId)
+  await connection()
   if (!config.liveFeedback || await isOff(sessionId)) throw new Error(`Learning feedback is off for this session (${resumeCommand} to resume)`)
   // Both calls are idempotent (same turn id and bytes), so an API restart in the middle is retried, not lost.
   await resumeLearningTurn(deferredTurnPath(identity.sessionId, identity.turnId), identity, (name, data) => retryTransient(() => postLearning(name, data, 15000)))
@@ -152,6 +154,9 @@ export async function runLearningHook(raw: unknown, catalogPart?: number, agy?: 
   // Subagents are excluded: their "prompts" are the parent's delegation, not the learner's words.
   if (event.data.agent_id) return {}
   const sessionId = event.data.session_id
+  inChat(sessionId)
+  // A choice that cannot be read, or the release candidate with nowhere to go, stops here: never dev's real data instead.
+  try { await connection() } catch (error) { return warn(error instanceof Error ? error.message : String(error)) }
   const toggle = event.data.hook_event_name === 'UserPromptSubmit' ? (agy ? agy.toggle : parseLearnerToggle(event.data.prompt)) : null
   if (toggle) {
     // Catalog companions run concurrently with the control hook; only the control hook toggles.
@@ -346,6 +351,7 @@ export async function runAgyLearningHook(raw: unknown) {
   const agyProcess = await interactiveAgyAncestor()
   if (!agyProcess) return {}
   const { conversationId, hookEventName, invocationNum, initialNumSteps, lastUserInput } = event.data
+  inChat(conversationId)
   if (hookEventName === 'PreInvocation') {
     if (invocationNum !== 0 || !initialNumSteps || !lastUserInput?.trim()) return {}
     const prompt = readAgyPrompt(conversationId, initialNumSteps, lastUserInput)

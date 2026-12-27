@@ -135,6 +135,14 @@ describe('native Learning hook failures are loud', () => {
     expect(await healthReports(dir)).toEqual([expect.objectContaining({ level: 'error', kind: 'hook_failed', stage: 'packet_request', status: 400 })])
   }))
 
+  test('a chat on the release candidate with no release candidate configured is told so, and nothing is sent', () => withDir(async (dir) => {
+    const log = join(dir, 'requests.log')
+    const out = await hook(dir, { prompt: 'Explain why the index lags.' }, { env: { LEARNER_HOOK_TARGET: 'rc', LEARNER_HOOK_TEST_REQUEST_LOG: log } })
+    expect(out.systemMessage).toContain('does not say where it is')
+    expect(out.hookSpecificOutput).toBeUndefined()
+    expect(await readFile(log, 'utf8').catch(() => '')).toBe('')
+  }))
+
   test('a missing config crashes LOUDLY', () => withDir(async (dir) => {
     const out = await hook(dir, { prompt: 'Explain the index.' }, { env: { LEARNER_HOOK_CONFIG: join(dir, 'missing.json') } })
     expect(out.systemMessage).toContain('hook crashed')
