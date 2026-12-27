@@ -1,5 +1,5 @@
 // Copies Learner.app out of a .dmg on a Mac, launches it and pairs it with a stand-in server:
-// tauri-driver does not run on macOS, so nothing here clicks. The pairing starts from a saved
+// tauri-driver does not run on macOS, so nothing here clicks in the window. The pairing starts from a saved
 // "waiting for approval" step, which the app resumes at launch, so the key goes into the
 // Keychain and comes back out by the app's own code.
 //
@@ -14,6 +14,7 @@ import { join, resolve } from 'node:path'
 const [dmg, out] = process.argv.slice(2).map((p) => resolve(p))
 if (!dmg || !out) throw new Error('usage: smoke-mac.ts <Learner.dmg> <output folder>')
 const FILES = join(homedir(), 'Library/Application Support/Learner')
+const AGENT = join(homedir(), 'Library/LaunchAgents/Learner.plist')
 const ID = `smoke-${process.pid}`
 const KEY = `stand-in-key-${process.pid}`
 mkdirSync(out, { recursive: true })
@@ -107,7 +108,25 @@ try {
   must(running.exitCode === null, 'the app went down')
   await $`screencapture -x ${join(out, 'screen.png')}`.nothrow()
   console.log('PASS killed and relaunched, it is still paired')
+
+  // The one thing clicked: the tray's "Open at login", then launchd starts the app from what it wrote.
+  const click = `tell application "System Events" to tell process "learner-desktop"
+    click menu bar item 1 of menu bar 2
+    delay 1
+    click menu item "Open at login" of menu 1 of menu bar item 1 of menu bar 2
+  end tell`
+  const clicked = Bun.spawn(['osascript', '-e', click], { stdout: 'inherit', stderr: 'inherit', timeout: 30_000 })
+  must((await clicked.exited) === 0, 'could not click "Open at login" in the tray menu')
+  await until('a LaunchAgent for the app', () => existsSync(AGENT))
+  must((await Bun.file(AGENT).text()).includes(bin), `${AGENT} does not start ${bin}`)
+  running.kill('SIGKILL')
+  await running.exited
+  const atLogin = beats.length
+  await $`launchctl bootstrap gui/${process.getuid!()} ${AGENT}`
+  await until('a heartbeat from the app launchd started', () => beats.length > atLogin)
+  console.log('PASS "Open at login" writes a LaunchAgent, and launchd starts the paired app from it')
 } finally {
   running?.kill('SIGKILL')
+  if (existsSync(AGENT)) await $`launchctl bootout gui/${process.getuid!()} ${AGENT}`.quiet().nothrow()
   server.stop(true)
 }
