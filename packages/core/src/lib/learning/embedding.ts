@@ -4,12 +4,11 @@
  * The model is read from LEARNER_EMBEDDING_MODEL_DIR (`onnx/model.onnx`, `vocab.txt`); nothing is downloaded at run
  * time. The tokenizer is the model's own (BERT normaliser, pre-tokeniser and WordPiece) written out here, because
  * chunking needs every token's offset into the unchanged source. Inference is ONNX Runtime's native N-API binding,
- * called directly: from `node_modules` under `pikku dev`/`serve`, and from the two files the release binary carries
- * (pikku.config.json `backends.api.deploy.embed`, staged by scripts/embedding-runtime.ts), written out once beside the model
- * because `dlopen` cannot read the binary's embedded filesystem.
+ * called directly: from `node_modules` under `pikku dev`/`serve`, and from inside the release binary, which carries the
+ * binding and its shared library (pikku.config.json `backends.api.deploy.embed`, staged by scripts/embedding-runtime.ts).
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 
@@ -133,29 +132,12 @@ export async function embedWith(model: EmbeddingModel, texts: string[], instruct
 }
 
 const nodeRequire = createRequire(import.meta.url)
-const RUNTIME_LIBRARY = process.platform === 'darwin' ? 'libonnxruntime.1.dylib' : 'libonnxruntime.so.1'
-
-/** Where ONNX Runtime's binding is on disk, its shared library beside it under the name the binding links to. */
-function runtimeBinding(): string {
-  const { PIKKU_EMBEDDED_ORT_BINDING: binding, PIKKU_EMBEDDED_ORT_LIBRARY: library } = process.env
-  if (!binding || !library) {
-    return join(dirname(nodeRequire.resolve('onnxruntime-node')), '../bin/napi-v6', process.platform, process.arch, 'onnxruntime_binding.node')
-  }
-  // The release binary: a directory named for the content, so a new release never rewrites a library an old one has mapped.
-  const files = [['onnxruntime_binding.node', readFileSync(binding)], [RUNTIME_LIBRARY, readFileSync(library)]] as const
-  const hash = createHash('sha256')
-  for (const [, bytes] of files) hash.update(bytes)
-  const dir = join(dirname(dirname(modelFile('onnx/model.onnx'))), 'runtime', hash.digest('hex').slice(0, 16))
-  mkdirSync(dir, { recursive: true })
-  for (const [name, bytes] of files) {
-    const target = join(dir, name)
-    if (existsSync(target) && readFileSync(target).equals(bytes)) continue
-    const partial = `${target}.${process.pid}.partial`
-    writeFileSync(partial, bytes, { mode: 0o755 })
-    renameSync(partial, target) // atomic: a killed or concurrent start never leaves half a library
-  }
-  return join(dir, 'onnxruntime_binding.node')
-}
+/**
+ * ONNX Runtime's binding. The release binary carries it and the shared library it links to (PIKKU_EMBEDDED_*, set by
+ * Pikku's standalone entry); Bun loads both from inside the binary. Otherwise they are the installed package's.
+ */
+const runtimeBinding = (): string => process.env.PIKKU_EMBEDDED_ONNXRUNTIME_BINDING
+  ?? join(dirname(nodeRequire.resolve('onnxruntime-node')), '../bin/napi-v6', process.platform, process.arch, 'onnxruntime_binding.node')
 
 class Tensor {
   readonly location = 'cpu'
