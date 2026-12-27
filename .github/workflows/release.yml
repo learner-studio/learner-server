@@ -57,6 +57,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.5.0
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - run: bun install --frozen-lockfile
       - run: bun scripts/release.ts bun-${{ matrix.platform }}
       - name: Pack
@@ -116,9 +120,13 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.5.0
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - run: bun install --frozen-lockfile
       - run: |
-          for platform in darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
+          for platform in darwin-arm64 linux-x64 linux-arm64; do
             bun run build:setup --target="bun-$platform" --outfile="setup/learner-setup-$platform"
           done
       - uses: actions/upload-artifact@v4
@@ -136,7 +144,6 @@ jobs:
       matrix:
         include:
           - { platform: darwin-arm64, arch: arm64, runner: macos-26 }
-          - { platform: darwin-x64, arch: x64, runner: macos-15-intel }
           # The oldest Ubuntu with WebKitGTK 4.1: a bundle runs on its own glibc and newer.
           - { platform: linux-x64, arch: x64, runner: ubuntu-22.04 }
           - { platform: linux-arm64, arch: arm64, runner: ubuntu-22.04-arm }
@@ -161,20 +168,44 @@ jobs:
         with:
           bun-version: 1.5.0
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/web/src-tauri/target
+          key: app-${{ matrix.platform }}-cargo-${{ hashFiles('apps/web/src-tauri/Cargo.lock') }}
+          restore-keys: app-${{ matrix.platform }}-cargo-
       - name: System packages (WebKitGTK, GTK, appindicator, D-Bus)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev pkg-config
-      # No scripts: they are codegen, which the web app does not need and an Intel Mac cannot run.
+      # No scripts: they are codegen, which the web app does not need.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - run: bun install --frozen-lockfile --ignore-scripts
+      # The helper's build folder, and what fetch-voice-id.sh downloads.
+      - uses: actions/cache@v4
+        if: runner.os == 'macOS'
+        with:
+          path: |
+            apps/desktop/.build
+            apps/desktop/third_party/sherpa-onnx/artifacts
+            apps/desktop/menu-bar-app/Models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
+          key: app-helper-${{ hashFiles('apps/desktop/Package.swift', 'apps/desktop/Package.resolved', 'apps/desktop/**/*.swift', 'apps/desktop/scripts/**') }}
       - name: Build the macOS helper (it needs the Swift of the newest Xcode)
         if: runner.os == 'macOS'
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           apps/desktop/scripts/build-helper.sh "$RUNNER_TEMP/helper"
           echo "LEARNER_NATIVE_APP=$RUNNER_TEMP/helper/LearnerNative.app" >> "$GITHUB_ENV"
-      - run: apps/web/src-tauri/scripts/bundle.sh
+      # The cached build folder may hold an older version's bundle, and the steps below expect one.
+      - run: |
+          rm -rf apps/web/src-tauri/target/release/bundle
+          apps/web/src-tauri/scripts/bundle.sh
       # The bundled copy is run too: signing the bundle signs it again, and a signature can take away what Bun needs.
       - name: Collect the disk image
         if: runner.os == 'macOS'
@@ -225,8 +256,8 @@ jobs:
         run: |
           sha256sum -- \
             learner-server-{linux-x64,linux-arm64,darwin-arm64}.tar.gz \
-            learner-setup-{darwin-arm64,darwin-x64,linux-x64,linux-arm64} \
-            "Learner-$VERSION-"{arm64,x64}.{dmg,deb} | tee ../SHA256SUMS
+            learner-setup-{darwin-arm64,linux-x64,linux-arm64} \
+            "Learner-$VERSION-arm64.dmg" "Learner-$VERSION-"{x64,arm64}.deb | tee ../SHA256SUMS
           mv ../SHA256SUMS .
       - name: fetchRelease gets the server from these files
         run: |
