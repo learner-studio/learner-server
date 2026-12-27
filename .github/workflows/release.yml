@@ -102,10 +102,10 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  # What the app jobs package, built once: the setup tools (they cross-compile) and the web app.
+  # Every platform's from one machine: unlike the server, they cross-compile.
   setup:
     needs: version
-    name: learner-setup and web app
+    name: learner-setup, every platform
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -123,22 +123,16 @@ jobs:
           name: learner-setup
           path: setup/
           retention-days: 7
-      - run: bun run build:web
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web-dist
-          path: apps/web/dist/
-          retention-days: 7
 
-  # The app (apps/web, packaged by apps/web/src-tauri), with the setup tool of its platform beside its executable.
-  # This is also where each setup tool first runs.
+  # The app, bundled by the script app-mac.yml uses too, with the setup tool of its platform beside its executable and,
+  # on a Mac, the coaching helper (apps/desktop). This is also where each setup tool first runs.
   app:
     needs: [version, setup]
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { platform: darwin-arm64, arch: arm64, runner: macos-15 }
+          - { platform: darwin-arm64, arch: arm64, runner: macos-26 }
           - { platform: darwin-x64, arch: x64, runner: macos-15-intel }
           # The oldest Ubuntu with WebKitGTK 4.1: a bundle runs on its own glibc and newer.
           - { platform: linux-x64, arch: x64, runner: ubuntu-22.04 }
@@ -154,14 +148,11 @@ jobs:
         with:
           name: learner-setup
           path: setup
-      - uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: apps/web/dist
       - name: The setup tool runs here, with no checkout and no Bun
         run: |
           setup="$PWD/setup/learner-setup-${{ matrix.platform }}"
           chmod +x "$setup" # an artifact drops the mode
+          echo "LEARNER_SETUP_BIN=$setup" >> "$GITHUB_ENV"
           cd "$(mktemp -d)" && "$setup" --help
       - uses: oven-sh/setup-bun@v2
         with:
@@ -172,24 +163,30 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev pkg-config
-      # No scripts: they are codegen, which the finished web app no longer needs and an Intel Mac cannot run.
+      # No scripts: they are codegen, which the web app does not need and an Intel Mac cannot run.
       - run: bun install --frozen-lockfile --ignore-scripts
-      # Signed ad hoc ("-"): without any signature macOS calls a downloaded app damaged.
-      - name: Bundle
-        working-directory: apps/web
+      - name: Build the macOS helper (it needs the Swift of the newest Xcode)
+        if: runner.os == 'macOS'
         run: |
-          triple=$(rustc -vV | sed -n 's/^host: //p')
-          mkdir -p src-tauri/binaries
-          cp "$GITHUB_WORKSPACE/setup/learner-setup-${{ matrix.platform }}" "src-tauri/binaries/learner-setup-$triple"
-          bun run tauri build --bundles ${{ runner.os == 'macOS' && 'dmg' || 'deb' }} --config \
-            '{"version":"${{ needs.version.outputs.version }}","bundle":{"externalBin":["binaries/learner-setup"],"macOS":{"signingIdentity":"-"}}}'
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          apps/desktop/scripts/build-helper.sh "$RUNNER_TEMP/helper"
+          echo "LEARNER_NATIVE_APP=$RUNNER_TEMP/helper/LearnerNative.app" >> "$GITHUB_ENV"
+      - run: apps/web/src-tauri/scripts/bundle.sh
       # The bundled copy is run too: signing the bundle signs it again, and a signature can take away what Bun needs.
       - name: Collect the disk image
         if: runner.os == 'macOS'
         run: |
           mkdir out && cp apps/web/src-tauri/target/release/bundle/dmg/*.dmg "out/$NAME.dmg"
           hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "out/$NAME.dmg"
-          "$RUNNER_TEMP"/dmg/*.app/Contents/MacOS/learner-setup --help | head -1
+          app="$RUNNER_TEMP/dmg/Learner.app"
+          "$app/Contents/MacOS/learner-setup" --help | head -1
+          codesign --verify --strict "$app/Contents/Helpers/LearnerNative.app"
+          lipo -archs "$app/Contents/Helpers/LearnerNative.app/Contents/MacOS/learner-native"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+      - name: The app starts from the disk image and pairs
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: bun apps/web/src-tauri/scripts/smoke-mac.ts "out/$NAME.dmg" "$RUNNER_TEMP/smoke"
       - name: Collect the package
         if: runner.os == 'Linux'
         run: |
