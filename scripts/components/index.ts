@@ -25,7 +25,7 @@ export interface Component {
   /** What this machine lacks for it, each with the command that fixes it; empty when it can be installed. Reads only. `release`: the one being installed. */
   problems?: (release: string) => string[] | Promise<string[]>
   /**
-   * Keys the server needs in learner.env, given what is there now. Written with the server's own settings, before it
+   * Keys the server needs in learner.env, given what it will hold: what is there now, under the server's own settings. Written with the server's own settings, before it
    * starts, so it restarts at most once. Return the same values for the same input: a secret already there is kept.
    */
   settings?: (current: Record<string, string>) => Record<string, string>
