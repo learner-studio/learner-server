@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './native'
 
 export const FEATURES = {
   coach: { label: 'Coach my talk time', description: 'Uses the microphone, and Bluetooth for a Pavlok wristband.' },

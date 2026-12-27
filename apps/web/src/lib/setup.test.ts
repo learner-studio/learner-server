@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { reviewButton, reviewSummary, type Setup } from './setup'
 
 const setup = (state: Setup['work']['state'], server: Setup['answers']['server'] = 'ssh', installed = false): Setup => ({
-  screen: 'review', os: 'linux', localBlocked: null, coachingBlocked: null, installed, afterwards: [], approval: { state: '', message: '' },
+  screen: 'review', os: 'linux', coachingBlocked: null, installed, afterwards: [], approval: { state: '', message: '' },
   work: { state, steps: [], notes: [], problem: '', log: [] },
   answers: { server, sshHost: 'me@server.example.org', adminEmail: 'admin@example.org', publicUrl: '', existingUrl: 'https://learner.example.org/learner-api', grading: false, deviceName: 'laptop', hookClaude: true, hookAgy: false, uploader: true, coaching: false },
 })
@@ -17,6 +17,8 @@ test('the review button asks for the plan again when there is none, and cannot b
 
 test('the summary says what will be installed where, and never that nothing changed after an install', () => {
   expect(reviewSummary(setup('ready'))).toContain('on me@server.example.org, over SSH, with Hindsight and GrowthBook')
+  expect(reviewSummary({ ...setup('ready'), os: 'macos' })).toContain('with Hindsight and GrowthBook')
+  expect(reviewSummary({ ...setup('ready', 'local'), os: 'macos' })).toContain('on this Mac, without Hindsight and GrowthBook')
   expect(reviewSummary(setup('ready'))).toContain('Nothing has changed yet')
   expect(reviewSummary(setup('ready', 'ssh', true))).not.toContain('Nothing has changed yet')
   expect(reviewSummary(setup('ready', 'existing'))).toContain('Nothing is installed on the server')

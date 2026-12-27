@@ -12,6 +12,7 @@ import { prerequisitePolicy } from './learning-prerequisite-selection.js'
 import { readReviewHistory } from './learning-spaced-repetition.js'
 import { heldOutConcepts } from './learning-concept-holdout.js'
 import { taskTeachingContext, TASK_TEACHING_DEFAULT } from './learning-teaching-default.js'
+import { currentLearnerProfile } from './learning-learner-profile.js'
 
 /** osmosis-concept-holdout at the default share: a pure function of the catalog and the share. */
 export const LIVE_HELD_OUT: ReadonlySet<string> = heldOutConcepts(LIVE_CATALOG)
@@ -91,7 +92,8 @@ export async function submitLiveTurnFeedback(services: LiveTurnServices, userId:
       const variant = drawGuidanceVariant(settings, input)
       // The interpretation variant dates each reading by its newest evidence: one read of the side table the receipts fill.
       const evidenceAt = variant === 'interpretation' ? await readEvidenceDates(projection.assessments.flatMap((a) => a.runId ? [a.runId] : [])) : undefined
-      const teaching = taskTeachingContext({ ids: input.matches.map((match) => match.conceptId), catalog: [...catalog.concepts], assessments: projection.assessments, suppressed, gaps, edges: graphs.flatMap((graph) => graph.edges), foundationFirst: row.foundation_first, prerequisites: prerequisitePolicy(settings), spacedRepetition, heldOut: new Set(heldOut ?? LIVE_HELD_OUT), probe: settings.blindProbes ? { turnId: input.turnId, rate: settings.probeRate, hops: settings.probeHops } : null, variant, evidenceAt })
+      const profile = variant === 'profile' ? await currentLearnerProfile(userId) : null
+      const teaching = taskTeachingContext({ ids: input.matches.map((match) => match.conceptId), catalog: [...catalog.concepts], assessments: projection.assessments, suppressed, gaps, edges: graphs.flatMap((graph) => graph.edges), foundationFirst: row.foundation_first, prerequisites: prerequisitePolicy(settings), spacedRepetition, heldOut: new Set(heldOut ?? LIVE_HELD_OUT), probe: settings.blindProbes ? { turnId: input.turnId, rate: settings.probeRate, hops: settings.probeHops } : null, variant, evidenceAt, profile })
       experimentId = projection.experimentId
       decision = await decideTurnInjection(metaDbQuery, { userId, sessionId: input.sessionId, turnId: input.turnId }, teaching.conceptIds.length > 0, settings.injectionRate, teaching.reviewConceptId, settings.randomizedInjection, teaching.probe, teaching.conceptIds, teaching.context, variant)
     }

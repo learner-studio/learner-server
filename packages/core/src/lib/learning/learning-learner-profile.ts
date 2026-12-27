@@ -96,6 +96,12 @@ export const profilePrompt = (inputs: ProfileInputs) => [
 const latest = async (query: MetaPgQueryFn, userId: string) =>
   (await query<{ revision: number; inputs_sha256: string }>('SELECT revision, inputs_sha256 FROM learning_learner_profiles WHERE user_id=$1 ORDER BY revision DESC LIMIT 1', [userId])).rows[0]
 
+/** The learner's current profile as the live guidance carries it (learning-teaching-default.ts `profileLine`), or null. */
+export async function currentLearnerProfile(userId: string, query: MetaPgQueryFn = defaultQuery): Promise<{ text: string; writtenAt: string } | null> {
+  const row = (await query<{ profile: LearnerProfile; created_at: Date }>('SELECT profile, created_at FROM learning_learner_profiles WHERE user_id=$1 ORDER BY revision DESC LIMIT 1', [userId])).rows[0]
+  return row ? { text: renderLearnerProfile(row.profile), writtenAt: row.created_at.toISOString() } : null
+}
+
 /** Step 1: what the profile would be written from, frozen in the step's result. `skip`: nothing to say, or the current profile was written from exactly this. */
 export async function collectProfileInputs(userId: string, titles: ReadonlyMap<string, string>, query: MetaPgQueryFn = defaultQuery): Promise<z.infer<typeof ProfileCollected>> {
   const cached = (await query<{ concept_id: string; assessment: Cached['assessment']; assessed_at: Date }>(

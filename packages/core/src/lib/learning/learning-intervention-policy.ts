@@ -32,17 +32,20 @@ export const injectionCoin=(turnId:string,rate:number):boolean=>turnDraw(INJECTI
 export const GUIDANCE_VARIANT_SALT='learning-guidance-variant'
 /** The guidance variants a turn is assigned among (the policy's `guidanceVariants` and `guidanceVariantUnit`). */
 export type GuidanceVariantPolicy=Pick<LearningPolicySettings,'guidanceVariants'|'guidanceVariantUnit'>
+/** A policy that lists `profile` is drawn by session whatever its unit: a profile shown on some turns of a session
+ * and not others would reach every later turn through the conversation. */
+const bySession=(policy:GuidanceVariantPolicy)=>policy.guidanceVariantUnit==='session'||policy.guidanceVariants.some(variant=>variant.id==='profile')
 /** The turn's guidance variant: its draw under GUIDANCE_VARIANT_SALT falls in one variant's share, the shares laid
  * end to end in the policy's order. With unit `session` the draw is made from the session id, so every turn of a
  * session gets the same variant. Pure, like the injection coin: a replay draws the same variant. */
 export function drawGuidanceVariant(policy:GuidanceVariantPolicy,turn:{sessionId:string;turnId:string}):GuidanceVariant {
-  const draw=turnDraw(GUIDANCE_VARIANT_SALT,policy.guidanceVariantUnit==='session'?turn.sessionId:turn.turnId)
+  const draw=turnDraw(GUIDANCE_VARIANT_SALT,bySession(policy)?turn.sessionId:turn.turnId)
   let upper=0
   return policy.guidanceVariants.find(variant=>draw<(upper+=variant.weight))?.id??policy.guidanceVariants.at(-1)!.id
 }
 /** The same assignment in SQL, for a row with `turn_id` and `session_id` columns. */
 export function guidanceVariantSql(policy:GuidanceVariantPolicy):string {
-  const draw=turnDrawSql(GUIDANCE_VARIANT_SALT,policy.guidanceVariantUnit==='session'?'session_id':'turn_id')
+  const draw=turnDrawSql(GUIDANCE_VARIANT_SALT,bySession(policy)?'session_id':'turn_id')
   let upper=0
   return `(CASE ${policy.guidanceVariants.map(variant=>`WHEN ${draw} < ${upper+=variant.weight} THEN '${variant.id}'`).join(' ')} ELSE '${policy.guidanceVariants.at(-1)!.id}' END)`
 }
