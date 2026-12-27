@@ -1,30 +1,19 @@
-//! learner-server's own client code, run with bun from a learner-server checkout, as the
-//! Swift app does (Sessions.swift, ClaudeHook.swift):
+//! The two clients that run beside the app, both part of `learner-setup` (wizard::setup_bin):
 //!
-//! - the CLI uploader (`clients/uploader`, `--watch`) when the server says
-//!   `uploader.required` (remote topology): it tails ~/.claude/projects and ~/.codex/sessions
-//!   into uploadTranscript, durable on its own (offset-addressed, state file, server as the
-//!   source of truth). The key goes in its environment, never on disk. It dies with the app
-//!   (platform.rs), and its lock is taken over from a dead one, so a kill never leaves
-//!   two running.
-//! - the Claude Code hook installer (`clients/hook/src/install.ts`), pointed at the paired
-//!   server and at `learner-desktop key <clientId>` for the key (never the key itself),
-//!   then its `--check`.
+//! - `learner-setup uploader --watch` when the server says `uploader.required` (remote
+//!   topology): it tails ~/.claude/projects and ~/.codex/sessions into uploadTranscript,
+//!   durable on its own (offset-addressed, state file, server as the source of truth). The key
+//!   goes in its environment, never on disk. It dies with the app (platform.rs), and its lock
+//!   is taken over from a dead one, so a kill never leaves two running.
+//! - `learner-setup hook-install`, pointed at the paired server and at
+//!   `learner-desktop key <clientId>` for the key (never the key itself), then its `--check`.
 
 use crate::pairing::Pin;
 use crate::platform::die_with_parent;
+use crate::wizard::setup_bin;
 use serde_json::Value;
-use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-
-pub fn repo() -> PathBuf {
-    std::env::var_os("LEARNER_SERVER_REPO").map(PathBuf::from).unwrap_or_else(|| crate::store::home().join("code/learner-server"))
-}
-
-pub fn bun() -> PathBuf {
-    std::env::var_os("LEARNER_BUN").map(PathBuf::from).unwrap_or_else(|| crate::store::home().join(".bun/bin/bun"))
-}
 
 /// The uploader helper, restarted when it exits.
 #[derive(Default)]
@@ -58,13 +47,12 @@ impl Uploader {
         if self.started.is_some_and(|t| t.elapsed() < Duration::from_secs(interval.max(5))) {
             return Some("the transcript uploader keeps exiting".into());
         }
-        let entry = repo().join("clients/uploader/src/index.ts");
-        if !entry.is_file() {
-            return Some(format!("no learner-server checkout at {} for the transcript uploader", repo().display()));
-        }
-        let mut cmd = Command::new(bun());
-        cmd.arg(&entry)
-            .args(["--watch", "--interval", &interval.to_string()])
+        let bin = match setup_bin() {
+            Ok(b) => b,
+            Err(e) => return Some(format!("no transcript uploader: {e}")),
+        };
+        let mut cmd = Command::new(bin);
+        cmd.args(["uploader", "--watch", "--interval", &interval.to_string()])
             .env("LEARNER_URL", &pin.api_url)
             .env("LEARNER_CLIENT_ID", &pin.client_id)
             .env("LEARNER_API_KEY", key)
@@ -130,38 +118,37 @@ pub fn parse_check(output: &str) -> Option<Value> {
 }
 
 /// What a check means (ClaudeHook.outcome in the Swift app): Ok(summary) or Err(problem).
-pub fn check_verdict(c: Option<&Value>) -> Result<String, String> {
+pub fn check_verdict(c: Option<&Value>, cli: &str) -> Result<String, String> {
     let c = c.ok_or("the hook check printed no report")?;
     let s = |k: &str| c.get(k).and_then(Value::as_str).unwrap_or("missing").to_string();
     if c["ok"] == Value::Bool(true) {
-        return Ok(format!("wired into Claude Code ({} catalog parts)", c.get("catalogParts").and_then(Value::as_i64).unwrap_or(0)));
+        return Ok(format!("wired into {cli} ({} catalog parts)", c.get("catalogParts").and_then(Value::as_i64).unwrap_or(0)));
     }
     Err(match s("server").as_str() {
-        "no credential" => "the Claude Code hook cannot read the device key".into(),
-        x if x.starts_with("refused") => format!("learner-server refused the device key for the Claude Code hook ({x})"),
+        "no credential" => format!("the {cli} hook cannot read the device key"),
+        x if x.starts_with("refused") => format!("learner-server refused the device key for the {cli} hook ({x})"),
         "ok" => format!("the hook is not fully wired (config {})", s("config")),
-        x => format!("the Claude Code hook cannot reach learner-server ({x})"),
+        x => format!("the {cli} hook cannot reach learner-server ({x})"),
     })
 }
 
 /// Install, then check (with more catalog parts when the server asks, up to 12).
-pub fn install_hook(pin: &Pin) -> Result<String, String> {
-    let installer = repo().join("clients/hook/src/install.ts");
-    if !installer.is_file() || !bun().is_file() {
-        // As the Swift app: no checkout or no bun is not a fault of this app; nothing to wire.
-        return Ok(format!("not installed: no learner-server checkout with the hook installer at {}", repo().display()));
-    }
+/// `provider`: `claude`, or `agy` for Antigravity CLI.
+pub fn install_hook(pin: &Pin, provider: &str) -> Result<String, String> {
+    let cli = if provider == "agy" { "Antigravity CLI" } else { "Claude Code" };
+    let which: &[&str] = if provider == "agy" { &["--provider", "agy"] } else { &[] };
+    let bin = setup_bin().map_err(|e| format!("the hook is not installed: {e}"))?;
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let key_command = serde_json::to_string(&[me.to_string_lossy().as_ref(), "key", &pin.client_id]).unwrap();
     let install = |parts: Option<i64>| {
-        let mut cmd = Command::new(bun());
-        cmd.arg(&installer).arg("--bun").arg(bun()).args(["--server-url", &pin.api_url, "--key-command-json", &key_command]);
+        let mut cmd = Command::new(&bin);
+        cmd.arg("hook-install").args(which).args(["--server-url", &pin.api_url, "--key-command-json", &key_command]);
         if let Some(n) = parts {
             cmd.args(["--catalog-parts", &n.to_string()]);
         }
         run(&mut cmd, Duration::from_secs(60))
     };
-    let check = || parse_check(&run(Command::new(bun()).arg(&installer).arg("--check"), Duration::from_secs(60)).1);
+    let check = || parse_check(&run(Command::new(&bin).arg("hook-install").args(which).arg("--check"), Duration::from_secs(60)).1);
     let (ok, out) = install(None);
     if !ok {
         return Err(format!("the hook installer failed: {}", out.lines().last().unwrap_or("")));
@@ -173,7 +160,7 @@ pub fn install_hook(pin: &Pin) -> Result<String, String> {
             report = check();
         }
     }
-    check_verdict(report.as_ref())
+    check_verdict(report.as_ref(), cli)
 }
 
 #[cfg(test)]
@@ -184,10 +171,10 @@ mod tests {
     #[test]
     fn reads_the_installers_check_report() {
         let out = "bun noise\n{\"ok\":true,\"installed\":true,\"server\":\"ok\",\"catalogParts\":5}\n";
-        assert_eq!(check_verdict(parse_check(out).as_ref()).unwrap(), "wired into Claude Code (5 catalog parts)");
+        assert_eq!(check_verdict(parse_check(out).as_ref(), "Claude Code").unwrap(), "wired into Claude Code (5 catalog parts)");
         let refused = json!({"ok": false, "server": "refused (401)"});
-        assert!(check_verdict(Some(&refused)).unwrap_err().contains("refused"));
-        assert!(check_verdict(None).is_err());
+        assert!(check_verdict(Some(&refused), "Claude Code").unwrap_err().contains("refused"));
+        assert!(check_verdict(None, "Claude Code").is_err());
     }
 
     #[test]

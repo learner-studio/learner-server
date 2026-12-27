@@ -22,6 +22,12 @@ describe('live Learning feedback',()=>{
     for(const bad of [{...input,matches:[match,match]},{...input,matches:[{...match,relationship:'mention' as const}]},{...input,matches:[{...match,outcome:'partial' as const}]}])
       expect(()=>validateLiveFeedbackMessage(bad,'request')).toThrow()
   })
+  it('accepts an uncatalogued topic quoted from the message and refuses one that is not',()=>{
+    const topic={label:'Tide tables',quote:'request'}
+    expect(()=>validateLiveFeedbackMessage({...input,matches:[],uncatalogued:[topic]},'A request about tide tables')).not.toThrow()
+    expect(()=>validateLiveFeedbackMessage({...input,uncatalogued:[{...topic,quote:'never said'}]},'request')).toThrow('verbatim')
+    expect(()=>validateLiveFeedbackMessage({...input,uncatalogued:Array(6).fill(topic)},'request')).toThrow()
+  })
   it('refuses a turn begun under another catalog version',()=>{
     const other={...input,catalogVersion:'a'.repeat(64)}
     expect(()=>validateLiveFeedbackMessage(other,'request',other.catalogVersion)).toThrow('Concept catalog changed')

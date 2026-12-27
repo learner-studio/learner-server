@@ -13,13 +13,14 @@ describe('setup: which answers work together', () => {
   const url = 'https://learner.example.org/learner-api', admin = 'ada@example.org'
   test.each([
     ['server here with its hook', { server: 'local', 'admin-email': admin, hook: 'claude,agy' }, 'linux'],
+    ['server on this Mac with its hook', { server: 'local', 'admin-email': admin, hook: 'claude' }, 'darwin'],
     ['server over SSH, nothing here', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin }, 'darwin'],
     ['server over SSH with this machine as its client', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin, 'public-url': url, hook: 'claude', uploader: 'yes' }, 'darwin'],
     ['an existing server', { server: 'existing', 'server-url': url, hook: 'claude', uploader: 'yes' }, 'linux'],
   ] as const)('%s', (_, flags, platform) => expect(conflict(flags, platform)).toBeUndefined())
 
   test.each([
-    ['a server on macOS', { server: 'local', 'admin-email': admin }, 'darwin', 'Linux only'],
+    ['another user for a server on macOS', { server: 'local', 'admin-email': admin, 'run-as': 'ada' }, 'darwin', 'it runs as you'],
     ['a client of an SSH server with no URL', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin, hook: 'claude' }, 'linux', '--public-url'],
     ['an uploader beside its own server', { server: 'local', 'admin-email': admin, uploader: 'yes' }, 'linux', 'another machine'],
     ['a hook without a server', { server: 'skip', hook: 'claude' }, 'linux', 'needs a server'],

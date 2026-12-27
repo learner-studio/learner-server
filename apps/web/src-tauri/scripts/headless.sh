@@ -3,7 +3,7 @@
 # display: a private D-Bus session, an unlocked throwaway gnome-keyring (the Secret
 # Service the app keeps its device key in) and a virtual X display.
 #
-#   apps/app/scripts/headless.sh <command> [args...]
+#   apps/web/src-tauri/scripts/headless.sh <command> [args...]
 #
 # Use a throwaway HOME (the keyring lives under it): HOME=$(mktemp -d) headless.sh ...
 # The e2e runner wraps tauri-driver in it; the app it starts inherits the session.

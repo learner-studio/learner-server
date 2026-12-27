@@ -1,6 +1,6 @@
 # The macOS helper: notes for agents
 
-- **What it is:** the Swift helper the one Learner app (`apps/app`) starts on macOS. The app owns pairing,
+- **What it is:** the Swift helper the one Learner app (`apps/web/src-tauri`) starts on macOS. The app owns pairing,
   the device key, uploads, the tray and settings; nothing here talks to learner-server. The two sides
   share only the protocol in [README.md](README.md#the-helper-protocol): change that text first.
 - **Workflow:** the repository's own ([docs/checks.md](../../docs/checks.md)). It builds only on macOS:
