@@ -256,6 +256,11 @@ struct Worker {
     p: Periods,
 }
 
+/// The server asks for it and the person agreed. Never the release candidate: the sessions are real.
+pub fn wants_uploader(required: bool, chosen: bool) -> bool {
+    required && chosen && !channel::is_candidate()
+}
+
 impl Worker {
     fn tick(&mut self) {
         self.pairing();
@@ -512,7 +517,8 @@ impl Worker {
         if native::take_chats_ready() | imports::take_ready() {
             self.chats.kick();
         }
-        if self.chats.due() {
+        // The chat archive is the person's own: the release candidate leaves it.
+        if self.chats.due() && !channel::is_candidate() {
             let store = self.core.store.clone();
             let r = chats::sweep(rpc, &chats::root(), &mut self.ledger, &mut |l| {
                 let _ = store.write(chats::LEDGER, l);
@@ -536,7 +542,7 @@ impl Worker {
         }
         let endpoints: Option<Value> = self.core.store.read(pairing::ENDPOINTS);
         let required = endpoints.as_ref().and_then(|e| e.pointer("/uploader/required")).and_then(Value::as_bool).unwrap_or(false);
-        let want = required && self.core.wizard.answers().uploader;
+        let want = wants_uploader(required, self.core.wizard.answers().uploader);
         let pin = Pin { api_url: rpc.base.clone(), client_id: rpc.client_id.clone() };
         let state_dir = self.core.store.path("uploader");
         let problem = self.uploader.supervise(want, &pin, &rpc.key, &state_dir, self.p.uploader_interval).or_else(|| {
