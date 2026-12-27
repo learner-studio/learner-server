@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { Field, Input } from '../../components/ui/input'
 import { startPairing, useAppView, type AppView } from '../../lib/native'
+import { MacFeatures } from './MacFeatures'
 import { RunSetupAgain } from './Setup'
 import { errorText } from '../learning/learning-model'
 
@@ -43,6 +44,7 @@ export default function AppSettingsPage() {
         {v?.moved && <Alert tone="warning" title="The server has moved">It now answers at <span className="font-mono break-all">{v.moved}</span>. Pair again with that address to switch.</Alert>}
         {(error ?? view.error) && <Alert tone="danger" title="Settings">{error ?? errorText(view.error)}</Alert>}
       </Card>
+      <MacFeatures />
     </div>
   )
 }
