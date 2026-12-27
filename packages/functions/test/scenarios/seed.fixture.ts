@@ -5,7 +5,7 @@
  * fake CLI's paid calls. A run its scenario reads through an owner's RPC belongs to that virtual user (the operators
  * exist once the plain run has signed them in); the rest are synthetic. The runner gives it the server's environment.
  *
- *   bun seed.fixture.ts seed assessment|drift|stall                        -> `seeded <JSON>`, the case (Seeded)
+ *   bun seed.fixture.ts seed assessment|drift|episode|stall                        -> `seeded <JSON>`, the case (Seeded)
  *   bun seed.fixture.ts clean stall                                        -> the stall owners' rows removed
  *   bun seed.fixture.ts check <check> '<Seeded>' <calls> <new worker log>  -> exit 1 with what differs
  */
@@ -20,7 +20,9 @@ import { ASSESSMENT_MODEL, buildConceptAssessmentInput } from '@learner/core/lib
 import { attemptFilesKey } from '@learner/core/lib/learning/llm-attempt-lease.js'
 import { conceptFromGraphs } from '@learner/core/services/learning-concept-assessment.js'
 import { attemptDirectory } from '@learner/llm/lib/cli/durable-cli-call.js'
+import { admitClosedConversations, episodeCoalescer } from '@learner/core/lib/learning/learning-episodes.js'
 import { purgeDriftFixtures, seedDriftReading } from '../fixtures/drift-seed.js'
+import { seedConversation, steeringAnswer } from '../fixtures/episode-seed.js'
 
 /** What a case's scenario reads (runs, by name) and what the runner needs: the fake model's answer and its call's files. */
 export type Seeded = { runs: Record<string, string>; fake?: { name: string; answer: string }; key?: string; wrapperPid?: string; runId?: string }
@@ -82,6 +84,21 @@ if (mode === 'seed') {
       const week = addWeeks('2000-01-03', Math.floor(Math.random() * 5000))
       const key = `drift:${user}:0:${week}`
       return { runs: { grading: (await workflowService.startWorkflow('learningDriftPanelWorkflow', { week }, { type: 'internal' }, rpc)).runId }, fake: { name: user, answer }, key, wrapperPid: join(attemptFiles(key), 'call-1', 'wrapper.pid') }
+    }
+    if (name === 'episode') {
+      // One closed two-exchange conversation, admitted for the operator (who reads its pass) as the index workflow's last
+      // step admits it. Closures other cases left are admitted and settled first, so the pass started is this one's.
+      const user = await userOf('operator')
+      await admitClosedConversations(user)
+      await q('UPDATE learning_episode_admission SET captured_generation=requested_generation WHERE user_id=$1', [user])
+      const conversation = await seedConversation(services.kysely, user, 2, 45)
+      await admitClosedConversations(user)
+      const started: string[] = []
+      await episodeCoalescer.dispatchArchiveSessions(async (data) => {
+        started.push((await workflowService.startWorkflow('learningEpisodeAnalysisWorkflow', data, { type: 'internal' }, rpc)).runId)
+        return started[0]!
+      })
+      return { runs: { grading: started[0]!, conversation }, fake: { name: `episode-${conversation}`, answer: steeringAnswer('keep the change small') } }
     }
     // Each owner's check is its own run (input.userId owns it): otherOperator switched on 8 h ago with a concept waiting
     // 7 h and no settled pass, the operator idle. The runner removes these rows after (`clean`).
@@ -171,6 +188,14 @@ const checks: Record<string, () => Promise<void>> = {
   // A drift regrade: the live child's result adopted (one call), or the killed call run again (free), once at most.
   regrade: async () => deepStrictEqual(calls, 1),
   'regrade-rerun': async () => between(2, 3),
+  // An episode judgment: one call, one completed judgment with its quotes, the closure acknowledged, no lease left.
+  episode: async () => {
+    deepStrictEqual(calls, 1)
+    const c = [seeded.runs.conversation!]
+    deepStrictEqual((await q(`SELECT e.replicate, e.status, (SELECT count(*)::int FROM learning_outcome_steering_evidence v WHERE v.evaluation_id=e.evaluation_id) AS quotes
+      FROM learning_outcome_steering_evaluations e JOIN learning_episode_artifacts a USING (artifact_id) WHERE a.source_episode_key=$1`, c)).rows, [{ replicate: 0, status: 'completed', quotes: 8 }])
+    deepStrictEqual((await q(`SELECT requested_generation=captured_generation AS settled, dispatch_id FROM learning_episode_admission WHERE conversation_id=$1`, c)).rows, [{ settled: true, dispatch_id: null }])
+  },
 }
 try {
   await checks[name!]!()

@@ -54,11 +54,14 @@ async function runLastTouched(runId:string,q:MetaPgQueryFn) {
 export const archiveAdmission=<T>(lock:Lock,fn:()=>Promise<T>)=>lock.withLock('learning-archive-coalescing','admission',fn)
 
 // Fixed identifiers only: callers cannot inject SQL table or workflow names.
-export function createLearningCoalescer(lane:'archive'|'index'|'assessment') {
-  const stateTable=lane==='assessment'?'learning_reactive_admission':lane==='archive'?'learning_active_archive_sessions':'learning_index_admission'
-  const receiptTable=lane==='assessment'?'learning_reactive_notifications':lane==='archive'?'learning_active_archive_notifications':'learning_index_notifications'
-  const workflowName=lane==='assessment'?'learningReactiveConceptWorkflow':lane==='archive'?'learningCoalescedArchiveWorkflow':'learningSemanticIndexWorkflow'
-  const concurrency=lane==='index'?1:lane==='assessment'?9:ARCHIVE_CAPTURE_CONCURRENCY
+const LANES={
+  archive:['learning_active_archive_sessions','learning_active_archive_notifications','learningCoalescedArchiveWorkflow',ARCHIVE_CAPTURE_CONCURRENCY],
+  index:['learning_index_admission','learning_index_notifications','learningSemanticIndexWorkflow',1],
+  assessment:['learning_reactive_admission','learning_reactive_notifications','learningReactiveConceptWorkflow',9],
+  episode:['learning_episode_admission','learning_episode_notifications','learningEpisodeAnalysisWorkflow',1],
+} as const
+export function createLearningCoalescer(lane:keyof typeof LANES) {
+  const [stateTable,receiptTable,workflowName]=LANES[lane],concurrency:number=LANES[lane][3]
   // Assessment only: when the concept FIRST became waiting since its last settled pass. A new arrival
   // keeps it; last_notified_at moves on every arrival and so never ages (review S7).
   const assessing=lane==='assessment'
