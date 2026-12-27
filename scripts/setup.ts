@@ -16,7 +16,7 @@ import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { DOCKER_ELSEWHERE, dockerDetail, dockerPackages, installDocker } from './components/docker.js'
-import { ETC, SETTINGS, envFile, portFree, words } from './components/host.js'
+import { ETC, LEFT_OUT, SETTINGS, envFile, portFree, text, words } from './components/host.js'
 import { components, leftOut, partId, partOptions } from './components/index.js'
 import { buildRelease, releaseDir, sourceVersion, versionIn, type Target } from './release.js'
 import { asLines, describe, read, run, runSteps, sendOutputTo, sh, type Mode, type State, type Step } from './steps.js'
@@ -150,13 +150,14 @@ function thisMac(): Machine {
   if (process.arch !== 'arm64') fail('this Mac cannot have the server: it is built for Apple silicon')
   if (userInfo().uid === 0) fail('run it as yourself, without sudo: on a Mac the server belongs to one user')
   const installed = existsSync(PLACES.releases) ? readdirSync(PLACES.releases).filter((name) => versionIn(join(PLACES.releases, name))) : []
-  return { name: 'this Mac', on: (cmd) => cmd, facts: { arch: process.arch, installed: installed.join(' ') }, root: [], ...PLACES }
+  return { name: 'this Mac', on: (cmd) => cmd, facts: { arch: process.arch, installed: installed.join(' '), leftout: text(LEFT_OUT), parts: components.filter((c) => existsSync(c.trace)).map(partId).join(' ') }, root: [], ...PLACES }
 }
 const PROBE = `echo "os=$(uname -s)"; echo "arch=$(uname -m)"; echo "uid=$(id -u)"; echo "home=$HOME"
 [ -d /run/systemd/system ] && echo systemd=1; sudo -n true 2>/dev/null && echo sudo=free; command -v sudo >/dev/null && echo hassudo=1
 has() { for d in "$1"/*; do [ -f "$d/VERSION" ] && printf '%s ' "$(basename "$d")"; done; }
 echo "installed=$(has /opt/learner)"; echo "staged=$(has "$HOME/.cache/learner")"; [ -e /opt/learner/current ] && echo current=1
 [ -S /run/postgresql/.s.PGSQL.5432 ] && echo postgres=1
+echo "parts=$(${components.map((c) => `[ -e ${c.trace} ] && printf '${partId(c)} '`).join('; ')})"
 echo "leftout=$(cat /etc/learner/left-out 2>/dev/null | tr '\\n' ' ')"; command -v docker >/dev/null && echo docker=1; (. /etc/os-release && echo "distro=$ID" && echo "release=$VERSION_ID")
 [ -f /etc/systemd/system/learner-api.service ] && case "$(head -n 1 /etc/systemd/system/learner-api.service)" in "# Written by the Learner installer"*) ;; *) echo foreign=1;; esac; true`
 
@@ -399,6 +400,7 @@ async function plan(f: Flags, interactive: boolean): Promise<PlanStep[]> {
   if (f.server === 'ssh' && !serverUrl(f)) say(`Without a public URL only ${f['ssh-host']} itself can reach the server.`)
   const m = f.server === 'local' || f.server === 'ssh' ? machine(f['ssh-host'], interactive) : undefined
   const before = words(m?.facts.leftout), without = leftOut(f, before)
+  if (m) stateOf = (id) => (before.includes(id) ? 'leftOut' : words(m.facts.parts).includes(id) ? 'installed' : 'new')
   for (const c of offered(f)) if (before.includes(partId(c)) && !f[`without-${partId(c)}`]) {
     const stays = without.includes(partId(c))
     if (stays) f[`without-${partId(c)}`] = true
@@ -422,8 +424,30 @@ async function approveFlag(f: Flags, interactive: boolean) {
   await approveCode(machine(f['ssh-host'], interactive), f['approve-code']!)
 }
 
-/** What the app offers as choices: each part, those left out by a flag too, and grading, which can be on only with the parts it requires. */
-const choices = (f: Flags | undefined) => ({ parts: (f ? offered(f) : []).map((c) => ({ id: partId(c), name: c.name, cost: c.cost, without: c.without })), grading: GRADING })
+/** What the server has of a part now: `leftOut` (it stays so until --with-<id>), `installed` or `new`; undefined until the machine has answered. */
+let stateOf: (id: string) => 'leftOut' | 'installed' | 'new' | undefined = () => undefined
+/** What this choice of server needs first, and what is always installed there. */
+function basis(f: Flags | undefined): { needs: string[]; base: { name: string; cost: string } | null } {
+  const name = 'API, worker and web app', linux = ['Linux with systemd, on x86_64 or aarch64', 'root, or sudo without a password', 'Postgres 17']
+  if (f?.server === 'existing') return { needs: ['its URL'], base: null }
+  if (f?.server === 'local' && MAC) return { needs: ['Apple silicon', 'Homebrew, or a Postgres 17 that runs'], base: { name: `${name}, with Postgres 17 from Homebrew if there is none`, cost: 'about 120 MB to download, and 80 MB more for Postgres' } }
+  const base = { name, cost: 'about 130 MB to download and 280 MB of disk' }
+  if (f?.server === 'local') return { needs: linux, base }
+  if (f?.server === 'ssh') return { needs: ['SSH access with your own key', ...linux, 'a URL where this machine reaches the server, for its feedback and sessions'], base }
+  return { needs: [], base: null }
+}
+/**
+ * What the app shows for this choice of server: `basis`; each part it offers, those left out too; the parts that server
+ * cannot have; and grading, which can be on only with the parts it requires.
+ */
+function choices(f: Flags | undefined) {
+  const { needs, base } = basis(f), parts = f ? offered(f) : []
+  return {
+    needs, base, grading: GRADING,
+    parts: parts.map((c) => ({ id: partId(c), name: c.name, cost: c.cost, needs: c.needs, without: c.without, state: stateOf(partId(c)) })),
+    unavailable: base ? components.filter((c) => !parts.includes(c)).map((c) => ({ id: partId(c), name: c.name, without: c.without })) : [],
+  }
+}
 
 /** `--json`, the app's way in (contract: ALL-443). Whatever happens is said in JSON, on stdout, and nothing else is. */
 async function json(argv: string[]) {
@@ -433,7 +457,6 @@ async function json(argv: string[]) {
   const result = (ok: boolean, problem: string | null) => print({ event: 'result', ok, serverUrl: (f && serverUrl(f)) ?? null, problem })
   try {
     f = parseArgs({ args: argv, options: OPTIONS }).values
-    for (const id of components.map(partId)) if (!f[`without-${id}`]) f[`with-${id}`] = true // its person sees a switch for each part
     if (f.check || (!planning && !f.yes && !f['approve-code'])) fail('--json goes with --dry-run, --yes or --approve-code')
     if (planning) {
       const notes: string[] = [], steps: object[] = []

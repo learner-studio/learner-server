@@ -40,7 +40,7 @@ jobs:
         run: |
           bun run build:setup --outfile="$RUNNER_TEMP/learner-setup"
           setup() { "$RUNNER_TEMP/learner-setup" --json --server local $FLAGS --release-dir "$RELEASE" --hook claude "$@"; }
-          setup --dry-run | tee plan; jq -e '.ok and (.steps | any(.id == "server" and (.detail | contains("Homebrew"))))' plan; test ! -e "$APP"
+          setup --dry-run | tee plan; jq -e '.ok and (.base.name | contains("Homebrew")) and .needs[0] == "Apple silicon" and (.unavailable | length > 0) and (.steps | any(.id == "server" and (.detail | contains("Homebrew"))))' plan; test ! -e "$APP"
           time setup --yes | tee events; tail -1 events | jq -e '.ok and .serverUrl == "http://127.0.0.1:3120"'
           setup --yes | tee again; test "$(jq -r 'select(.event == "step" and .state == "done").message' again | sort -u)" = 'already in place'
           jq -e --arg key "$APP/agent-key.env" '.keyFile == $key' ~/.claude/learning-hook.json

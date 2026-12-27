@@ -53,7 +53,7 @@ describe('--json: what the app reads', () => {
   const dir = mkdtempSync(join(tmpdir(), 'setup-json-')), bin = join(dir, 'bin'), state = join(dir, 'state'), release = join(dir, 'release')
   for (const d of [bin, state, release]) mkdirSync(d)
   writeFileSync(join(release, 'VERSION'), 'v1\n')
-  const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\ndistro=debian\\nrelease=13\\n'; [ -e "${state}/nodocker" ] || echo docker=1; [ -e "${state}/leftout" ] && echo leftout=growthbook; ${extra}`
+  const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\ndistro=debian\\nrelease=13\\n'; [ -e "${state}/nodocker" ] || echo docker=1; [ -e "${state}/leftout" ] && printf 'leftout=growthbook\\nparts=hindsight growthbook\\n'; ${extra}`
   writeFileSync(join(bin, 'ssh'), `#!/bin/bash
 echo "$*" >> "${state}/asked"
 case "\${*: -1}" in
@@ -103,12 +103,15 @@ esac
     rmSync(join(state, 'v1'))
   })
 
-  test('a part left out before stays out until a flag, or the app, whose person sees its switch, asks for it', () => {
+  test('a part left out before stays out until a flag asks for it, and the plan says what the server has of each', () => {
     writeFileSync(join(state, 'leftout'), '')
     const r = Bun.spawnSync([process.execPath, join(import.meta.dir, 'setup.ts'), '--dry-run', ...ssh], { stdin: 'ignore', env: { ...process.env, HOME: dir, PATH: `${bin}:${process.env.PATH}` } })
     expect(r.stdout.toString()).toContain('GrowthBook stays left out')
     expect(r.stdout.toString()).not.toContain('GrowthBook (')
-    expect(setup('--dry-run', ...ssh).lines[0]).toMatchObject({ ok: true, notes: expect.arrayContaining(['This server was set up without GrowthBook. It is installed now.']) })
+    const again = setup('--dry-run', ...ssh).lines[0]
+    expect(again.notes).toContainEqual(expect.stringContaining('GrowthBook stays left out'))
+    expect(again.parts.map((p: { id: string; state: string }) => [p.id, p.state])).toEqual([['hindsight', 'installed'], ['growthbook', 'leftOut']])
+    expect(setup('--dry-run', ...ssh, '--with-growthbook').lines[0]).toMatchObject({ ok: true, notes: expect.arrayContaining(['This server was set up without GrowthBook. It is installed now.']) })
     rmSync(join(state, 'leftout'))
     expect(leftOut({}, ['growthbook'])).toEqual(['growthbook'])
     expect(leftOut({ 'with-growthbook': true, 'without-hindsight': true }, ['growthbook'])).toEqual(['hindsight'])
@@ -119,7 +122,8 @@ esac
     writeFileSync(join(state, 'unknown'), '')
     for (const [args, problem] of [[['--server', 'ssh'], '--ssh-host'], [['--nope'], 'nope'], [ssh, 'Host key verification failed']] as const) {
       const { code, lines } = setup('--dry-run', ...args)
-      expect(lines).toEqual([{ ok: false, problem: expect.stringContaining(problem), grading: { requires: ['hindsight'] }, parts: args[0] === '--nope' ? [] : [expect.objectContaining({ id: 'hindsight' }), expect.objectContaining({ id: 'growthbook' })] }])
+      const known = args[0] !== '--nope'
+      expect(lines).toEqual([{ ok: false, problem: expect.stringContaining(problem), grading: { requires: ['hindsight'] }, unavailable: [], needs: known ? expect.arrayContaining(['Postgres 17']) : [], base: known ? expect.objectContaining({ name: 'API, worker and web app' }) : null, parts: args[0] === '--nope' ? [] : [expect.objectContaining({ id: 'hindsight' }), expect.objectContaining({ id: 'growthbook' })] }])
       expect(code).toBe(1)
     }
     rmSync(join(state, 'unknown'))
