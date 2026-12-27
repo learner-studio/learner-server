@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { availableParallelism } from 'node:os'
 import { dirname, join } from 'node:path'
 
 export const EMBEDDING_MODEL = 'BAAI/bge-small-en-v1.5'
@@ -151,8 +152,8 @@ function loadModel(): EmbeddingModel {
   const binding = nodeRequire(runtimeBinding())
   binding.initOrtOnce(2 /* warnings */, Tensor, true)
   const session = new binding.InferenceSession()
-  // Four threads: past that this model gains nothing, and the default (every core) collapses on a busy machine.
-  session.loadModel(model, { intraOpNumThreads: 4 })
+  // At most four threads: past that this model gains nothing, and the default (every core) collapses on a busy machine.
+  session.loadModel(model, { intraOpNumThreads: Math.min(4, availableParallelism()) })
   return nativeModel = (ids) => {
     const dims = [1, ids.length]
     const output = session.run({
