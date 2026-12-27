@@ -66,8 +66,11 @@ try {
   await $`cp -R ${join(work, 'dmg/Learner.app')} ${work}`
   await $`hdiutil detach ${join(work, 'dmg')}`.quiet()
   await $`codesign --verify --deep --strict ${app}`
-  must(existsSync(join(app, 'Contents/MacOS/learner-setup')), 'learner-setup is not beside the executable')
-  console.log('PASS the disk image holds a sealed app with learner-setup beside its executable')
+  await $`${join(app, 'Contents/MacOS/learner-setup')} --help`.quiet()
+  const helper = join(app, 'Contents/Helpers/LearnerNative.app/Contents/MacOS/learner-native')
+  const said = await $`echo ${'{"cmd":"quit"}'} | ${helper} helper`.env({ ...process.env, LEARNER_DATA_DIR: join(work, 'helper') }).text()
+  must(said.includes('"event":"ready"'), `the macOS helper said ${said}`)
+  console.log('PASS the disk image holds a sealed app; its setup tool and its macOS helper run')
 
   mkdirSync(FILES, { recursive: true })
   writeFileSync(
