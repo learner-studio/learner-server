@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { gradingBlocked, reviewButton, reviewSummary, type Setup } from './setup'
 
 const part = (name: string) => ({ id: name.toLowerCase(), name, cost: '', needs: '', without: '' })
-const none = { needs: [], base: null, parts: [], unavailable: [] }
+const none = { needs: [], base: null, parts: [], unavailable: [], grading: { requires: ['hindsight'] } }
 const setup = (state: Setup['work']['state'], server: Setup['answers']['server'] = 'ssh', installed = false): Setup => ({
   screen: 'review', os: 'linux', coachingBlocked: null, installed, offers: { ssh: { ...none, parts: [part('Hindsight'), part('GrowthBook')] }, local: none, existing: none }, afterwards: [], approval: { state: '', message: '' },
   work: { state, steps: [], notes: [], problem: '', log: [] },
@@ -27,7 +27,7 @@ test('the summary says what will be installed where, and never that nothing chan
   expect(reviewSummary(setup('ready', 'existing'))).toContain('Nothing is installed on the server')
 })
 
-test('grading says why it cannot be on without Hindsight', () => {
+test('grading says why it cannot be on without the part it needs', () => {
   const { answers, ...rest } = setup('ready')
   expect(gradingBlocked(rest, answers)).toBeUndefined()
   expect(gradingBlocked(rest, { ...answers, without: ['hindsight'] })).toContain('left out')

@@ -33,7 +33,7 @@ const { json, 'approve-code': code, ...flags } = parseArgs({ args, options: { ..
 const problem = conflict(flags)
 const installs = flags.server === 'ssh' || flags.server === 'local'
 const OFFER = {
-  needs: installs ? ['Linux with systemd', 'Postgres 17'] : ['its URL'], unavailable: [],
+  needs: installs ? ['Linux with systemd', 'Postgres 17'] : ['its URL'], unavailable: [], grading: { requires: ['hindsight'] },
   base: installs ? { name: 'API, worker and web app', cost: '130 MB to download' } : null,
   parts: installs ? components.map((c) => ({ id: partId(c), name: c.name, cost: c.cost, without: c.without })) : [],
 }

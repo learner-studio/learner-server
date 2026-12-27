@@ -13,7 +13,7 @@ export interface Step { id: string; title: string; detail: string; state: '' | '
 /** A part of the server, as the setup tool describes it. `without`: what stops working. */
 export interface Part { id: string; name: string; cost: string; needs: string; without: string }
 /** What one choice of server takes: `needs` first, `base` always installed, `parts` unless left out, `unavailable` never. */
-export interface Offer { needs: string[]; base: Part | null; parts: Part[]; unavailable: Part[] }
+export interface Offer { needs: string[]; base: Part | null; parts: Part[]; unavailable: Part[]; grading: { requires: string[] } }
 /** The setup wizard as the Rust side holds it (wizard.rs): it saves the answers and calls `learner-setup`. */
 export interface Setup {
   screen: Screen
@@ -44,10 +44,13 @@ export function reviewButton({ work, answers }: Setup): { label: string; action:
   return { label, action: work.state === 'blocked' ? 'plan' : 'run', busy: work.state === 'loading' || work.state === 'running' }
 }
 
-/** Background grading finds its evidence with Hindsight: why it cannot be on, or undefined (wizard.rs, `can_grade`). */
+/** Why background grading cannot be on, or undefined (wizard.rs, `can_grade`). */
 export function gradingBlocked({ offers }: Pick<Setup, 'offers'>, a: Answers): string | undefined {
-  if (a.without.includes('hindsight')) return 'Needs Hindsight, which you left out above.'
-  if (offers && !offers[a.server].parts.some((p) => p.id === 'hindsight')) return 'Needs Hindsight, which this server cannot have.'
+  const offer = offers?.[a.server], name = (id: string) => [...(offer?.parts ?? []), ...(offer?.unavailable ?? [])].find((p) => p.id === id)?.name ?? id
+  for (const id of offer?.grading.requires ?? []) {
+    if (!offer!.parts.some((p) => p.id === id)) return `Needs ${name(id)}, which this server cannot have.`
+    if (a.without.includes(id)) return `Needs ${name(id)}, which you left out above.`
+  }
   return undefined
 }
 export const thisMachine = ({ os }: Pick<Setup, 'os'>) => (os === 'macos' ? 'this Mac' : 'this computer')

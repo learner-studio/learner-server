@@ -23,8 +23,6 @@ use std::sync::{Arc, Mutex};
 
 const FILE: &str = "setup.json";
 const LOG_LINES: usize = 300;
-/// The id of the part that background grading needs.
-const HINDSIGHT: &str = "hindsight";
 /// Why the coaching cannot be chosen on a Mac whose app was built without the helper.
 const NO_HELPER: &str = "Not in this build of the app.";
 
@@ -123,9 +121,9 @@ impl Answers {
         }
     }
 
-    /// Background grading finds its evidence with Hindsight.
+    /// Whether the server has every part that background grading needs.
     fn can_grade(&self, offers: Option<&Offers>) -> bool {
-        !self.without.iter().any(|id| id == HINDSIGHT) && offers.is_none_or(|o| o.of(self.server).parts.iter().any(|p| p.id == HINDSIGHT))
+        offers.map(|o| o.of(self.server)).is_none_or(|o| o.grading.requires.iter().all(|id| !self.without.contains(id) && o.parts.iter().any(|p| p.id == *id)))
     }
 
     /// The flags `./install.sh --help` lists, for the server these answers describe.
@@ -220,6 +218,14 @@ pub struct Offer {
     parts: Vec<Part>,
     /// What a server there cannot have.
     unavailable: Vec<Part>,
+    grading: Grading,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Grading {
+    /// Ids of the parts it does not work without.
+    requires: Vec<String>,
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
@@ -737,11 +743,12 @@ mod tests {
     }
 
     #[test]
-    fn grading_needs_hindsight() {
-        let with = Offer { parts: vec![Part { id: HINDSIGHT.into(), ..Part::default() }], ..Offer::default() };
-        let offers = Offers { ssh: with, ..Offers::default() };
+    fn grading_needs_the_parts_the_plan_names() {
+        let grading = Grading { requires: vec!["hindsight".into()] };
+        let with = Offer { parts: vec![Part { id: "hindsight".into(), ..Part::default() }], grading: grading.clone(), ..Offer::default() };
+        let offers = Offers { ssh: with, local: Offer { grading, ..Offer::default() }, ..Offers::default() };
         assert!(ssh().can_grade(Some(&offers)));
-        assert!(!Answers { without: vec![HINDSIGHT.into()], ..ssh() }.can_grade(Some(&offers)));
+        assert!(!Answers { without: vec!["hindsight".into()], ..ssh() }.can_grade(Some(&offers)));
         assert!(!Answers { server: Where::Local, ..ssh() }.can_grade(Some(&offers)), "a server that cannot have it");
     }
 
