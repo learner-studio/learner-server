@@ -19,7 +19,7 @@
  *
  *   <release>/install server --admin-email EMAIL [--run-as USER] [--port N] [--public-url URL] [--web-url URL]
  *             [--database-url-file FILE] [--schedules on|off] [--gate-key]
- *             [--without-growthbook] [--check | --dry-run]
+ *             [--without-growthbook] [--without-hindsight] [--check | --dry-run]
  *   /opt/learner/current/install approve CODE [--yes]
  *   /opt/learner/current/install mint-api-key ...      (packages/functions/scripts/mint-api-key.ts)
  *
@@ -30,6 +30,7 @@ import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { resolveEndpoints } from '../packages/functions/src/pairing.js'
 import { envFile as envIn, ETC, mergeEnv } from './components/host.js'
+import { leftOut, withoutOptions } from './components/index.js'
 
 /** The release directory when this is its compiled `install`; undefined in a checkout. */
 const RELEASE = import.meta.dir.startsWith('/$bunfs') ? dirname(process.execPath) : undefined
@@ -107,14 +108,14 @@ async function serverCommand(command: string, args: string[]) {
   const { values } = parseArgs({ args, options: {
     'admin-email': { type: 'string' }, 'run-as': { type: 'string' }, port: { type: 'string' }, 'public-url': { type: 'string' }, 'web-url': { type: 'string' },
     'database-url-file': { type: 'string' }, schedules: { type: 'string' }, 'gate-key': { type: 'boolean' }, check: { type: 'boolean' }, 'dry-run': { type: 'boolean' },
-    'without-growthbook': { type: 'boolean' },
+    ...withoutOptions,
   } })
   if (values.schedules && !['on', 'off'].includes(values.schedules)) throw new Error('--schedules is on or off')
   if (values.port && !(Number(values.port) > 0 && Number(values.port) < 65536)) throw new Error('--port is a number from 1 to 65535')
   const flags = {
     adminEmail: values['admin-email'], runAs: values['run-as'], port: values.port ? Number(values.port) : undefined, apiUrl: values['public-url'], webUrl: values['web-url'],
     databaseUrlFile: values['database-url-file'], schedules: values.schedules ? values.schedules === 'on' : undefined, gateKey: values['gate-key'],
-    without: values['without-growthbook'] ? ['growthbook'] : [],
+    without: leftOut(values),
   }
   const problems = await serverProblems(flags, RELEASE)
   if (problems.length) throw new Error(`this machine cannot have the server yet:\n${problems.map((p) => `  - ${p}`).join('\n')}`)
