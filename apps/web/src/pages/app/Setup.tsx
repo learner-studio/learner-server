@@ -71,7 +71,7 @@ function MachineScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
     <Switch label="Live feedback in Claude Code" checked={a.hookClaude} onCheckedChange={(hookClaude) => set({ hookClaude })} />
     <Switch label="Live feedback in Antigravity CLI" checked={a.hookAgy} onCheckedChange={(hookAgy) => set({ hookAgy })} />
     {a.server !== 'local' && <Switch label="Send Claude and Codex sessions to the server" description="The server needs them to see what you learned. They go only to your server." checked={a.uploader} onCheckedChange={(uploader) => set({ uploader })} />}
-    {setup.os === 'macos' && <Switch label="Coaching while you talk" description={setup.coachingBlocked ?? 'Times how long you talk without a pause and cues you at 30 and 60 seconds. macOS asks to use the microphone. To turn it off, run setup again.'} disabled={Boolean(setup.coachingBlocked)} checked={a.coaching} onCheckedChange={(coaching) => set({ coaching })} />}
+    {setup.os === 'macos' && <Switch label="Coaching while you talk" description={setup.coachingBlocked ?? 'Times how long you talk without a pause and cues you at 30 and 60 seconds. macOS asks to use the microphone. You can turn it off in Settings.'} disabled={Boolean(setup.coachingBlocked)} checked={a.coaching} onCheckedChange={(coaching) => set({ coaching })} />}
   </>)
 }
 
