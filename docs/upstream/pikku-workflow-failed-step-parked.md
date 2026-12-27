@@ -1,6 +1,6 @@
 # Draft: a failed queued step whose retry job is gone is parked for good
 
-Not filed. Patch: the second hunk of `patches/@pikku%2Fcore@0.12.179.patch` (`PikkuWorkflowService`). Maestro carries
+Not filed. Patch: the second hunk of `patches/@pikku%2Fcore@0.12.180.patch` (`PikkuWorkflowService`). Maestro carries
 the same change.
 
 ## What happens

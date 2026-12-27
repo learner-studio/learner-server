@@ -1,6 +1,6 @@
 # Learner → Pikku: open issues, workarounds and patches
 
-As of 2026-12-26 (ALL-410, Pikku CLI 0.12.237 and core 0.12.179). Sections 5 and 6 were written against 0.12.221 and
+As of 2026-12-27 (ALL-410, Pikku CLI 0.12.238 and core 0.12.180). Sections 5 and 6 were written against 0.12.221 and
 0.12.166; unless an item says so, it was not re-checked on the new versions. Every item below is a place where Learner had to step off the Pikku path, because Pikku
 has a bug, lacks an option, or behaves differently from its docs. Each item gives what happens, how Learner works
 around it, and what the fix in Pikku would be, so the workaround can be deleted.
@@ -14,25 +14,25 @@ Bun 1.5.0 (the CLI refuses anything older since 0.12.232). The root `package.jso
 
 | Package | Version | Patched |
 |---|---|---|
-| `@pikku/cli` | 0.12.237 |  |
-| `@pikku/core` | 0.12.179 | yes |
-| `@pikku/kysely` | 0.13.57 | yes |
-| `@pikku/inspector` | 0.12.138 |  |
+| `@pikku/cli` | 0.12.238 |  |
+| `@pikku/core` | 0.12.180 | yes |
+| `@pikku/kysely` | 0.13.58 | yes |
+| `@pikku/inspector` | 0.12.139 |  |
 | `@pikku/inspector-go` | 0.12.32 |  |
-| `@pikku/better-auth` | 0.12.73 |  |
+| `@pikku/better-auth` | 0.12.74 |  |
 | `@pikku/bun-server` | 0.12.21 |  |
 | `@pikku/queue-pg-boss` | 0.12.17 |  |
 | `@pikku/kysely-postgres` | 0.12.37 |  |
 | `@pikku/deploy` | 0.12.30 |  |
 | `@pikku/deploy-cloudflare` | 0.12.27 |  |
-| `@pikku/skills` | 0.12.97 |  |
+| `@pikku/skills` | 0.12.98 |  |
 
 Patches are applied through Bun's `patchedDependencies`:
 
 ```json
 {
-  "@pikku/core@0.12.179": "patches/@pikku%2Fcore@0.12.179.patch",
-  "@pikku/kysely@0.13.57": "patches/@pikku%2Fkysely@0.13.57.patch"
+  "@pikku/core@0.12.180": "patches/@pikku%2Fcore@0.12.180.patch",
+  "@pikku/kysely@0.13.58": "patches/@pikku%2Fkysely@0.13.58.patch"
 }
 ```
 
@@ -92,7 +92,7 @@ Suggested priority for Pikku:
 
 Both apply to the published `dist/` JS of the version named. Each is described in section 4.
 
-### 3.1 `patches/@pikku%2Fcore@0.12.179.patch`
+### 3.1 `patches/@pikku%2Fcore@0.12.180.patch`
 
 ```diff
 diff --git a/dist/wirings/workflow/pikku-workflow-service.js b/dist/wirings/workflow/pikku-workflow-service.js
@@ -132,7 +132,7 @@ index 9897d79..578f75b 100644
          if (stepState.status === 'scheduled') {
 ```
 
-### 3.2 `patches/@pikku%2Fkysely@0.13.57.patch`
+### 3.2 `patches/@pikku%2Fkysely@0.13.58.patch`
 
 ```diff
 diff --git a/dist/src/kysely-workflow-service.js b/dist/src/kysely-workflow-service.js
