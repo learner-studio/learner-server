@@ -15,8 +15,6 @@ import { dirname, join } from 'node:path'
 
 export const EMBEDDING_MODEL = 'BAAI/bge-small-en-v1.5'
 export const EMBEDDING_DIMENSIONS = 384
-/** The instruction BGE v1.5 expects in front of a short query that searches passages. */
-export const EMBEDDING_QUERY_INSTRUCTION = 'Represent this sentence for searching relevant passages: '
 /** The model's position limit, special tokens included; longer input is cut here. */
 export const EMBEDDING_MAX_TOKENS = 512
 
@@ -167,6 +165,3 @@ function loadModel(): EmbeddingModel {
 
 /** Embeds passages (no instruction); one L2-normalised vector of EMBEDDING_DIMENSIONS per text, in order. */
 export const embedPassages = (texts: string[]): Promise<number[][]> => embedWith(loadModel(), texts)
-
-/** Embeds search queries (BGE's query instruction applied here); L2-normalised, in order. */
-export const embedQueries = (texts: string[]): Promise<number[][]> => embedWith(loadModel(), texts, EMBEDDING_QUERY_INSTRUCTION)

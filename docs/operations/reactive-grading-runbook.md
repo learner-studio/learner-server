@@ -8,7 +8,7 @@ and acknowledges its generation).
 
 From 2026-10-30 19:23 to 2026-11-11 no reading was produced. Root causes, all fixed:
 
-1. Four content-free chunks (477 hyphens each) were retained by the memory bank
+1. Four content-free chunks (477 hyphens each) were retained by the vector store then in use
    with zero vectors. The index classifier that should have marked them `empty`
    read `row.chunk_id` through a camel-casing query builder, got `undefined` for
    every row, and never marked one.
@@ -23,10 +23,10 @@ From 2026-10-30 19:23 to 2026-11-11 no reading was produced. Root causes, all fi
 
 | Stage | One bad item | Recorded in | Retry |
 |---|---|---|---|
-| Index, no text | a chunk with no letter or digit that the bank holds no vector for is marked `empty` with its reason | `learning_semantic_index_chunks.status/error` | n/a (content-free) |
-| Index, with text | a chunk WITH text and no vector stays `indexed`, flagged "Has text but the bank holds no vector for it…"; never emptied silently, so a broken extractor cannot drop real text. Flagged chunks do not count against the reconcile limit | `learning_semantic_index_chunks.error` | its arrival is held (next row) until an operator runs `acceptLearningVectorlessChunks` (below) |
+| Index, no text | a chunk with no letter or digit is never embedded: it is marked `empty` with its reason | `learning_semantic_index_chunks.status/error` | n/a (content-free) |
+| Index, with text | a chunk with text gets its vector in the same write that marks it `indexed`; when the embedder fails the chunk is `error` and nothing downstream sees it | `learning_semantic_index_chunks.status/error` | the index workflow retries the embed step |
 | Routing | the arrival is HELD; the rest of the batch routes | `learning_reactive_route_holds` (reason, missing chunk ids, attempts) | 1, 5, 30, 120, 480 min, then the 6th attempt exhausts it (`next_attempt_at` NULL) |
-| Routing, systemic | ≥10 chunks and >50% of a batch missing: the batch stays pending (the bank is down, not one item) | `learning_reactive_settings.last_error` and the step error, both with the cause | every minute |
+| Routing, systemic | ≥10 chunks and >50% of a batch missing: the batch stays pending (the vector table is incomplete, not one item) | `learning_reactive_settings.last_error` and the step error, both with the cause | every minute |
 | Assessment | up to 25 unverified chunks are recorded on the pass and it continues | experiment snapshot `counts.unverifiedChunkIds`; count in `learning_vector_turn_experiments.unverified_chunks` and in health | n/a |
 | Admission | a pass that failed before any paid call costs nothing, so it never spends the breaker | `learning_reactive_admission.last_failure` (marker `before any paid model call`), `unpaid_failures`, `last_failed_at` | 5, 30, then every 60 min for as long as it fails; reported as stuck from the 3rd failure |
 | Admission, paid | a pass that reserved a paid call and failed is blocked for review (never retried blindly) | `last_failure` "review original paid receipts" | operator |
@@ -100,7 +100,7 @@ From 2026-10-30 19:23 to 2026-11-11 no reading was produced. Root causes, all fi
   arrivals routed in the last 24 h (`REACTIVE_NO_MATCH_MIN_ROUTED`,
   `REACTIVE_NO_MATCH_HOURS`), none to a concept, while the 30 days before
   (`REACTIVE_NO_MATCH_BASELINE_DAYS`) routed at least 20 and matched at least 5%
-  of them (`REACTIVE_NO_MATCH_BASELINE_SHARE`). That is a catalog or bank
+  of them (`REACTIVE_NO_MATCH_BASELINE_SHARE`). That is a catalog or vector-table
   embedding mismatch, a threshold change or empty hits: no arrival is due, so no
   other rule can see it. Health reports the counts as `routing.matching`.
   Replayed over dev's routes 09-08..11-11 by route time: no false warning for
@@ -183,27 +183,16 @@ psql "$DATABASE_URL" -c "SELECT r.workflow_run_id,r.status,r.created_at,s.step_n
 `recoverLearningReactiveGrading` starts `learningReactiveRecoveryWorkflow`, deduplicated by
 `requestId` (a repeated request returns the same run). Steps, each idempotent:
 
-1. Reconcile indexed chunks without vectors, across the installation (the
-   semantic index has no owner column): mark the content-free ones `empty` and
-   flag the ones with text (`withContent` in the output). It refuses when more
-   than 50 vectorless chunks are NOT already flagged, which means the bank is
-   incomplete, not that the chunks are empty. Already-flagged chunks wait for an
-   operator and never count against that limit.
-2. Plan release of blocked concepts: blocked, releasable (last pass reserved NO paid
-   call), paid (kept blocked), unknown, `exhaustedHolds`, `holdsAwaitingAccept`; and
-   `estimatedPaidCalls`.
-3. (apply only) Release concepts blocked before any paid call. The write re-checks
+1. Plan release of blocked concepts: blocked, releasable (last pass reserved NO paid
+   call), paid (kept blocked), unknown, `exhaustedHolds`; and `estimatedPaidCalls`.
+2. (apply only) Release concepts blocked before any paid call. The write re-checks
    "no paid call" itself, so a stale plan cannot release a paid one. A released
    concept waits from the release (`waiting_since` reset, `unpaid_failures` 0), so
    it does not read as days-old waiting work before its first pass settles.
-4. (apply only) Release arrivals that exhausted their routing retries: each gets a
-   fresh retry budget. Holds with any missing chunk flagged with text are left
-   alone (`holdsAwaitingAccept`, which counts mixed holds too): they cannot route
-   until that chunk is accepted, so a fresh budget would only re-exhaust them about
-   10.5 h later and raise the alarm again with nothing fixed. A hold with no
-   missing chunk is always released.
-5. (apply only) Route pending indexed messages.
-6. (apply only) Admit at the configured concurrency: recovery never raises the
+3. (apply only) Release arrivals that exhausted their routing retries: each gets a
+   fresh retry budget.
+4. (apply only) Route pending indexed messages.
+5. (apply only) Admit at the configured concurrency: recovery never raises the
    rate; the backlog drains at `concurrency` passes at a time, like normal operation.
 
 Always dry-run first and read `plan.estimatedPaidCalls`:
@@ -219,17 +208,6 @@ psql "$DATABASE_URL" -c "SELECT status,output FROM workflow_runs WHERE workflow_
 Held arrivals that exhausted their retries: fix the cause (or confirm the vectors
 now exist), then `releaseLearningReactiveHolds {"onlyExhausted":true}`; each routes
 again on the next pass with a fresh budget.
-
-Chunks flagged "Has text but the bank holds no vector for it": read their text
-(`learning_semantic_index_chunks` slice of `learning_semantic_index_messages.source_text`).
-If it carries nothing to grade, accept them:
-`acceptLearningVectorlessChunks {"chunkIds":[…]}` (admin, installation-wide). Each
-becomes `empty` with "accepted as ungradable by an operator"; every hold on it with
-no other chunk still awaiting an accept is deleted, so its arrival routes on the
-next pass. Ids that were not flagged come back in `notFlagged`, untouched.
-Re-indexing is not offered: the bank's extractor already kept no fact from that
-exact text. If many chunks with real text are flagged, the extractor is broken:
-fix it before accepting anything.
 
 Concepts blocked after a PAID failure are not released by recovery: review the
 receipts of the run in `last_run_id` first (rate limits, provider panics, empty
@@ -416,7 +394,7 @@ What they showed on 2026-11-11 (mode `distributed`, every step an `rpc` node):
 | learningReactiveRoutingWorkflow | Admit already-routed concepts → dispatchLearningReactiveConceptsStep; Route pending indexed messages → routeLearningReactiveArrivalsStep; Admit affected concepts → dispatchLearningReactiveConceptsStep |
 | learningReactiveConceptWorkflow | Coalesce related arrivals (sleep); Claim only the current dirty generation; Initialize immutable live vector run; Reuse top-50 original turn selection; (fan-out of assessment parts); Record full receipt coverage; Publish only validated final node estimate; Acknowledge only the assessed generation; Immediately refill rolling concept slots |
 | learningReactiveStallCheckWorkflow | Measure reactive grading progress → measureLearningReactiveHealthStep (retries 2); Fail when grading has stalled → assertLearningReactiveMovingStep (retries 0) |
-| learningReactiveRecoveryWorkflow | Reconcile indexed chunks without vectors → reconcileLearningIndexVectorsStep; Plan release of blocked concepts → planLearningReactiveRecoveryStep; branch on `apply`: Release concepts blocked before any paid call → releaseLearningReactiveUnpaidStep, Release arrivals that exhausted their routing retries → releaseLearningReactiveExhaustedHoldsStep (skips holds awaiting accept), Route pending indexed messages, Admit at the configured concurrency |
+| learningReactiveRecoveryWorkflow | Plan release of blocked concepts → planLearningReactiveRecoveryStep; branch on `apply`: Release concepts blocked before any paid call → releaseLearningReactiveUnpaidStep, Release arrivals that exhausted their routing retries → releaseLearningReactiveExhaustedHoldsStep, Route pending indexed messages, Admit at the configured concurrency |
 
 **Write every step call as a plain statement** (`const x = await workflow.do(...)`
 or `x = await workflow.do(...)` onto a top-level `let`). The Pikku inspector

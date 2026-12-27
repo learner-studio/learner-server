@@ -9,9 +9,6 @@ Durable follow-ups for Learner. Check an item off in the same commit that finish
       parent/native identity..." gives the captured and the refused user observation the same `observationId`. The
       plugin runs inside OpenClaw, which is not on this box; fix before deploying it. Outside the default test run.
 
-- [x] Grant the `learner` role SELECT on `hindsight.public.biztools_learning_vectors` (operator, 2026-10-22; renamed `learner_learning_vectors`, learner-only, 2026-10-22). Both
-      `LEARNER_HINDSIGHT_DATABASE_URL` and `LEARNING_VECTOR_TURNS_READ_VIEW_ENABLED=true` are now set in
-      `/etc/learner/learner.env`.
 - [x] Create `/etc/learner/typesafe.env` and `/etc/learner/langfuse.env` (operator, 2026-10-22).
 - [ ] Single-concept assessment path refuses >400k concepts; make it reuse the incremental slice packing (same
       behaviour as biztools today). Manual path only (`startLearningConceptAssessment` ->
@@ -33,17 +30,3 @@ Durable follow-ups for Learner. Check an item off in the same commit that finish
       never run them from history against the live database.
 - [x] Three ported tests assumed `TMPDIR` is not `/var/tmp`; all were filesystem assumptions (inode reuse, readdir
       order, `os.tmpdir()` standing in for the /tmp tmpfs), now fixed. `bun run test` no longer pins `TMPDIR`.
-- [x] The opt-in exposure and consolidation-trigger suites run in disposable databases:
-      `scripts/learning/isolated-suites.ts --run` (root). First run 2026-10-22: exposure 33+12 pass,
-      consolidation-trigger 7 pass, both databases dropped.
-- [x] Hindsight paths are Learner-owned: install root `/opt/learner-hindsight`, model cache
-      `/var/lib/learner-hindsight/cache`, state root `/var/lib/learner-hindsight/experiments` (created). On the dev box the
-      first two are symlinks to the previous host's build, since a venv is not relocatable. Overrides:
-      `HINDSIGHT_INSTALL_ROOT`, `LEARNER_HINDSIGHT_CACHE`, `HINDSIGHT_ENV_FILE`. The `x-biztools-*` bridge headers keep
-      their names on purpose (launcher and bridge must rename together; noted in `agy-runtime.sh`).
-- [x] `/etc/learner/hindsight.env` copied from the old host's env file (operator, 2026-10-22, mode 600); the launchers
-      read it first.
-- [x] The Python runner tests import Hindsight, so `bun test` cannot run them: `bun run test:python` runs every
-      `scripts/hindsight/*.test.py` under the Hindsight venv (`HINDSIGHT_INSTALL_ROOT` overrides the root).
-- [x] Runtime parity: a keyless hindsight-bridge call is 401 in both runtimes (no credential = unauthenticated); a
-      signed-in caller without a key stays 403. The gate checks it under both runtimes.

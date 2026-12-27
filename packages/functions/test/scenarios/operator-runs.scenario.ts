@@ -30,10 +30,26 @@ export const sharedRunsScenario = pikkuScenario({
   },
 })
 
+export const ownedRunsScenario = pikkuScenario({
+  title: 'A run an operator starts is read back by that operator and hidden from another',
+  description: 'A semantic index run is owned by whoever started it.',
+  tags: ['runs'],
+  func: async (_services, _data, { scenario, virtualUsers }) => {
+    if (!virtualUsers?.operator || !virtualUsers.otherOperator) throw new Error(`ownedRunsScenario ${NEEDS}`)
+    // Nothing is uploaded, so the run freezes no message and embeds nothing.
+    const index = await scenario.do('starts a semantic index run', 'startLearningIndex', {}, { virtualUser: virtualUsers.operator })
+    await scenario.expectEventually('the operator sees it complete', 'getLearningWorkflowRun', { workflowRunId: index.runId },
+      (r) => r.status === 'completed', { virtualUser: virtualUsers.operator, within: '2m' })
+    await scenario.expectError('another operator cannot read that run', 'getLearningWorkflowRun', { workflowRunId: index.runId },
+      { virtualUser: virtualUsers.otherOperator, matches: 'not found' })
+    return { index: index.runId }
+  },
+})
+
 export const operatorRunsFeature = pikkuFeature({
   name: 'Operator runs',
   description: 'Who may read a background run an operator started',
   tags: ['runs'],
   document: false,
-  scenarios: [sharedRunsScenario],
+  scenarios: [sharedRunsScenario, ownedRunsScenario],
 })

@@ -28,7 +28,7 @@ type Cancel=(runId:string)=>Promise<void>
 export const UNPAID_FAILURE_MARKER='before any paid model call'
 /** Wait after the n-th consecutive assessment failure that reserved no paid call: 5, 30, then every 60 minutes
  * for as long as it keeps failing. Such a failure costs nothing, so it never spends the 3-attempt breaker: a
- * Hindsight or embedder outage longer than the backoff must not strand every concept it touched (review S4). */
+ * embedder outage longer than the backoff must not strand every concept it touched (review S4). */
 export const UNPAID_RETRY_BACKOFF_MINUTES=[0,5,30,60] as const
 const unpaidRetryBackoffMs=(failures:number)=>UNPAID_RETRY_BACKOFF_MINUTES[Math.min(Math.max(failures,0),UNPAID_RETRY_BACKOFF_MINUTES.length-1)]!*60_000
 /**

@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from 'bun:test'
-import { countTokens, embedWith, EMBEDDING_DIMENSIONS, EMBEDDING_MAX_TOKENS, EMBEDDING_QUERY_INSTRUCTION, tokenize } from './embedding.js'
+import { countTokens, embedWith, EMBEDDING_DIMENSIONS, EMBEDDING_MAX_TOKENS, tokenize } from './embedding.js'
 import { fixtureVocabulary } from './embedding.fixture.js'
 
 const VOCABULARY = ['hello', 'world', ',', '!', 'cafe', 'un', '##believ', '##able', '中', '文', '[', ']', 'sep', 'ab']
@@ -27,6 +27,5 @@ test('embeds in order: instruction in front, cut at the model limit, between [CL
   expect([seen[1]![0], seen[1]!.at(-1)]).toEqual([101, 102])
   expect(vectors.map(vector => vector.length)).toEqual([EMBEDDING_DIMENSIONS, EMBEDDING_DIMENSIONS])
   for (const vector of vectors) expect(Math.hypot(...vector)).toBeCloseTo(1, 6)
-  expect(EMBEDDING_QUERY_INSTRUCTION).toBe('Represent this sentence for searching relevant passages: ')
   await expect(embedWith(() => new Float32Array(EMBEDDING_DIMENSIONS), ['hello'])).rejects.toThrow('zero or non-finite')
 })
