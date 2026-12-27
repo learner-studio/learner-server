@@ -59,7 +59,7 @@ export function MacFeatures() {
       {features.length > 0 && <ul className="m-0 list-disc pl-5 text-sm text-ink-soft" data-testid="mac-state">
         {(status.running ? stateLines(status.state) : [status.problem ?? 'Starting']).map((line) => <li key={line}>{line}</li>)}
       </ul>}
-      {status.state?.chats?.expiredLogins?.map((provider) => <div key={provider}>{action(`Sign in to ${provider} again`, { cmd: 'sign_in', provider })}</div>)}
+      {status.state?.chats?.expiredLogins?.map((provider) => <div key={provider}>{action(`Sign in to ${provider}`, { cmd: 'sign_in', provider })}</div>)}
       {(refused || status.message) && <Alert tone={refused ? 'danger' : 'neutral'} data-testid="mac-message">{refused || status.message}</Alert>}
       {settings && has('coach') && <>
         {keys(SWITCHES).map((k) => <Switch key={k} label={SWITCHES[k]} checked={shown(k, settings[k])} onCheckedChange={(on) => set(k, on)} />)}

@@ -7,6 +7,7 @@ import TestSupport
 /// lists errors: from 10-23 to 10-27 the menu said "claude: ok" while every run failed.
 enum AiVaultOutput {
     static let expired = [
+        "AI Vault Archive\nNo providers configured.\nRun `ai-vault setup` first to configure a provider.", "Provider \"claude\" is not configured.\nConfigured providers: chatgpt",
         "Authentication failed\nYour session cookies appear to be expired or invalid.",
         "Errors: 1\n  • Archive process failed: Organization ID not available. Authentication may have failed.",
         "Errors: 1\n  • Archive process failed: page.evaluate: Error: API request failed: 401 ",

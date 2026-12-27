@@ -103,8 +103,11 @@ function MachineScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
     <Switch label={<Optional>Live feedback in Antigravity CLI</Optional>} description="Adds a hook to Antigravity CLI. Without it: no feedback while you work there." checked={a.hookAgy} onCheckedChange={(hookAgy) => set({ hookAgy })} />
     {a.server !== 'local' && <Switch label={<Optional>Send Claude and Codex sessions to the server</Optional>} description="They go only to your server. Without it: the server cannot see what you learned in them." checked={a.uploader} onCheckedChange={(uploader) => set({ uploader })} />}
     {setup.os === 'macos' && <>
-      <Switch label={<Optional>Coaching while you talk</Optional>} description={setup.coachingBlocked ?? 'Times how long you talk without a pause and cues you at 30 and 60 seconds. macOS asks to use the microphone. Without it: no cues. You can turn it off in Settings.'} disabled={Boolean(setup.coachingBlocked)} checked={a.coaching} onCheckedChange={(coaching) => set({ coaching })} />
+      <Switch label={<Optional>Coaching while you talk</Optional>} description={setup.helperBlocked ?? 'Times how long you talk without a pause and cues you at 30 and 60 seconds. macOS asks to use the microphone. Without it: no cues. You can turn it off in Settings.'} disabled={Boolean(setup.helperBlocked)} checked={a.coaching} onCheckedChange={(coaching) => set({ coaching })} />
       <Item name="screenpipe" tag={a.coaching ? 'Required for coaching' : 'Only for coaching'}>You install it yourself: it is another company's app, with its own terms and account. Get it at <span className="select-all break-all">{SCREENPIPE_PAGE}</span></Item>
+      <Switch label={<Optional>Export my ChatGPT and Claude chats</Optional>} disabled={Boolean(setup.helperBlocked)} checked={a.chats} onCheckedChange={(chats) => set({ chats })}
+        description={setup.helperBlocked ?? <><Fact>Every hour, and sends them to your server. You sign in to both in Settings afterwards, through Brave or Chrome. Without it: the server cannot see what you learned in those chats.</Fact>
+          {setup.chatTools.map((t) => <Fact key={t.id}><strong>Installs {t.title}:</strong> {t.detail}.</Fact>)}</>} />
     </>}
   </Place>)
 }
@@ -117,7 +120,7 @@ function ReviewScreen({ setup }: { readonly setup: Setup }) {
     {!underway && <p className="m-0 text-sm" data-testid="setup-summary">{reviewSummary(setup)}</p>}
     {!underway && kept.length > 0 && <Alert tone="neutral" data-testid="setup-left-out">This server was set up without {kept.map((p) => p.name).join(' and ')}, so setup leaves that out again. To install it, go back to “About the server” and switch it on.</Alert>}
     <p className="m-0 text-sm text-ink-soft" role="status" data-testid="setup-work" data-state={work.state}>{WORK[work.state] ?? ''}</p>
-    {work.steps.length > 0 && <strong className="text-sm">To install the server</strong>}
+    {work.steps.length > 0 && <strong className="text-sm">{setup.answers.server === 'existing' ? `To install on ${thisMachine(setup)}` : 'To install'}</strong>}
     {work.steps.length > 0 && <ol className="m-0 flex list-decimal flex-col gap-2 pl-5 text-sm">
       {work.steps.map((s) => (
         <li key={s.id} data-testid="setup-step" data-step-id={s.id} data-state={s.state}>
