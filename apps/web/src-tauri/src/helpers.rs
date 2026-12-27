@@ -7,11 +7,14 @@
 //!   is taken over from a dead one, so a kill never leaves two running.
 //! - `learner-setup hook-install`, pointed at the paired server and at
 //!   `learner-desktop key <clientId>` for the key (never the key itself), then its `--check`.
+//!   The release candidate never runs it: those settings are the app's in daily use. It keeps
+//!   only `learning-hook-rc.json`, which the hook reads for a chat that chose `rc`.
 
 use crate::pairing::Pin;
 use crate::platform::die_with_parent;
 use crate::wizard::setup_bin;
 use serde_json::Value;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -163,10 +166,54 @@ pub fn install_hook(pin: &Pin, provider: &str) -> Result<String, String> {
     check_verdict(report.as_ref(), cli)
 }
 
+/// Beside the hook's own settings (clients/hook/src/config.ts `rcConfig`).
+pub fn candidate_hook_file() -> PathBuf {
+    let config = std::env::var_os("LEARNER_HOOK_CONFIG").map(PathBuf::from).unwrap_or_else(|| crate::store::home().join(".claude/learning-hook.json"));
+    config.with_file_name("learning-hook-rc.json")
+}
+
+/// Where the release candidate is, for the hook: its server and the command that prints its
+/// key. Without a pairing the file goes, so a chat on `rc` stops instead of using a dead key.
+pub fn candidate_hook(file: &Path, pin: Option<&Pin>) -> Result<String, String> {
+    let Some(pin) = pin else {
+        let _ = std::fs::remove_file(file);
+        return Ok("off (not paired)".into());
+    };
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let said = serde_json::json!({ "serverUrl": pin.api_url, "keyCommand": [me.to_string_lossy(), "key", pin.client_id] });
+    let write = || {
+        std::fs::create_dir_all(file.parent().unwrap_or(Path::new("/")))?;
+        crate::store::write_atomic(file, &serde_json::to_vec_pretty(&said)?)
+    };
+    write().map_err(|e| format!("could not write {}: {e}", file.display()))?;
+    Ok("for chats that chose rc (bun run hook:target rc --session <id>)".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_candidate_writes_its_own_hook_file_and_never_runs_hook_install() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        // The dev app's settings.
+        let (settings, file) = (dir.path().join("learning-hook.json"), dir.path().join("learning-hook-rc.json"));
+        std::fs::write(&settings, "dev").unwrap();
+        let pin = Pin { api_url: "https://rc.example.test".into(), client_id: "laptop-rc".into() };
+        candidate_hook(&file, Some(&pin)).unwrap();
+        let said: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(said["serverUrl"], "https://rc.example.test");
+        assert_eq!(said["keyCommand"], json!([std::env::current_exe().unwrap().to_string_lossy(), "key", "laptop-rc"]));
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        // Nothing else in the folder: no settings.json, no hook files, and dev's settings as they were.
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), "dev");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+        // Unpaired, the file goes.
+        candidate_hook(&file, None).unwrap();
+        assert!(!file.exists());
+    }
 
     #[test]
     fn reads_the_installers_check_report() {
