@@ -80,10 +80,9 @@ It asks where the server goes and what this machine should have:
 
 | Part | Choices |
 |---|---|
-| Server (`--server`) | `local`: this machine. `ssh`: another machine, over your own `ssh`. `existing`: one that already runs. `skip`. |
+| Server (`--server`) | `ssh`: a Linux machine elsewhere, over your own `ssh`. `local`: this machine. `existing`: one that already runs. `skip`. |
 | Hook (`--hook`) | `claude`, `agy`, both, or `none`: live feedback in Claude Code or the Antigravity CLI. |
 | Uploader (`--uploader`) | `yes` or `no`: sends this machine's sessions to a server on another machine. |
-| Desktop app (`--desktop`) | `local` (macOS) or `skip`. |
 
 Every question has a flag, so it also runs unattended:
 
@@ -105,8 +104,13 @@ what differs, and a newer checkout upgrades the server.
   `/etc/learner/nginx`, and the installer says where to include them. The web app
   has no sign-in of its own, so publish it only behind yours (`--gate-key`).
 - **Background grading is off** unless you pass `--schedules on`: it spends your model quota.
-- **Not there yet**: the desktop app on Linux (ALL-229), pairing the macOS app
-  from here (ALL-231), a server on macOS, and wiring the hook into Codex.
+- **Not there yet**: a server on macOS, and wiring the hook into Codex.
+
+The Learner app is a download from the releases page. Its setup wizard runs this same installer
+as one program, `learner-setup` (`bun run build:setup [--target=bun-darwin-arm64] --outfile=learner-setup`),
+which needs no checkout and no Bun: it downloads the server's release, and is itself the hook and
+the uploader that it installs. With `--json` it speaks to a program instead of a person, and
+`--approve-code CODE` lets a client pair with the server it installed.
 
 ## Running it from a checkout
 
