@@ -52,7 +52,7 @@ jobs:
         run: |
           time "$ONE/install" server $FLAGS
           "$ONE/install" server $FLAGS --check
-          "$ONE/install" server $FLAGS | tee again; grep -q 'nothing to change' again
+          "$ONE/install" server $FLAGS | tee again; grep -q 'nothing to change' again; grep -q 'Hindsight is not installed' again
           curl -fsS http://127.0.0.1:3120/api/health; echo
           curl -fsS http://127.0.0.1:3120/learner | grep -q 'id="root"'
           stat -f '%Lp %N' "$APP"/*.env "$APP"; test "$(stat -f %Lp "$APP"/*.env | sort -u)" = 600
@@ -80,8 +80,22 @@ jobs:
           . "$RUNNER_TEMP/lib.sh"; API=$(state api pid); PID=$(state learning-worker pid)
           RUN=$(rpc startLearningWorkerProbe '{"delay":"5s"}' | jq -r .runId); sleep 1; kill -STOP "$API" "$PID"; sleep 90; kill -CONT "$API" "$PID"
           wait_for 240 'P=$(rpc getLearningWorkerProbe "{\"runId\":\"$RUN\"}"); [ "$(jq -r .status <<<"$P")" = completed ]'; echo "$P"
-      - name: The durable model call outlives a stopped worker
-        run: bun test packages/llm/src/lib/cli/durable-cli-call.test.ts
+      - name: A model call outlives its killed worker, and what a job starts as model calls are outlives launchd stopping the job
+        run: |
+          bun test packages/llm/src/lib/cli/durable-cli-call.test.ts
+          cat > "$RUNNER_TEMP/job.ts" <<'TS'
+          import { spawn } from 'node:child_process'
+          const child = spawn('/bin/sleep', ['300'], { detached: true, stdio: 'ignore' }); child.unref()
+          await Bun.write(process.env.OUT!, String(child.pid)); await Bun.sleep(300_000)
+          TS
+          cat > "$RUNNER_TEMP/job.plist" <<PLIST
+          <plist version="1.0"><dict><key>Label</key><string>app.learner.probe</string><key>RunAtLoad</key><true/>
+          <key>ProgramArguments</key><array><string>$(command -v bun)</string><string>$RUNNER_TEMP/job.ts</string></array>
+          <key>EnvironmentVariables</key><dict><key>OUT</key><string>$RUNNER_TEMP/child.pid</string></dict></dict></plist>
+          PLIST
+          launchctl bootstrap "gui/$(id -u)" "$RUNNER_TEMP/job.plist"; for _ in $(seq 20); do test -s "$RUNNER_TEMP/child.pid" && break; sleep 1; done
+          launchctl bootout "gui/$(id -u)/app.learner.probe"; sleep 5; ! launchctl print "gui/$(id -u)/app.learner.probe" 2>/dev/null || exit 1
+          ps -o pid=,ppid=,command= -p "$(cat "$RUNNER_TEMP/child.pid")"; kill "$(cat "$RUNNER_TEMP/child.pid")"
       - name: Logs
         if: failure()
         run: tail -n 60 ~/Library/Logs/Learner/*.log; launchctl print "gui/$(id -u)/app.learner.server.worker" | grep -E 'state|runs|exit'

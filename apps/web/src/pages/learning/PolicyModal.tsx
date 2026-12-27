@@ -44,7 +44,7 @@ const withoutUpdatedAt =({ updatedAt: _updatedAt, ...settings }: LearningPolicyC
 
 
 const POLICY_WEIGHTS: Array<{
-  key: Exclude<keyof LearningPolicySettings, 'injectionRate' | 'randomizedInjection' | 'prerequisiteCount' | 'prerequisiteDepth' | 'spacedRepetition' | 'reviewHops' | 'blindProbes' | 'probeRate' | 'probeHops' | 'driftPanel' | 'driftPanelCallCap'>
+  key: Exclude<keyof LearningPolicySettings, 'injectionRate' | 'randomizedInjection' | 'prerequisiteCount' | 'prerequisiteDepth' | 'spacedRepetition' | 'reviewHops' | 'blindProbes' | 'probeRate' | 'probeHops' | 'guidanceVariants' | 'guidanceVariantUnit' | 'driftPanel' | 'driftPanelCallCap'>
   live?: true
   label: string
   description: string
