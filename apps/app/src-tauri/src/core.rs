@@ -408,10 +408,9 @@ impl Worker {
     }
 
     fn save_flow(&mut self, p: &Progress) {
-        if self.flow.as_ref() != Some(p) {
-            if let Err(e) = self.core.store.write(pairing::PROGRESS, p) {
-                eprintln!("pairing: could not save progress: {e}");
-            }
+        // Written every time: the step in memory may never have reached the disk (a retry).
+        if let Err(e) = self.core.store.write(pairing::PROGRESS, p) {
+            eprintln!("pairing: could not save progress: {e}");
         }
         self.flow = Some(p.clone());
     }
