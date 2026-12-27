@@ -24,6 +24,7 @@ const COMPOSE = join(DIR, 'docker-compose.yml'), GB_ENV = join(DIR, 'growthbook.
 const FILE = 'deploy/growthbook/docker-compose.yml'
 const PROJECT = 'learner-growthbook', VOLUME = `${PROJECT}_mongo_data`
 const SERVICES = ['growthbook', 'mongo']
+const COMPANY = 'Learner'
 const NEEDS_BYTES = 6e9
 
 type Env = Record<string, string>
@@ -62,8 +63,10 @@ export function growthbookFiles(server: Env, was: { gb: string; owner: string })
   }
 }
 
-const call = (path: string, init: RequestInit = {}) => fetch(`${LOOPBACK.api}${path}`, { ...init, signal: AbortSignal.timeout(10_000) })
-const post = (path: string, body: unknown) => call(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+const call = (path: string, init: RequestInit = {}, seconds = 10) => fetch(`${LOOPBACK.api}${path}`, { ...init, signal: AbortSignal.timeout(seconds * 1000) })
+  .catch((error: Error) => { throw new Error(`GrowthBook did not answer ${path}: ${error.message}`) })
+// The first writes build every index: more than 10 s on a slow or busy machine.
+const post = (path: string, body: unknown, token?: string) => call(path, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }, 120)
 const owner = () => { const env = envFile(OWNER_ENV); return { email: env.GROWTHBOOK_OWNER_EMAIL ?? '', password: env.GROWTHBOOK_OWNER_PASSWORD ?? '' } }
 const isOurs = () => envFile(OWNER_ENV).GROWTHBOOK_OWNER_CLAIMED === 'true'
 const claimed = async () => ((await (await call('/auth/hasorgs')).json()) as { hasOrganizations: boolean }).hasOrganizations
@@ -79,19 +82,22 @@ async function ours(readKey: string | undefined) {
 /** Take the owner account, and record it: from then on its password is the owner's to change. */
 async function claim() {
   if (isOurs() && await claimed()) return
-  const reply = await claimed() ? await post('/auth/login', owner()) // a run cut short after the claim, before the record
-    : await post('/auth/firsttime', { ...owner(), name: 'Learner owner', companyname: 'Learner' })
-  if (!reply.ok) throw new Error('somebody else claimed its owner account first. If nothing in it is worth keeping, delete it (sudo docker compose -p learner-growthbook down -v) and run this again')
+  const first = await claimed() || await post('/auth/firsttime', { ...owner(), name: 'Learner owner', companyname: COMPANY })
+  if (first === true || !first.ok) { // claimed, or half: a run cut short may have left our user, with or without its organization
+    const login = await post('/auth/login', owner())
+    if (!login.ok) throw new Error(`somebody else claimed its owner account first. If nothing in it is worth keeping, delete it (sudo docker compose -p ${PROJECT} down -v) and run this again`)
+    if (!(await claimed())) await post('/organization', { company: COMPANY }, ((await login.json()) as { token: string }).token)
+  }
   writeSecret(OWNER_ENV, mergeEnv(text(OWNER_ENV), { GROWTHBOOK_OWNER_CLAIMED: 'true' }))
 }
 
 const compose = (...args: string[]) => ['docker', 'compose', '-p', PROJECT, '-f', COMPOSE, ...args]
-/** Both containers run, from the files as they are now (compose labels each with the hash of its configuration). */
+/** Both containers run, from the files as they are now: `up` would change nothing. (`config --hash` disagrees with `up` in Compose 2.26, Debian 13's.) */
 function current(): boolean {
-  const wanted = read(compose('config', '--hash', '*')), running = read(['docker', 'ps', '--filter', `label=com.docker.compose.project=${PROJECT}`,
-    '--format', '{{.Label "com.docker.compose.service"}} {{.Label "com.docker.compose.config-hash"}}'])
-  const sorted = (out: string) => out.split('\n').map((l) => l.trim()).filter(Boolean).sort().join('\n')
-  return wanted.code === 0 && running.code === 0 && sorted(wanted.out).split('\n').length === SERVICES.length && sorted(wanted.out) === sorted(running.out)
+  const running = read(compose('ps', '--status', 'running', '--services')).out.split('\n').sort().join(), up = read(compose('up', '-d', '--dry-run'))
+  if (running !== SERVICES.join()) throw new Error('its containers do not run')
+  if (up.code !== 0 || /\b(Creat|Recreat|Start)/.test(up.out + up.err)) throw new Error('its containers run on older settings')
+  return true
 }
 /** What this machine lacks for it (index.ts). */
 async function problems(): Promise<string[]> {
