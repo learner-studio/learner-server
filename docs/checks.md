@@ -162,6 +162,20 @@ or `FAIL` per part and exits non-zero on any failure, keeping its logs under
 `/var/tmp/learner-scenarios/`. `scripts/stack.ts` is the one way the gate and the
 runner launch and stop a server process.
 
+The run takes about four minutes (27 before ALL-554), for two reasons:
+
+- **Lanes.** The crash cases are dealt out to `--lanes` lanes (default 4; `--lanes 1` for one stack). A lane is the
+  same script on the next port (`LEARNER_PORT`, +1, +2, …) with its own API, worker and database: a copy of the
+  migrated one (`<name>_lane<n>_test`, created from it as a template and dropped at the end by that name). The role
+  needs `CREATEDB` and a `postgres` database to connect to; a lane holds about 25 connections. The first lane also
+  runs the plain scenarios. Any lane's failure fails the run; the summary names each part, its time and its lane.
+- **A short lease.** A killed worker's step is taken back when its lease lapses and a recovery sweep sees it. The
+  runner's servers hold a step for 15 s, not 60 s (`PIKKU_WORKFLOW_STEP_LEASE_MS=15000`; a run's lease is half, 7.5 s)
+  and sweep every 3 s, not 30 s (`LEARNER_WORKFLOW_RECOVERY_MS=3000`, `config.ts`). A lease is still renewed three
+  times in its length (every 5 s), so a live step is never taken. No unit or environment file sets either variable:
+  production keeps 60 s and 30 s. The lease is a constant in Pikku, read from the environment by a patch
+  (`docs/upstream/pikku-workflow-lease-configurable.md`).
+
 ## Merge rule on `main` (GitHub ruleset "main")
 
 - Changes reach `main` through a pull request.

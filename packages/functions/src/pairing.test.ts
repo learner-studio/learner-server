@@ -62,6 +62,13 @@ describe('resolveEndpoints', () => {
   })
 })
 
+test('workflow recovery: off for the API, Pikku\'s timing for the worker unless LEARNER_WORKFLOW_RECOVERY_MS names another', () => {
+  const env = { DATABASE_URL: 'postgres://x/y', LEARNER_WORKFLOW_RECOVERY_MS: '3000' }
+  expect(loadConfig('api', env).workflow).toEqual({ recovery: false })
+  expect(loadConfig('learning-worker', { DATABASE_URL: env.DATABASE_URL }).workflow).toBeUndefined()
+  expect(loadConfig('learning-worker', env).workflow).toEqual({ recovery: { intervalMs: 3000, stalledAfterMs: 3000 } })
+})
+
 describe('endpointsVersion and pairingState', () => {
   const remote = resolveEndpoints({ ...base, publicApiUrl: 'https://h.example.org/learner-api', ...gb })
   const version = endpointsVersion(remote)

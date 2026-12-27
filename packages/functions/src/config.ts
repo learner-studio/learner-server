@@ -19,8 +19,10 @@ export interface LearnerConfig {
    * the units pass from the same LEARNER_PORT (set it in the caller's environment for the scripts: the shell picks the
    * port before bun reads /etc/learner/learner.env). */
   port: number
-  /** Recovery is off for the API; the worker runs it (the runtime starts it after the lifecycle's afterStart). */
-  workflow?: { recovery?: false }
+  /** Recovery is off for the API; the worker runs it (the runtime starts it after the lifecycle's afterStart), on
+   * Pikku's timing (a sweep every 30 s, a run re-driven after 30 s idle) unless LEARNER_WORKFLOW_RECOVERY_MS names
+   * another for both: the scenario run does, with its short step lease (scripts/scenarios.ts). */
+  workflow?: { recovery?: false | { intervalMs: number; stalledAfterMs: number } }
   /** The built web app, served by the API at / (LEARNER_WEB_DIST). */
   staticMounts: { urlPrefix: string; directory: string; spaFallback: boolean }[]
   /** LEARNER_ADMIN_EMAILS, lowercased. The first is the learner a device key reads mastery for. */
@@ -48,12 +50,13 @@ export function loadConfig(role: LearnerConfig['role'], env: Record<string, stri
   const postgresUrl = env.DATABASE_URL
   if (!postgresUrl) throw new Error('DATABASE_URL is required')
   const port = Number(env.LEARNER_PORT ?? 3010)
+  const recoveryMs = Number(env.LEARNER_WORKFLOW_RECOVERY_MS ?? 0)
   return {
     role,
     sim: env.LEARNER_SIM === 'true',
     postgresUrl,
     port,
-    ...(role === 'api' ? { workflow: { recovery: false } } : {}),
+    ...(role === 'api' ? { workflow: { recovery: false } } : recoveryMs ? { workflow: { recovery: { intervalMs: recoveryMs, stalledAfterMs: recoveryMs } } } : {}),
     staticMounts: env.LEARNER_WEB_DIST ? [{ urlPrefix: '/', directory: env.LEARNER_WEB_DIST, spaFallback: true }] : [],
     adminEmails: adminEmailsOf(env),
     baseUrl: env.LEARNER_BASE_URL ?? `http://127.0.0.1:${port}`,

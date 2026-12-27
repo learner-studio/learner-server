@@ -178,3 +178,10 @@ test('rpc.startWorkflow from inside a step names that step\'s run as the parent,
   await rpc.startWorkflow('childWorkflow' as never, {} as never, { wire: { type: 'http', parentRunId: 'other' } } as never)
   expect(wires).toEqual([{ type: 'http', pikkuUserId: 'u1', parentRunId: 'parent' }, { type: 'http', parentRunId: 'other' }])
 })
+
+test('PATCHED (core): a step\'s lease is 60 s unless the process names another in PIKKU_WORKFLOW_STEP_LEASE_MS (the scenario run does)', () => {
+  const lease = (env: Record<string, string>) => Bun.spawnSync(['bun', '-e', `import { DEFAULT_STEP_LEASE_MS } from '@pikku/core/workflow'; console.log(DEFAULT_STEP_LEASE_MS)`],
+    { cwd: import.meta.dir, env: { PATH: process.env.PATH, ...env } }).stdout.toString().trim()
+  expect(lease({})).toBe('60000')
+  expect(lease({ PIKKU_WORKFLOW_STEP_LEASE_MS: '15000' })).toBe('15000')
+})
