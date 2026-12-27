@@ -5,7 +5,8 @@ import { type AddressInfo, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { conflict } from './setup.js'
-import { parseEnv, portFree, settings, unitFile } from './server-install.js'
+import { parseEnv, portFree } from './components/host.js'
+import { settings, unitFile } from './server-install.js'
 import { asLines, runSteps, withUndo } from './steps.js'
 
 describe('setup: which answers work together', () => {
