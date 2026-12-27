@@ -76,7 +76,7 @@ describe('workflow wiring', () => {
   // (lib/unwind-error.ts), which the newest-first unwind runs last and once. Elsewhere a compensate would run it again.
   test('a failure handler is the compensate of its workflow\'s first step only, and no body keeps onError', () => {
     const meta = JSON.parse(read('.pikku/function/pikku-functions-meta.gen.json')) as Record<string, { compensate?: boolean }>
-    expect(Object.keys(meta).filter((name) => meta[name]!.compensate).sort()).toEqual(['preflightLearningHindsightNativePilot', 'prepareLearningCliVectorE2EStep'])
+    expect(Object.keys(meta).filter((name) => meta[name]!.compensate).sort()).toEqual(['prepareLearningCliVectorE2EStep'])
     expect(workflowBodies().filter((source) => source.includes('onError'))).toEqual([])
   })
 

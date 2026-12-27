@@ -79,7 +79,7 @@ describe('externalAccess', () => {
   test('is on every HTTP route (the \'*\' group), so no route skips it', () => {
     const meta = JSON.parse(readFileSync(join(ROOT, '.pikku/http/pikku-http-wirings-meta.gen.json'), 'utf8')) as Record<string, Record<string, { middleware?: unknown[] }>>
     const routes = Object.entries(meta).flatMap(([method, byRoute]) => Object.entries(byRoute).map(([route, m]) => ({ id: `${method} ${route}`, middleware: m.middleware ?? [] })))
-    expect(routes.map((r) => r.id)).toEqual(expect.arrayContaining(['get /api/health', 'post /api/webhooks/readai/:token', 'post /api/internal/hindsight/v1/chat/completions', 'post /rpc/:rpcName']))
+    expect(routes.map((r) => r.id)).toEqual(expect.arrayContaining(['get /api/health', 'post /api/webhooks/readai/:token', 'post /rpc/:rpcName']))
     expect(routes.filter((r) => !r.middleware.some((m) => JSON.stringify(m) === JSON.stringify({ type: 'http', route: '*' }))).map((r) => r.id)).toEqual([])
   })
 })
