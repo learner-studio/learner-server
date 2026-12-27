@@ -118,8 +118,6 @@ export const RPC = {
   exchangeDeviceSession: rpc(Desktop.ExchangeDeviceSessionInput, Desktop.ExchangeDeviceSessionOutput, 'desktop'),
   /** Pairing, after the key is stored: signs the pairing session out (desktop.ts, "Pairing"). */
   confirmDeviceKey: rpc(Desktop.ConfirmDeviceKeyInput, Desktop.ConfirmDeviceKeyOutput, 'desktop'),
-  /** The web UI inside the app: a short web session as the device's owner (desktop.ts, "The web UI inside the app"). */
-  createWebSession: rpc(Desktop.CreateWebSessionInput, Desktop.CreateWebSessionOutput, 'desktop'),
   // CI test devices (docs/specs/server-desktop-pairing.md): the `ci-mint` credential only.
   createTestDevice: rpc(Desktop.CreateTestDeviceInput, Desktop.CreateTestDeviceOutput, 'desktop'),
   revokeTestDevice: rpc(Desktop.RevokeTestDeviceInput, Desktop.RevokeTestDeviceOutput, 'desktop'),
@@ -151,7 +149,7 @@ export class RpcError extends Error {
 export interface ClientOptions {
   /** Origin of the Learner server, e.g. `http://127.0.0.1:3010`. Empty for same-origin (the web app). */
   baseUrl?: string
-  /** Machine API key (hook). The web app authenticates with its session cookie instead. */
+  /** Device or machine API key (the hook, the uploader, the app). Without one the browser's session cookie authenticates. */
   apiKey?: string
   fetch?: typeof fetch
 }
@@ -160,7 +158,7 @@ export interface ClientOptions {
 export function createLearnerClient({ baseUrl = '', apiKey, fetch: doFetch = fetch }: ClientOptions = {}) {
   return async function call<N extends RpcName>(name: N, data: RpcInput<N>, options: { timeoutMs?: number; validate?: boolean } = {}): Promise<RpcOutput<N>> {
     const response = await doFetch(`${baseUrl}/rpc/${name}`, {
-      method: 'POST', credentials: 'include', redirect: 'error',
+      method: 'POST', credentials: apiKey ? 'omit' : 'include', redirect: 'error',
       headers: { 'content-type': 'application/json', ...(apiKey ? { 'x-api-key': apiKey } : {}) },
       body: JSON.stringify({ data }),
       ...(options.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),

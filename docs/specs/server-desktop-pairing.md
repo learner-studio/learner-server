@@ -74,6 +74,19 @@ forwarded-header inference.
 - The key comes only from device authorization (Pairing, below). There is no
   pairing file, code or link any more (removed in ALL-228, no shim).
 
+### The web UI inside the app
+
+The app (`apps/web/src-tauri`, packaged by `pikku app native`) bundles `apps/web`, so its pages run on
+`tauri://localhost` (macOS, Linux) or `http://tauri.localhost` (Windows) and the paired server is another origin:
+
+- `apps/web/src/lib/native.ts` asks the Rust side for the paired server (`paired_server`: API URL, client id, device
+  key), keeps it in memory only, and calls that URL with the key as `x-api-key` and no cookies. The page holds the key,
+  so a script running in it could read it; nothing puts it in a URL, a log or browser storage.
+- The server allows exactly those two origins, without credentials (`appOrigins`, Pikku's `cors`).
+- The key's rights are unchanged: scope `device`. A page whose RPC requires `admin` answers 403 in the app and says to
+  use the browser. Approving a desktop (`/learner/device`) also stays in the browser.
+- `/learner/app/status` and `/learner/app/settings` (pairing) exist only in the app.
+
 ## Installer
 
 `./install.sh` (ALL-276) is the guided install of a whole server and its clients;
@@ -206,26 +219,6 @@ the web app, behind its own human gate, or by an RPC call with an admin's key.
 `mint-api-key.ts` keeps `<email> [--out]` (machine keys), `--ci-mint`
 [`--revoke`] and `--device <id> --revoke`; it no longer mints device keys.
 `--revoke` needs one of those two: with a plain email it is refused.
-
-### The web UI inside the app
-
-The app shows the server's web UI signed in as the device's owner, with no second login (ALL-450).
-
-1. With its key, on the pinned API URL, the app calls `createWebSession({ clientId })` (scope `device`, its own id
-   only) and gets `{ cookie: { name, value }, expiresAt }`. The owner is the learner whose mastery the device already
-   reads (`masteryLearnerFor`: the first `LEARNER_ADMIN_EMAILS` account). 404 when the server publishes no `web`.
-2. The app puts the cookie in its web view's jar for the advertised `web` origin (HttpOnly, SameSite=Lax, Secure on
-   https, no expiry) and opens `web`. The key never leaves the app's Rust side, and neither the key nor the cookie is
-   ever in a URL, a file or a log.
-
-The session (`deviceWebSession` in `auth.ts`, on every request) lasts one hour from its creation and is never extended.
-It names the key that opened it (`session.device_key_id`, `ON DELETE CASCADE`), so revoking the key or pairing again ends
-it at once; a disabled or expired key does too. The app opens a new session at half of the hour.
-
-It holds its owner's scopes, so a device key now reaches what the owner can do in the web UI, for as long as the key
-lives. It cannot buy anything that outlives the key: under `/api/auth` it may only read itself and sign out (no API key,
-no list of sessions), and `decidePairing` refuses it, so a device is approved in a browser. A test device, the CI minter,
-a pairing session and another web session cannot open one.
 
 ### Confined credentials
 
