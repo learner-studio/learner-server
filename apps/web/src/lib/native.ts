@@ -2,6 +2,9 @@ import { invoke } from '@tauri-apps/api/core'
 import { useQuery } from '@tanstack/react-query'
 import { createLearnerClient, RpcError, type LearnerClient } from '@learner/contract'
 
+/** The one file that may import `@tauri-apps/*` (tests/separation.test.ts): every native call goes through here. */
+export { invoke }
+
 /** True in the Learner app (apps/web/src-tauri), which bundles this same build; false in a browser. */
 export const inApp = '__TAURI_INTERNALS__' in globalThis
 

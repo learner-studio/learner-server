@@ -1,6 +1,5 @@
-import { invoke } from '@tauri-apps/api/core'
 import { useQuery } from '@tanstack/react-query'
-import { inApp, startPairing, type AppView } from './native'
+import { inApp, invoke, startPairing, type AppView } from './native'
 
 export type Screen = 'server' | 'details' | 'machine' | 'review' | 'pair' | 'done'
 export interface Answers {
