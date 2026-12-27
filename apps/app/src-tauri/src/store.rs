@@ -1,5 +1,5 @@
-//! The app's files under `$LEARNER_CONFIG_DIR` (default `$XDG_CONFIG_HOME/learner`, the
-//! Linux stand-in for `~/Library/Application Support/Learner`). Every write is atomic
+//! The app's files under `$LEARNER_CONFIG_DIR` (default `~/Library/Application
+//! Support/Learner` on macOS, `$XDG_CONFIG_HOME/learner` on Linux). Every write is atomic
 //! (temp file, fsync, rename) and mode 600, so a kill at any instant leaves either the old
 //! or the new file, never half of one.
 
@@ -16,12 +16,7 @@ pub struct Store {
 
 impl Store {
     pub fn from_env() -> Store {
-        let dir = std::env::var_os("LEARNER_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| {
-            std::env::var_os("XDG_CONFIG_HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| home().join(".config"))
-                .join("learner")
-        });
+        let dir = std::env::var_os("LEARNER_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(crate::platform::config_dir);
         Store::at(dir)
     }
 
