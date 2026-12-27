@@ -6,9 +6,6 @@ name: mac-native
 
 on:
   workflow_dispatch:
-  # TEMPORARY (ALL-451): prove the runner before the first pull request.
-  push:
-    branches: [feat/all-451-mac-native]
   pull_request:
     paths:
       - 'apps/desktop/**'
