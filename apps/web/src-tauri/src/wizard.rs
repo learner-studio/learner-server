@@ -549,7 +549,8 @@ impl Core {
             if answers.server != Where::Existing {
                 return Err(channel::EXISTING_SERVER_ONLY.into());
             }
-            (answers.uploader, answers.chat_imports) = (false, false);
+            // No hook for every session either: a chat is flagged to it one by one (helpers.rs).
+            (answers.uploader, answers.chat_imports, answers.hook_claude, answers.hook_agy) = (false, false, false, false);
         }
         let mut s = self.wizard.0.lock().unwrap();
         if let Some(why) = answers.problem(s.saved.screen) {
@@ -840,7 +841,7 @@ mod tests {
         core.wizard_save(&mut s, |v| v.screen = Screen::Machine).unwrap();
         drop(s);
         // It installs no server, here or over SSH, and never runs the setup tool.
-        let asked = Answers { uploader: true, coaching: true, chats: true, chat_imports: true, ..ssh() };
+        let asked = Answers { uploader: true, coaching: true, chats: true, chat_imports: true, hook_claude: true, hook_agy: true, ..ssh() };
         for server in [Where::Ssh, Where::Local] {
             assert_eq!(core.wizard_next(Answers { server, ..asked.clone() }), Err(crate::channel::EXISTING_SERVER_ONLY.into()));
         }
@@ -850,7 +851,8 @@ mod tests {
         core.wizard_next(Answers { server: Where::Existing, existing_url: "https://rc.example.test".into(), ..asked }).unwrap();
         let view = core.wizard_view();
         let a = &view.answers;
-        assert!(!a.uploader && !a.coaching && !a.chats && !a.chat_imports, "every choice shows off");
+        assert!(!a.uploader && !a.coaching && !a.chats && !a.chat_imports && !a.hook_claude && !a.hook_agy, "every choice shows off");
+        assert!(!view.afterwards.iter().any(|line| line.contains("every session")), "no hook for every session");
         assert_eq!(view.helper_blocked, Some(crate::channel::TEST_DATA_ONLY));
         assert_eq!(view.afterwards.last().map(String::as_str), Some(crate::channel::TEST_DATA_ONLY));
     }
