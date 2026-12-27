@@ -27,7 +27,7 @@ const router = createBrowserRouter([
       { path: 'osmosis/status', element: <LearnerOsmosisPage /> },
       { path: 'progress', element: <LearnerProgressPage /> },
       { path: 'feedback', element: <LearnerLiveFeedbackPage /> },
-      // Approving a desktop takes a signed-in admin, so it stays in the browser; the app has its own two screens.
+      // The server refuses to approve a desktop from the app's own session, so that stays in the browser; the app has its own two screens.
       ...(inApp ? [
         { path: 'app/status', lazy: page(() => import('./pages/app/Status')) },
         { path: 'app/settings', lazy: page(() => import('./pages/app/Settings')) },

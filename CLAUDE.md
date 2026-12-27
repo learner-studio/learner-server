@@ -142,6 +142,11 @@ binary with the migrations beside it. `docker/learner.Dockerfile` (target `relea
 web app, which the API serves (`LEARNER_WEB_DIST`): no source, no Pikku CLI or codegen. The same binary runs every role: `LEARNER_RUNTIME_ROLE=api|learning-worker`, `PORT`,
 `HOST`, and `<binary> db migrate` before a new version serves (`docker/compose.yml`, `learner-migrate`).
 
+`.github/workflows/release.yml` publishes the downloads as the GitHub Release `v<version>`: the server per platform (built there:
+the ahead-of-time compile cannot cross-compile), `learner-setup`, the app, `SHA256SUMS`. One version for all of them, the root
+`package.json`'s: raise it, then push the tag. A manual run without `publish` only builds and checks (artifact `release`).
+`scripts/fetch-release.ts` downloads and verifies the server for a `learner-setup` that has no checkout.
+
 ## Migrations
 
 `db/postgres` holds every migration; `bun run migrate` (`scripts/migrate.ts [--test|--sim]`,

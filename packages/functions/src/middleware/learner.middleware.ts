@@ -2,9 +2,10 @@ import { pikkuState } from '@pikku/core/state'
 import type { PikkuWire } from '@pikku/core/types'
 import { betterAuthSession } from '@pikku/better-auth'
 import { cors, pikkuMiddleware } from '#pikku/middleware'
+import { READAI_WEBHOOK_TEST_HEADER } from '@learner/contract'
 import { getCurrentCliScope } from '@learner/llm/lib/cli/cli-observer-registry.js'
 import { withCliTelemetry } from '@learner/llm/lib/cli/cli-telemetry.js'
-import { pairingSession, sessionForUser } from '../auth.js'
+import { deviceWebSession, pairingSession, sessionForUser } from '../auth.js'
 import { ForbiddenError, RpcNotFoundError, UnauthorizedError } from '@learner/core/runtime/errors.js'
 import type { Session } from '@learner/core/runtime/index.js'
 import type { SingletonServices } from '../application-types.js'
@@ -14,7 +15,8 @@ import type { SingletonServices } from '../application-types.js'
  *
  *   appOrigins      HTTP '*' CORS for the Learner app's own pages, outermost
  *   learnerSession  global   the session of the OWNING USER (`sessionForUser`), never the key's or Better Auth's own;
- *                            a pairing session's is confined to the key exchange (`pairingSession`)
+ *                            a pairing session's is confined to the key exchange (`pairingSession`), and a web session a
+ *                            device opened ends with that device's key (`deviceWebSession`)
  *   learnerCallScope global  the model-call telemetry scope and the crash-test fault pause, around every function
  *   externalAccess  HTTP '*' what Pikku does not judge itself for the function a route or /rpc reaches: an
  *                            unexposed, unknown or workflow name is not found, and a confined credential is refused
@@ -50,12 +52,12 @@ export function checkAccess(name: string, via: 'rpc' | 'route', session: Pick<Se
 
 /**
  * The Learner app's bundled pages (apps/web/src-tauri) call their paired server from Tauri's own origins, with the
- * device key in `x-api-key`. No credentials: a cookie never works cross-origin. Outermost, so a 401 from the session
+ * owner session their device opened as a bearer (createWebSession). No credentials: a cookie never works cross-origin. Outermost, so a 401 from the session
  * middleware still reaches the page as a 401 and not as a network error.
  */
 export const appOrigins = pikkuMiddleware({
   priority: 'highest',
-  func: cors({ origin: ['tauri://localhost', 'http://tauri.localhost'], methods: ['POST'], headers: ['Content-Type', 'x-api-key'] }),
+  func: cors({ origin: ['tauri://localhost', 'http://tauri.localhost'], methods: ['POST'], headers: ['Content-Type', 'Authorization', READAI_WEBHOOK_TEST_HEADER] }),
 })
 
 const liveSession = async ({ getSession, session }: Pick<PikkuWire, 'getSession' | 'session'>) =>
@@ -86,7 +88,8 @@ export const externalAccess = pikkuMiddleware({
 export const learnerSession = betterAuthSession({
   mapSession: async (result, services) => {
     const { kysely, config } = services as unknown as SingletonServices
-    const session = pairingSession(result as Parameters<typeof pairingSession>[0]) ?? await sessionForUser(kysely, config, result.user.id)
+    const session = pairingSession(result as Parameters<typeof pairingSession>[0])
+      ?? await deviceWebSession(kysely, config, result as Parameters<typeof deviceWebSession>[2]) ?? await sessionForUser(kysely, config, result.user.id)
     if (!session) throw new UnauthorizedError('Authentication required')
     return { ...session, scopes: [...session.scopes] }
   },

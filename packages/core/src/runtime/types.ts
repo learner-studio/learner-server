@@ -15,6 +15,8 @@ export interface Session {
   scopes: readonly string[]
   /** A pairing session (device authorization): the client id it was approved for and its Better Auth session id. */
   pairing?: { clientId: string; sessionId: string }
+  /** A web session a paired device opened for its owner (createWebSession): that device's client id. */
+  webDevice?: string
 }
 
 export interface QueueCancellationService {

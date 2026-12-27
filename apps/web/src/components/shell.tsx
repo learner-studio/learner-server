@@ -3,7 +3,7 @@ import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button } from './ui/button'
 import { signOut, useSession } from '../lib/api'
-import { forgetServer, inApp, useAppView } from '../lib/native'
+import { forgetSession, inApp, useAppView } from '../lib/native'
 import { LEARNER_APP_SETTINGS, LEARNER_APP_STATUS, LEARNER_FEEDBACK, LEARNER_HOME, LEARNER_OSMOSIS, LEARNER_PROGRESS } from '../lib/routes'
 
 export const LEARNER_NAV = [
@@ -37,9 +37,9 @@ export function LearnerShell() {
   const session = useSession()
   const queryClient = useQueryClient()
   const [scheme, toggleScheme] = useColorScheme()
-  // A finished pairing means a new server or a new key: drop the old one and everything it answered.
+  // A finished pairing means a new server or a new key: drop the old session and everything it answered.
   const pairState = useAppView().data?.pairState
-  useEffect(() => { if (pairState === 'paired') { forgetServer(); void queryClient.resetQueries({ predicate: (q) => q.queryKey[0] !== 'app-view' }) } }, [pairState, queryClient])
+  useEffect(() => { if (pairState === 'paired') { forgetSession(); void queryClient.resetQueries({ predicate: (q) => q.queryKey[0] !== 'app-view' }) } }, [pairState, queryClient])
   if (inApp && session.isSuccess && !session.data && !pathname.startsWith('/learner/app/')) return <Navigate to={LEARNER_APP_SETTINGS} replace />
   return (
     <div data-testid="learner-shell" className="flex h-full flex-col overflow-hidden">
