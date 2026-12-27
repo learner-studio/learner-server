@@ -74,7 +74,7 @@ jobs:
   # What setup installs beside the helper (scripts/mac-tools.ts). screenpipe itself is never downloaded here: another
   # app in its place shows that setup refuses what its publisher did not sign.
   tools:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 20
     defaults:
       run:
