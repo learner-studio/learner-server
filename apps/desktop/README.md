@@ -121,7 +121,9 @@ differently.
 
 ## Build and run
 
-Requires macOS 15+, Xcode (Swift 6), screenpipe, and for chats the `ai-vault` CLI (`npm i -g ai-vault`).
+Building requires macOS 15+ and Xcode (Swift 6). Coaching and capture need screenpipe, which
+you install yourself. Chats need the `ai-vault` CLI: `learner-setup --mac-features chats`
+(`scripts/mac-tools.ts`) installs it.
 
 ```bash
 scripts/fetch-voice-id.sh       # sherpa-onnx + Voice ID's model (pinned, SHA-checked; not in git)
@@ -209,7 +211,7 @@ scripts/test.sh all
 ## screenpipe
 
 Transcription comes from the installed screenpipe desktop app (mediar-ai/screenpipe, tested
-with 2.7.116 / engine 0.4.52). It is not vendored: run the preflight below after each update.
+with the version in `config/screenpipe-settings.json`). It is not vendored: run the preflight below after each update.
 
 - The helper reads `audio_transcriptions` via `POST http://localhost:3030/raw_sql`.
 - **Transcription latency drives warning latency.** screenpipe cannot write a transcription

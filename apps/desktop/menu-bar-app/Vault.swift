@@ -26,8 +26,8 @@ final class VaultExport: Sendable {
         /// How often logins marked expired are tried again on their own.
         var blockedRecheck: TimeInterval = 6 * 3600
         var providers = ["claude", "chatgpt"]
-        var cliPath: @Sendable () -> String? = VaultExport.installedCLI
-        /// nil: ChildProcess.toolEnvironment (ai-vault's node under nvm on PATH).
+        var cliPath: @Sendable () -> String? = { VaultExport.installedCLI() }
+        /// nil: ChildProcess.toolEnvironment (ai-vault and its node on PATH).
         var env: [String: String]?
         var logPath = Paths.logs + "/vault-export.log"
         var loginsPath = Paths.data + "/vault-logins.json"
@@ -145,7 +145,7 @@ final class VaultExport: Sendable {
         state.withLock { $0.quitting = false }
         for marker in config.orphanMarkers { ChildProcess.killOrphans(matching: marker, log: log) }
         guard let cli = config.cliPath() else {
-            return finish(["ai-vault CLI not found (install it under nvm: npm i -g ai-vault)"],
+            return finish(["ai-vault CLI not found (the Learner setup installs it, or: npm i -g ai-vault)"],
                           .failed("ai-vault CLI not found"))
         }
         var notes: [String] = []
@@ -298,11 +298,9 @@ final class VaultExport: Sendable {
 
     // MARK: Helpers
 
-    /// ai-vault is installed under nvm; the newest node version that has it.
-    static func installedCLI() -> String? {
-        let root = NSHomeDirectory() + "/.nvm/versions/node"
-        let versions = ((try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []).sorted().reversed()
-        return versions.map { "\(root)/\($0)/bin/ai-vault" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    /// The first ai-vault on the PATH that the programs this app runs get.
+    static func installedCLI(path: String = ChildProcess.toolPath) -> String? {
+        path.split(separator: ":").map { "\($0)/ai-vault" }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     /// Kept for VaultSignIn.
