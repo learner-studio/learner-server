@@ -49,11 +49,12 @@ jobs:
       # The light lane checks the shell scripts with it.
       - run: command -v shellcheck || HOMEBREW_NO_AUTO_UPDATE=1 brew install shellcheck
       - name: Build the app and every test target
+        id: build
         run: swift build --build-tests
       - name: light lane
         run: scripts/ci.sh light
       - name: medium lane
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: scripts/ci.sh medium
       - name: Keep the logs
         if: ${{ !cancelled() }}
