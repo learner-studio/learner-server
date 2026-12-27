@@ -35,9 +35,10 @@ export const reviewIntervalDays = (understandingPercent: number | null): number 
 /**
  * Guidance variants: the forms of the teaching guidance a turn can be assigned to, so one guidance can be compared
  * with another (randomized injection only compares guidance with none). `baseline` is the guidance as shipped;
- * `interpretation` adds the grader's reading of the learner to each target.
+ * `interpretation` adds the grader's reading of the learner to each target; `profile` adds the learner's derived
+ * profile (a few evidence-cited sentences) and is always assigned by session, whatever guidanceVariantUnit says.
  */
-export const GUIDANCE_VARIANTS = ['baseline', 'interpretation'] as const
+export const GUIDANCE_VARIANTS = ['baseline', 'interpretation', 'profile'] as const
 export const GuidanceVariant = z.enum(GUIDANCE_VARIANTS)
 export type GuidanceVariant = z.infer<typeof GuidanceVariant>
 /** What a variant is drawn from: the turn id, or the session id for a variant that must hold for a whole session. */

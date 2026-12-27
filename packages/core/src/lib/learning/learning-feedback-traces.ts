@@ -4,6 +4,7 @@ import { metaDbQuery } from '../db-metadata/_shared.js'
 import type { LangfuseBatch } from '@learner/llm/harness/langfuse-types.js'
 import { exportLangfuseBatch as enqueueFeedbackBatch } from '@learner/llm/harness/langfuse-export.js'
 import { PREREQUISITE_EXPERIMENT_LABEL } from './learning-prerequisite-selection.js'
+import { withoutLearnerProfile } from './learning-teaching-default.js'
 
 export const LearningFeedbackTraceInput=z.strictObject({
   sessionId:z.string().min(1).max(200),turnId:z.string().uuid(),phase:z.enum(['injection','submission']),
@@ -48,12 +49,15 @@ export async function recordFeedbackTrace(userId:string,input:TraceInput) {
   return exportFeedbackTrace(row.id)
 }
 
+/** The learner's profile is sensitive text: the stored trace keeps the guidance as delivered, the export drops the profile line. */
+const exportedGuidance=(guidance:unknown)=>guidance&&typeof guidance==='object'&&typeof (guidance as {context?:unknown}).context==='string'
+  ?{...guidance,context:withoutLearnerProfile((guidance as {context:string}).context)}:guidance
 export function feedbackTraceBatch(id:string,userId:string,payload:TraceInput,createdAt:string):LangfuseBatch {
   return {taskId:id,fence:1,revision:1,traceId:id,totals:{generations:0,inputTokens:0,outputTokens:0},events:[{
     id,type:'trace-create',timestamp:createdAt,body:{id,name:`learning-feedback-${payload.phase}`,timestamp:createdAt,sessionId:payload.sessionId,userId,
       version:payload.promptRevision,environment:'learning-dev',tags:[PREREQUISITE_EXPERIMENT_LABEL,'learning','live-feedback',payload.promptRevision,payload.phase,payload.outcomeVersion,`learning-outcomes-${payload.outcomeVersion}`,...(/^(probe|e2e)-trace:/.test(payload.sessionId)?['test-fixture']:[])],
       metadata:{turnId:payload.turnId,catalogVersion:payload.catalogVersion,promptHash:payload.promptHash,outcomeVersion:payload.outcomeVersion,outcomeUnit:'sessionId+turnId',deliveryRevision:'inline-parts-v1',coverage:'hook-feedback-io-only',deliveryQuality:payload.phase==='injection'?'prepared-before-native-ack':'service-response-observed',nativeAssistantResponseIncluded:false,modelUsage:'not-observed',timingQuality:'unknown'},
-      input:{message:payload.message,injectedPrompt:payload.injectedPrompt},output:payload.phase==='submission'?{feedback:payload.feedback,guidance:payload.guidance}:undefined,
+      input:{message:payload.message,injectedPrompt:payload.injectedPrompt},output:payload.phase==='submission'?{feedback:payload.feedback,guidance:exportedGuidance(payload.guidance)}:undefined,
     },
   }]}
 }

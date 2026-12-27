@@ -2847,7 +2847,8 @@
                   "type": "string",
                   "enum": [
                     "baseline",
-                    "interpretation"
+                    "interpretation",
+                    "profile"
                   ]
                 },
                 "weight": {
@@ -3042,7 +3043,8 @@
                   "type": "string",
                   "enum": [
                     "baseline",
-                    "interpretation"
+                    "interpretation",
+                    "profile"
                   ]
                 },
                 "weight": {
@@ -3206,7 +3208,8 @@
                   "type": "string",
                   "enum": [
                     "baseline",
-                    "interpretation"
+                    "interpretation",
+                    "profile"
                   ]
                 },
                 "weight": {

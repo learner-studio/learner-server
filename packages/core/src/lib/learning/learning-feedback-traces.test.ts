@@ -20,6 +20,11 @@ describe('Learning exact hook trace projection',()=>{
     expect(LearningFeedbackTraceInput.safeParse({...input,phase:'submission'}).success).toBe(false)
     expect(LearningFeedbackTraceInput.safeParse({...input,phase:'submission',feedback:{matches:[]},guidance:{decision:'no_context'}}).success).toBe(true)
   })
+  it('the export carries the guidance without the learner profile line',()=>{
+    const guidance={decision:'influence',context:'PURPOSE: teach.\nLearner profile (derived 2026-12-20 from graded evidence): Strong on loops.\nExperiment: x'}
+    const event=feedbackTraceBatch(input.turnId,'owner',{...input,phase:'submission',feedback:{matches:[]},guidance},'2026-09-06T00:00:00.000Z').events[0]!
+    expect((event.body as {output?:unknown}).output).toEqual({feedback:{matches:[]},guidance:{decision:'influence',context:'PURPOSE: teach.\nExperiment: x'}})
+  })
   it('exports only phase spans, exact I/O and provenance without fabricated model usage',()=>{
     const batch=feedbackTraceBatch(input.turnId,'owner',input,'2026-09-06T00:00:00.000Z')
     expect(batch.events).toHaveLength(1)
