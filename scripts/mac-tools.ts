@@ -1,18 +1,15 @@
 /**
- * What the Mac features of the app need beside it (setup.ts --mac-features): ai-vault for the chat export, screenpipe
- * for coaching and capture. A tool that is already here is left alone.
- *
- * screenpipe is its publisher's: the user downloads it, accepts its terms and signs in. Setup opens the page, waits,
- * and checks who signed the app; it never downloads, starts or changes screenpipe.
+ * What the Mac features of the app need beside it (setup.ts --mac-features): ai-vault for the chat export. A tool that
+ * is already here is left alone. Coaching and capture need screenpipe, which the user installs; the app says so when it
+ * is missing (apps/desktop/README.md), and setup has no part in it.
  */
 import { createHash } from 'node:crypto'
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import expected from '../apps/desktop/config/screenpipe-settings.json'
 import { read, sh, type Step } from './steps.js'
 
-export const MAC_FEATURES = ['coach', 'capture', 'chats']
+export const MAC_FEATURES = ['chats']
 
 // ---------------------------------------------------------------- ai-vault
 const NODE = { version: 'v24.24.0', sha256: { arm64: 'a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14', x64: '584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272' } as Record<string, string> }
@@ -66,62 +63,7 @@ const aiVault: Step & { id: string } = {
   },
 }
 
-// ---------------------------------------------------------------- screenpipe
-const APP = '/Applications/screenpipe.app'
-const PAGE = 'https://screenpipe.com/how-to-install'
-/** Who signs the publisher's own builds, read from its download of 2.7.228. */
-const SIGNER = 'anchor apple generic and identifier "screenpi.pe" and certificate leaf[subject.OU] = "URFF7QHPUR"'
-const TESTED = expected._screenpipe_app_version
-/** What the coach's timing depends on, of the settings it was tested with; the rest is the user's own business. */
-const SETTINGS = ['transcriptionMode', 'audioTranscriptionEngine', 'audioChunkDuration', 'meetingLiveTranscriptionEnabled'] as const
-
-function signed(app = APP): boolean {
-  if (!existsSync(app)) return false
-  const { code, err } = read(['codesign', '--verify', '--deep', `-R=${SIGNER}`, app])
-  if (code !== 0) throw new Error(`${app} is not the publisher's own build: ${err.split('\n')[0]}`)
-  return true
-}
-
-/** What to know about the screenpipe that is here. */
-function notes(): string[] {
-  const version = read(['/usr/libexec/PlistBuddy', '-c', 'Print :CFBundleShortVersionString', `${APP}/Contents/Info.plist`]).out
-  let live: Record<string, unknown> | undefined
-  try { live = JSON.parse(readFileSync(join(homedir(), '.screenpipe/store.bin'), 'utf8')).settings } catch { /* newer versions encrypt it */ }
-  const wrong = SETTINGS.filter((key) => live?.[key] !== expected.settings[key])
-  return [
-    `screenpipe ${version} is installed${version === TESTED ? '' : `; coaching was tested with ${TESTED}, so its timing may differ`}.`,
-    ...(wrong.length ? [`For coaching, ${live ? 'change' : 'check'} these in screenpipe's own Settings (Learner does not change them): ${wrong.map((key) => `${key} = ${expected.settings[key]}`).join(', ')}.`] : []),
-  ]
-}
-
-const screenpipe = (say: (line: string) => void): Step & { id: string } => ({
-  id: 'screenpipe', title: 'screenpipe, which coaching and capture listen through',
-  detail: `you install it yourself: setup opens ${PAGE} (about 150 MB) and waits, or you skip it. It records this Mac's screen and sound. It is another company's product, with its own terms, account and perhaps a paid plan. Setup only checks that the app is signed by its publisher`,
-  ok: () => signed(),
-  run: async () => {
-    await sh(['open', PAGE])
-    say('Install screenpipe from the page that opened, open it, and sign in. Waiting for it; Enter skips.')
-    // A line on stdin skips, and so does its end: then nobody is there to wait for.
-    const input = Bun.stdin.stream().getReader()
-    let skip = false, problem = ''
-    void input.read().catch(() => {}).then(() => { skip = true })
-    try {
-      for (;;) {
-        // While it is being copied the signature is not whole yet: look again.
-        try { if (signed()) break } catch (error) { problem = (error as Error).message }
-        if (skip) { if (problem) say(problem); return 'skipped' }
-        await Bun.sleep(1000)
-      }
-    } finally { await input.cancel().catch(() => {}) }
-    notes().forEach(say)
-  },
-})
-
-/** The steps for these features, the one that waits for a person last. */
-export function macToolSteps(features: string[], say: (line: string) => void): (Step & { id: string })[] {
-  const listens = features.includes('coach') || features.includes('capture')
-  if (listens && existsSync(APP)) notes().forEach(say)
-  return [...(features.includes('chats') ? [node, aiVault] : []), ...(listens ? [screenpipe(say)] : [])]
-}
+/** The steps for these features. */
+export const macToolSteps = (features: string[]): (Step & { id: string })[] => (features.includes('chats') ? [node, aiVault] : [])
 /** For `--check` without answers: the tools that are here. */
-export const macToolsHere = () => macToolSteps([...(find('ai-vault') ? ['chats'] : []), ...(existsSync(APP) ? ['capture'] : [])], console.log)
+export const macToolsHere = () => macToolSteps(find('ai-vault') ? ['chats'] : [])

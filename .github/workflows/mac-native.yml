@@ -63,8 +63,7 @@ jobs:
           echo '{"cmd":"quit"}' | LEARNER_DATA_DIR="$RUNNER_TEMP/helper-data" \
             "$RUNNER_TEMP/helper/LearnerNative.app/Contents/MacOS/learner-native" helper | tee "$RUNNER_TEMP/helper.out"
           grep -q '"event":"ready"' "$RUNNER_TEMP/helper.out"
-      # What setup installs beside the helper (scripts/mac-tools.ts). screenpipe itself is never downloaded here:
-      # another app in its place shows that setup refuses what its publisher did not sign.
+      # What setup installs beside the helper (scripts/mac-tools.ts).
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.5.0
@@ -81,20 +80,6 @@ jobs:
           PATH="$HOME/.learner/node/bin:/usr/bin:/bin" ~/.learner/ai-vault/bin/ai-vault --help | head -3
           setup chats --yes | tee again; test "$(jq -r 'select(.event == "step" and .state == "done").message' again | sort -u)" = 'already in place'
           "$RUNNER_TEMP/learner-setup" --check
-      - name: screenpipe is waited for, can be skipped, and must be its publisher's
-        working-directory: .
-        run: |
-          setup() { "$RUNNER_TEMP/learner-setup" --json --server skip --mac-features coach "$@"; }
-          state() { jq -r 'select(.event == "step" and .state != "start").state' "$1"; }
-          setup --yes < /dev/null | tee none; test "$(state none)" = skipped; tail -1 none | jq -e .ok
-          mkfifo skip; setup --yes < skip > waited & exec 3> skip
-          sleep 8; cat waited; test -z "$(state waited)"
-          cp -R "/Applications/Google Chrome.app" /Applications/screenpipe.app
-          sleep 8; test -z "$(state waited)"
-          echo skip >&3; wait $!; cat waited; test "$(state waited)" = skipped; grep -q "not the publisher's own build" waited
-          ! "$RUNNER_TEMP/learner-setup" --check > check || exit 1; cat check; grep -q 'MISSING.*screenpipe' check
-          # The same check accepts an app of the signer it names.
-          codesign --verify --deep '-R=anchor apple generic and identifier "com.google.Chrome" and certificate leaf[subject.OU] = "EQHXZ8M8AV"' /Applications/screenpipe.app
       - name: Keep the logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

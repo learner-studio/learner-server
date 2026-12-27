@@ -121,9 +121,9 @@ differently.
 
 ## Build and run
 
-Building requires macOS 15+ and Xcode (Swift 6). Coaching and capture need screenpipe, and chats need the
-`ai-vault` CLI: `learner-setup --mac-features coach,chats` (`scripts/mac-tools.ts`) installs ai-vault, and
-waits while the user installs screenpipe.
+Building requires macOS 15+ and Xcode (Swift 6). Coaching and capture need screenpipe, which
+you install yourself. Chats need the `ai-vault` CLI: `learner-setup --mac-features chats`
+(`scripts/mac-tools.ts`) installs it.
 
 ```bash
 scripts/fetch-voice-id.sh       # sherpa-onnx + Voice ID's model (pinned, SHA-checked; not in git)
