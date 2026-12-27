@@ -5,7 +5,7 @@
  * fake CLI's paid calls. A run its scenario reads through an owner's RPC belongs to that virtual user (the operators
  * exist once the plain run has signed them in); the rest are synthetic. The runner gives it the server's environment.
  *
- *   bun seed.fixture.ts seed assessment|drift|episode|profile|stall              -> `seeded <JSON>`, the case (Seeded)
+ *   bun seed.fixture.ts seed assessment|drift|episode|profile|stability|stall    -> `seeded <JSON>`, the case (Seeded)
  *   bun seed.fixture.ts clean stall                                        -> the stall owners' rows removed
  *   bun seed.fixture.ts check <check> '<Seeded>' <calls> <new worker log>  -> exit 1 with what differs
  */
@@ -19,9 +19,10 @@ import { addWeeks, selectDriftPanel } from '@learner/core/lib/learning/grader-dr
 import { ASSESSMENT_MODEL, buildConceptAssessmentInput } from '@learner/core/lib/learning/learning-concept-assessment.js'
 import { attemptFilesKey } from '@learner/core/lib/learning/llm-attempt-lease.js'
 import { PROFILE_SESSION, profileCoalescer } from '@learner/core/lib/learning/learning-learner-profile.js'
+import { DEFAULT_OUTCOME_EVALUATOR_CONFIG, parseOutcomeSteeringJudgment } from '@learner/core/lib/learning/outcome-steering.js'
 import { conceptFromGraphs } from '@learner/core/services/learning-concept-assessment.js'
 import { attemptDirectory } from '@learner/llm/lib/cli/durable-cli-call.js'
-import { admitClosedConversations, episodeCoalescer } from '@learner/core/lib/learning/learning-episodes.js'
+import { admitClosedConversations, buildEpisode, episodeCoalescer, selectSteeringPanel } from '@learner/core/lib/learning/learning-episodes.js'
 import { purgeDriftFixtures, seedDriftReading } from '../fixtures/drift-seed.js'
 import { seedConversation, steeringAnswer } from '../fixtures/episode-seed.js'
 
@@ -100,6 +101,24 @@ if (mode === 'seed') {
         return started[0]!
       })
       return { runs: { grading: started[0]!, conversation }, fake: { name: `episode-${conversation}`, answer: steeringAnswer('keep the change small') } }
+    }
+    if (name === 'stability') {
+      // The operator's panel is this case's one episode, already judged (replicate 0, as its pass leaves it); the run
+      // judges it again three times.
+      const user = await userOf('operator'), store = services.learningEpisodeStore
+      await q('DELETE FROM learning_steering_panel_items WHERE user_id=$1', [user])
+      await q('DELETE FROM learning_episode_artifacts WHERE user_id=$1', [user])
+      const conversation = await seedConversation(services.kysely, user, 2, 45)
+      await admitClosedConversations(user)
+      const session = (await q<{ session_id: string }>('SELECT session_id FROM learning_episode_admission WHERE conversation_id=$1', [conversation])).rows[0]!
+      await q('UPDATE learning_episode_admission SET captured_generation=requested_generation WHERE user_id=$1', [user])
+      const artifact = (await store.getArtifact((await buildEpisode(store, { userId: user, sessionId: session.session_id }))!))!
+      const answer = steeringAnswer('keep the change small')
+      const { evaluation } = await store.reserveEvaluation(artifact.artifactId, DEFAULT_OUTCOME_EVALUATOR_CONFIG, 0)
+      await store.completeEvaluation(evaluation.evaluationId, parseOutcomeSteeringJudgment(answer, artifact, await store.texts(artifact)))
+      await selectSteeringPanel(user, q, 1)
+      const { runId } = await workflowService.startWorkflow('learningSteeringStabilityWorkflow', { userId: user }, { type: 'internal' }, rpc)
+      return { runs: { grading: runId, conversation }, fake: { name: `stability-${conversation}`, answer } }
     }
     if (name === 'profile') {
       // The operator's profile lane from empty, one graded concept with a difficulty of this case's own (so its inputs,
@@ -215,6 +234,12 @@ const checks: Record<string, () => Promise<void>> = {
     deepStrictEqual((await q('SELECT requested_generation=captured_generation AS settled, dispatch_id, attempts FROM learning_learner_profile_admission WHERE user_id=$1', user)).rows, [{ settled: true, dispatch_id: null, attempts: 0 }])
   },
   'regrade-rerun': async () => between(2, 3),
+  // The stability check: three repeat calls (the killed one adopted or handed over), four judgments of the one episode.
+  stability: async () => {
+    deepStrictEqual(calls, 3)
+    deepStrictEqual((await q(`SELECT e.replicate, e.status FROM learning_outcome_steering_evaluations e JOIN learning_episode_artifacts a USING (artifact_id)
+      WHERE a.source_episode_key=$1 ORDER BY e.replicate`, [seeded.runs.conversation!])).rows, [0, 1, 2, 3].map((replicate) => ({ replicate, status: 'completed' })))
+  },
   // An episode judgment: one call, one completed judgment with its quotes, the closure acknowledged, no lease left.
   episode: async () => {
     deepStrictEqual(calls, 1)

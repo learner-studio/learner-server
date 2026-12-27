@@ -1,9 +1,14 @@
 import { pikkuFunc, pikkuSessionlessFunc } from '#pikku/function'
 import { z } from 'zod'
 import { ArchiveClaimInput, ArchiveDispatchOutput, ArchiveEmpty, ArchivePass } from '@learner/core/lib/learning/learning-archive-coordinator.js'
-import { EpisodeAdmitResult, EpisodeJudgment, admitClosedConversations, buildEpisode, episodeCoalescer, episodeOwner, judgeEpisode } from '@learner/core/lib/learning/learning-episodes.js'
+import {
+  EpisodeAdmitResult, EpisodeJudgment, SteeringPanel, SteeringStability, admitClosedConversations, buildEpisode, episodeCoalescer, episodeOwner, judgeEpisode,
+  planSteeringStability, selectSteeringPanel, steeringStability,
+} from '@learner/core/lib/learning/learning-episodes.js'
 import { learningAdmissionPaused } from '@learner/core/lib/learning/learning-worker-runtime.js'
 import { EpisodeArtifactSchema, OutcomeSteeringJudgmentSchema } from '@learner/core/lib/learning/outcome-steering.js'
+import { isTerminalStatus } from '@learner/core/lib/workflow/workflow-runs.js'
+import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
 import { assertLearningLocalMvpEnabled, learningLocalMvpEnabled } from '@learner/core/lib/runtime-flags.js'
 
 /**
@@ -70,5 +75,45 @@ export const getOutcomeSteeringEvaluations = pikkuFunc({
   func: async ({ learningEpisodeStore }, input, { session }) => {
     assertLearningLocalMvpEnabled()
     return { evaluations: await learningEpisodeStore.listEvaluations(session.userId, input.limit, input.sourceEpisodeKey) }
+  },
+})
+
+/** The stability check of the steering judge on the learner's fixed panel (learning-episodes.ts, "The stability check"). */
+export const SteeringStabilityInput = z.object({ userId: z.string().min(1) })
+export const SteeringStabilityPlan = z.object({ items: z.array(EpisodeJudgeInput) })
+export const planSteeringStabilityStep = pikkuSessionlessFunc({
+  title: 'List the repeat judgments of the learner\'s fixed steering panel', input: SteeringStabilityInput, output: SteeringStabilityPlan,
+  func: async (_services, { userId }) => ({ items: await planSteeringStability(userId) }),
+})
+
+export const summarizeSteeringStabilityStep = pikkuSessionlessFunc({
+  title: 'Pool the panel\'s repeat judgments per steering dimension', input: SteeringStabilityInput, output: SteeringStability,
+  func: async (_services, { userId }) => steeringStability(userId),
+})
+
+export const SteeringStabilityRun = z.object({ workflowRunId: z.string().nullable(), existing: z.boolean(), panel: SteeringPanel })
+export const runSteeringStabilityCheck = pikkuFunc({
+  title: 'Choose the signed-in learner\'s steering panel (once) and start its repeat judgments, unless a run is live',
+  expose: true, scopes: ['admin'], input: ArchiveEmpty, output: SteeringStabilityRun,
+  func: async ({ locks }, _data, { session, rpc }) => {
+    assertLearningLocalMvpEnabled()
+    return locks.withLock('learning-episodes', 'stability', async () => {
+      const panel = await selectSteeringPanel(session.userId)
+      if (!panel.size) return { workflowRunId: null, existing: false, panel }
+      const runs = (await metaDbQuery<{ workflow_run_id: string; status: string }>(`SELECT workflow_run_id, status FROM workflow_runs
+        WHERE workflow='learningSteeringStabilityWorkflow' AND input::jsonb->>'userId'=$1 ORDER BY created_at DESC LIMIT 1`, [session.userId])).rows
+      if (runs[0] && !isTerminalStatus(runs[0].status)) return { workflowRunId: runs[0].workflow_run_id, existing: true, panel }
+      const { runId } = await rpc.startWorkflow('learningSteeringStabilityWorkflow', { userId: session.userId }, { wire: { type: 'internal', pikkuUserId: session.userId } })
+      return { workflowRunId: runId, existing: false, panel }
+    })
+  },
+})
+
+export const getSteeringStability = pikkuFunc({
+  title: 'Read how stable the steering judge is on the signed-in learner\'s panel', description: 'Per dimension: pooled within-episode sd, degrees of freedom, abstain agreement. Calls no model.',
+  expose: true, readonly: true, scopes: ['admin'], input: ArchiveEmpty, output: SteeringStability,
+  func: async (_services, _data, { session }) => {
+    assertLearningLocalMvpEnabled()
+    return steeringStability(session.userId)
   },
 })
