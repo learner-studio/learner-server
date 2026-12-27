@@ -38,7 +38,7 @@ struct VaultExportLiveTests {
         #expect(documents > 0)
     }
 
-    @Test(.enabled(if: VaultExport.installedCLI() != nil, "ai-vault is not installed under nvm"))
+    @Test(.enabled(if: VaultExport.installedCLI() != nil, "ai-vault is not installed"))
     func theAiVaultCLIIsInstalledAndRuns() throws {
         // --help only prints: the export's `backup` command must be there.
         let r = ChildProcess.run(try #require(VaultExport.installedCLI()), ["--help"], timeout: 30, env: ChildProcess.toolEnvironment, stderr: true)
