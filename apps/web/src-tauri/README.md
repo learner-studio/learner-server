@@ -68,11 +68,12 @@ The pages are `apps/web/src/pages/app/Setup.tsx`, shown in the app only. One cho
   - `--json --dry-run <flags>`: the review. One JSON object: `{"ok":true,"steps":[{"id","title","detail"}],"notes":[]}`
     or `{"ok":false,"problem"}`. Both also describe that choice of server: `"needs":[text]` (what must be
     there first), `"base":{"name","cost"}` (always installed; `null` when nothing is),
-    `"parts":[{"id","name","cost","needs","without"}]` (optional) `"unavailable":[{"id","name","without"}]`
+    `"parts":[{"id","name","cost","needs","without"}]` (optional), `"unavailable":[{"id","name","without"}]`
     and `"grading":{"requires":[id]}` (the parts background grading needs: without one, its switch is off).
     When setup opens, the app asks with only `--server ssh`, `existing` and `local`, and the first two
     screens show the answers; the app has no list or cost of its own. A part is a switch, on by default;
-    one that is off is passed as `--without-<id>`.
+    one that is off is passed as `--without-<id>`, one that is on as `--with-<id>`, because a server
+    remembers what it was set up without.
   - `--json --yes <flags>`: the install. One JSON object per line: `{"event":"step","id","state":"start|done|failed","message"}`,
     `{"event":"log","line"}`, and last `{"event":"result","ok","serverUrl","problem"}`.
   - `--approve-code CODE <flags>`: approves this app's own code on the server it installed. Exit 0, or

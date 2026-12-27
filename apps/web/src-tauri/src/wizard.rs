@@ -61,6 +61,8 @@ pub struct Answers {
     pub grading: bool,
     /// The optional parts (`Part::id`) the user left out.
     pub without: Vec<String>,
+    /// The other ones that server can have; filled in here (`wizard_next`), not by the pages.
+    pub with: Vec<String>,
     pub device_name: String,
     pub hook_claude: bool,
     pub hook_agy: bool,
@@ -78,6 +80,7 @@ impl Default for Answers {
             existing_url: String::new(),
             grading: false,
             without: vec![],
+            with: vec![],
             device_name: String::new(),
             hook_claude: true,
             hook_agy: false,
@@ -137,8 +140,13 @@ impl Answers {
             f.extend(["--schedules", if self.grading { "on" } else { "off" }]);
         }
         f.extend(["--hook", "none", "--uploader", "no"]);
-        let left_out = self.without.iter().filter(|_| self.server != Where::Existing).map(|id| format!("--without-{id}"));
-        f.into_iter().map(str::to_string).chain(left_out).collect()
+        let mut f: Vec<String> = f.into_iter().map(str::to_string).collect();
+        if self.server != Where::Existing {
+            // Both are said: a server remembers what it was set up without.
+            f.extend(self.without.iter().map(|id| format!("--without-{id}")));
+            f.extend(self.with.iter().map(|id| format!("--with-{id}")));
+        }
+        f
     }
 
     /// The server's URL when `learner-setup` does not name one.
@@ -452,6 +460,9 @@ impl Core {
         answers.coaching &= native::available();
         let mut s = self.wizard.0.lock().unwrap();
         answers.grading &= answers.can_grade(s.offers.as_ref());
+        if let Some(offers) = &s.offers {
+            answers.with = offers.of(answers.server).parts.iter().map(|p| p.id.clone()).filter(|id| !answers.without.contains(id)).collect();
+        }
         if let Some(why) = answers.problem(s.saved.screen) {
             return Err(why.into());
         }
@@ -734,12 +745,11 @@ mod tests {
     }
 
     #[test]
-    fn a_part_that_is_switched_off_is_a_leave_out_flag() {
-        let left_out = |a: Answers| a.flags().into_iter().filter(|f| f.starts_with("--without")).collect::<Vec<_>>();
-        assert!(left_out(ssh()).is_empty());
-        let without = vec!["growthbook".to_string(), "hindsight".into()];
-        assert_eq!(left_out(Answers { without: without.clone(), ..ssh() }), ["--without-growthbook", "--without-hindsight"]);
-        assert!(left_out(Answers { server: Where::Existing, without, ..ssh() }).is_empty());
+    fn every_part_is_said_to_the_setup_tool_on_or_off() {
+        let said = |a: Answers| a.flags().into_iter().filter(|f| f.starts_with("--with")).collect::<Vec<_>>();
+        let chosen = Answers { without: vec!["growthbook".into()], with: vec!["hindsight".into()], ..ssh() };
+        assert_eq!(said(chosen.clone()), ["--without-growthbook", "--with-hindsight"]);
+        assert!(said(Answers { server: Where::Existing, ..chosen }).is_empty());
     }
 
     #[test]

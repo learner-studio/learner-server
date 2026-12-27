@@ -14,7 +14,7 @@ import { chownSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, re
 import { dirname, join } from 'node:path'
 import { createLearnerClient, RpcError, type RpcName } from '@learner/contract'
 import { Client } from 'pg'
-import { active, alone, envFile, ETC, MARK, mergeEnv, parseEnv, portFree, psql, SETTINGS, sqlOk, startedAt, systemctl, text, unitPath, until, writeSecret } from './components/host.js'
+import { active, alone, envFile, ETC, LEFT_OUT, MARK, mergeEnv, parseEnv, portFree, psql, SETTINGS, sqlOk, startedAt, systemctl, text, unitPath, until, writeSecret } from './components/host.js'
 import { components, partId } from './components/index.js'
 import { render } from './install.js'
 import { versionIn } from './release.js'
@@ -216,7 +216,13 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
       },
     },
   ]
+  const without = (flags.without ?? []).map((id) => `${id}\n`).join('')
   const rest: Step[] = [
+    ...(without || existsSync(LEFT_OUT) ? [{
+      title: `left out, now and on later runs: ${flags.without?.join(', ') || 'nothing'} (${LEFT_OUT})`,
+      ok: () => text(LEFT_OUT) === without,
+      run: () => { if (without) writeFileSync(LEFT_OUT, without, { mode: 0o644 }); else rmSync(LEFT_OUT) },
+    }] : []),
     {
       title: `the admin's key in ${KEY_FILE}, readable by ${owner.name}`,
       ok: async () => {

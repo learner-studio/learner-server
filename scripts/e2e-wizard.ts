@@ -67,7 +67,7 @@ export async function wizardChecks({ check, newApp, admin, decide, device, base,
   const same = (a: unknown, b: unknown, what: string) => must(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`)
 
   const ssh = launch('wizard-ssh')
-  const FLAGS = ['--server', 'ssh', '--ssh-host', 'me@server.example.org', '--admin-email', 'admin@example.org', '--public-url', base, '--schedules', 'on', '--hook', 'none', '--uploader', 'no', '--without-growthbook']
+  const FLAGS = ['--server', 'ssh', '--ssh-host', 'me@server.example.org', '--admin-email', 'admin@example.org', '--public-url', base, '--schedules', 'on', '--hook', 'none', '--uploader', 'no', '--without-growthbook', '--with-hindsight']
   await check('first launch opens the wizard with "over SSH" chosen; a missing answer is told, not taken', async () => {
     await ssh.app.open()
     await ssh.at('server')
@@ -205,7 +205,7 @@ export async function wizardChecks({ check, newApp, admin, decide, device, base,
     await local.wait('the plan', (s) => s.screen === 'review' && s.work === 'ready')
     await local.click('setup-next')
     await local.paired()
-    same(local.lines('calls.jsonl').find((c) => c[1] === '--yes'), ['--json', '--yes', '--server', 'local', '--admin-email', 'admin@example.org', '--schedules', 'off', '--hook', 'none', '--uploader', 'no'], 'the install\'s flags')
+    same(local.lines('calls.jsonl').find((c) => c[1] === '--yes'), ['--json', '--yes', '--server', 'local', '--admin-email', 'admin@example.org', '--schedules', 'off', '--hook', 'none', '--uploader', 'no', '--with-hindsight', '--with-growthbook'], 'the install\'s flags')
     return 'paired, 1 live key'
   })
   await local.app.close()

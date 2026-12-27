@@ -81,7 +81,7 @@ function DetailsScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
       <Hint>Where this app will reach the server. Your own web server there must pass it on; the review shows what the install does not do.</Hint>
     </>}
     <Place where={ssh ? 'On the server' : `On ${thisMachine(setup)}, as the server`}>
-      {offer ? <Hint>Only what is on is downloaded and installed.</Hint> : <Hint>Looking at what this server can have…</Hint>}
+      {offer ? <Hint>Only what is on is downloaded and installed. Switching a part off does not remove one that the server already has.</Hint> : <Hint>Looking at what this server can have…</Hint>}
       {offer?.base && <Item name={offer.base.name} tag="Required">Takes {offer.base.cost}.</Item>}
       {offer?.parts.map((p) => (
         <Switch key={p.id} label={<Optional>{p.name}</Optional>} checked={!a.without.includes(p.id)}
