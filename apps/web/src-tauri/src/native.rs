@@ -428,7 +428,7 @@ echo ended > ended"#,
         assert_eq!(Store::at(dir.path().join("config")).read::<Vec<String>>(FILE), Some(vec![]));
     }
 
-    /// The real helper, in `LEARNER_NATIVE_BIN`; `.github/workflows/mac-native.yml` runs this.
+    /// The real helper, in `LEARNER_NATIVE_BIN`; run by hand on a Mac.
     #[test]
     #[ignore = "needs the real helper, on macOS"]
     fn the_real_helper_starts_reports_its_state_and_stops() {
