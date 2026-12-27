@@ -1,0 +1,46 @@
+# The release-candidate server (deploy/README.md, "Release-candidate server"): the release binary on a blank database of
+# its own, for the app Learner RC. Installed and started by `bun run rc:server up`; edit here, then run that again.
+# Nothing of the real server is named here: its own env file, home, state and runtime directories.
+[Unit]
+Description=Learner release candidate: API and web app
+After=network.target postgresql.service
+Wants=postgresql.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=/var/lib/learner-rc
+# An empty home: no transcript, model CLI sign-in or history of this machine is in reach.
+Environment=HOME=/var/lib/learner-rc/home
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=LEARNER_RUNTIME_ROLE=api
+Environment=HOST=127.0.0.1
+Environment=NODE_ENV=production
+Environment=LEARNER_ENV=local
+Environment=LEARNER_BOSS_POOL_MAX=2
+Environment=LEARNER_WEB_DIST=/opt/learner-rc/web
+Environment=LEARNER_RUNTIME_DIRECTORY=/run/learner-rc/runtime
+Environment=LEARNING_PAUSE_FILE=/run/learner-rc/learning-admission-paused
+Environment=LEARNER_LANGFUSE_ENV_FILE=/etc/learner/rc-langfuse.env
+Environment=LEARNER_TRANSCRIPT_UPLOAD_ROOT=/var/lib/learner-rc/transcript-uploads
+Environment=LEARNING_OPENCLAW_ARCHIVE_SPOOL=/var/lib/learner-rc/openclaw-archive
+Environment=LEARNING_CODEX_LANE_ROOT=/var/lib/learner-rc/lanes/codex
+Environment=LEARNING_CLAUDE_LANE_ROOT=/var/lib/learner-rc/lanes/claude
+Environment=LEARNING_AGY_LANE_ROOT=/var/lib/learner-rc/lanes/agy
+# The database, the port, the secret and the switches (mode 600; written by `bun run rc:server up`).
+EnvironmentFile=/etc/learner/rc.env
+StateDirectory=learner-rc learner-rc/home
+RuntimeDirectory=learner-rc
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/env PORT=${LEARNER_PORT} /opt/learner-rc/learner
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=60
+MemoryMax=1G
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target
