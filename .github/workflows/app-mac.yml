@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   app-mac:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -39,20 +39,25 @@ jobs:
       - run: bun run --cwd apps/web build
       - run: cargo test --locked
         working-directory: apps/web/src-tauri
-      # A stand-in for the setup tool: this checks where the bundle puts it, not what it does.
-      - name: Bundle
+      # The macOS helper (apps/desktop) needs the Swift of the newest Xcode.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            apps/desktop/third_party/sherpa-onnx/artifacts
+            apps/desktop/menu-bar-app/Models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
+          key: voice-id-${{ hashFiles('apps/desktop/scripts/fetch-voice-id.sh') }}
+      - name: Build the macOS helper
         run: |
-          printf '#!/bin/sh\necho stand-in\n' > "$RUNNER_TEMP/learner-setup"
-          LEARNER_SETUP_BIN="$RUNNER_TEMP/learner-setup" apps/web/src-tauri/scripts/bundle.sh
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          apps/desktop/scripts/build-helper.sh "$RUNNER_TEMP/helper"
+      - name: Bundle, with the setup tool and the helper
+        run: |
+          bun run build:setup --target=bun-darwin-arm64 --outfile="$RUNNER_TEMP/learner-setup"
+          LEARNER_SETUP_BIN="$RUNNER_TEMP/learner-setup" LEARNER_NATIVE_APP="$RUNNER_TEMP/helper/LearnerNative.app" \
+            apps/web/src-tauri/scripts/bundle.sh
       - name: Launch the bundled app from the disk image
         timeout-minutes: 5
         run: bun apps/web/src-tauri/scripts/smoke-mac.ts apps/web/src-tauri/target/release/bundle/dmg/*.dmg "$RUNNER_TEMP/smoke"
-      # The artifact is for trying the app, so it carries no stand-in setup tool.
-      - name: Bundle without a setup tool
-        run: |
-          rm -rf apps/web/src-tauri/target/release/bundle
-          apps/web/src-tauri/scripts/bundle.sh
-          test ! -e apps/web/src-tauri/target/release/bundle/macos/Learner.app/Contents/MacOS/learner-setup
       - uses: actions/upload-artifact@v4
         with:
           name: Learner-macos-arm64
