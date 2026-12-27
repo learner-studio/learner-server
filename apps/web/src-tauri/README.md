@@ -85,12 +85,15 @@ The pages are `apps/web/src/pages/app/Setup.tsx`, shown in the app only. One cho
   - `--approve-code CODE <flags>`: approves this app's own code on the server it installed. Exit 0, or
     the reason as the last line on stderr; then the user can try again or approve it in the web app.
 - It always passes `--hook none --uploader no`: the app runs both itself after pairing, with its
-  own device key. For a server that already runs it installs nothing.
+  own device key. For a server that already runs it installs nothing on it.
 - The server can go on this computer too: a Linux machine, or a Mac with Apple silicon (there
   with the optional parts the setup tool offers for a Mac, if any).
 - On a Mac whose bundle carries the helper, "Coaching while you talk" switches its `coach`
   feature on or off, once, when paired. A build without the helper shows the choice disabled.
   screenpipe is named beside it with a link to its publisher's page; the user installs it.
+- "Export my ChatGPT and Claude chats", on the same Mac, does that with the `chats` feature, and passes
+  `--mac-features chats`, so the setup tool installs ai-vault, also when the server already runs. The
+  choice shows the setup tool's own text for each step (`--dry-run --server skip --mac-features chats`).
 
 `bun run e2e:wizard` drives it with `scripts/fake-learner-setup.ts` in the setup tool's place
 (`E2E_SHOTS=DIR` leaves a picture of every screen).

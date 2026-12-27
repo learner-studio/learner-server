@@ -92,17 +92,15 @@ pub fn available() -> bool {
     supported() && binary().is_some()
 }
 
-pub fn coaching() -> bool {
-    NATIVE.lock().features.iter().any(|f| f == "coach")
+pub fn has(feature: &str) -> bool {
+    NATIVE.lock().features.iter().any(|f| f == feature)
 }
 
-/// Setup's choice; the other features stay as they are.
-pub fn set_coaching(on: bool) -> Result<(), String> {
+/// Setup's choices, on or off; the other features stay as they are.
+pub fn choose(choices: &[(&str, bool)]) -> Result<(), String> {
     let mut features = NATIVE.lock().features.clone();
-    features.retain(|f| f != "coach");
-    if on {
-        features.push("coach".into());
-    }
+    features.retain(|f| !choices.iter().any(|(name, _)| f == name));
+    features.extend(choices.iter().filter(|(_, on)| *on).map(|(name, _)| name.to_string()));
     NATIVE.command(json!({ "cmd": "features", "value": features }))
 }
 
