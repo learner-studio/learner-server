@@ -12,6 +12,9 @@ export const channels = {
     identifier: base.identifier,
     file: 'Learner',
     artifact: 'learner-mac',
+    // As in apps/web/src-tauri/src: platform.rs `config_dir` (on a Mac, from the home folder) and pairing.rs.
+    dataFolder: 'Library/Application Support/Learner',
+    keyServices: ['learner-server', 'learner-server-pairing'],
     config: [] as string[],
   },
   rc: {
@@ -19,6 +22,8 @@ export const channels = {
     identifier: rc.identifier,
     file: 'Learner-RC',
     artifact: 'learner-mac-rc',
+    dataFolder: 'Library/Application Support/Learner RC',
+    keyServices: ['learner-server-rc', 'learner-server-pairing-rc'],
     // From apps/web/src-tauri, where bundle.sh starts Tauri.
     config: ['--config', 'tauri.rc.conf.json'],
   },

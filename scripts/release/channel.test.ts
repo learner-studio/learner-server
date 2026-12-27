@@ -8,4 +8,6 @@ test('the release candidate is its own app, and only `rc` asks for it', () => {
   expect(channels.rc.identifier).toBe(`${channels.release.identifier}.rc`)
   expect(channels.rc.name).toBe(`${channels.release.name} RC`)
   expect(channels.release.config).toEqual([])
+  expect(channels.rc.dataFolder).toBe(`${channels.release.dataFolder} RC`)
+  expect(channels.rc.keyServices).toEqual(channels.release.keyServices.map((service) => `${service}-rc`))
 })
