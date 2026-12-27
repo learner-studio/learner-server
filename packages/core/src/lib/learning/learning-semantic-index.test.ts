@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { canonicalSemanticMessage, hindsightStoredForm, LEARNING_BGE_TOKENIZER, semanticHash, semanticOperationId, tokenizeSemanticText, readHindsightIndexOperationStatus } from './learning-semantic-index.js'
+import { canonicalSemanticMessage, hindsightStoredForm, semanticHash, semanticOperationId, tokenizeSemanticText, readHindsightIndexOperationStatus } from './learning-semantic-index.js'
+import { fixtureVocabulary } from './embedding.fixture.js'
 import type { ExposureObservation } from './learning-exposure-schemas.js'
 
 const observation = (text: string): ExposureObservation => ({
@@ -48,17 +48,19 @@ describe('canonical semantic index source identity', () => {
   })
 })
 
-const tokenizerTest = existsSync(LEARNING_BGE_TOKENIZER) ? test : test.skip
-tokenizerTest('installed BGE tokenizer certifies every Unicode and long-message slice without dropping bytes', async () => {
+test('chunks a long Unicode message into slices of at most 480 tokens that cover it exactly', () => {
+  fixtureVocabulary(['naive', 'code', 'with', 'key', '{', '"', ':', '}', '_', '中', '文', 'final', 'source', 'tail', '.'])
   const text = '🙂 naïve 中文 code_with_underscores {"key":123} '.repeat(400) + '\n\t  Final source tail.  '
-  const result = await tokenizeSemanticText(text)
+  const result = tokenizeSemanticText(text)
   expect(result.tokenizerSha256).toMatch(/^[a-f0-9]{64}$/)
   expect(result.chunks.length).toBeGreaterThan(10)
-  expect(result.chunks.every(chunk => chunk.tokenCount <= 480)).toBe(true)
+  // Cut back to a token start, so a full chunk holds 479: the 477 tokens before the boundary and the two special ones.
+  expect(result.chunks.slice(0, -1).every(chunk => chunk.tokenCount === 479)).toBe(true)
   expect(result.chunks.map(chunk => text.slice(chunk.startOffset, chunk.endOffset)).join('')).toBe(text)
-  expect(result.chunks.at(-1)?.endOffset).toBe(text.length)
   expect(result.chunks.every(chunk => !/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/.test(text.slice(chunk.startOffset, chunk.endOffset)))).toBe(true)
-}, 10000)
+  // Under the token ceiling the character ceiling cuts: 2500 code points, an astral one counting once.
+  expect(tokenizeSemanticText('😀'.repeat(2600)).chunks.map(chunk => chunk.endOffset - chunk.startOffset)).toEqual([5000, 200])
+})
 
 describe("hindsightStoredForm mirrors Hindsight's retain sanitizer", () => {
   // The vendored pattern itself, run by Python, so a Hindsight upgrade that changes it fails here.

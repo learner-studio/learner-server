@@ -5,7 +5,7 @@
  * time. The tokenizer is the model's own (BERT normaliser, pre-tokeniser and WordPiece) written out here, because
  * chunking needs every token's offset into the unchanged source. Inference is ONNX Runtime's native N-API binding,
  * called directly: from `node_modules` under `pikku dev`/`serve`, and from the two files the release binary carries
- * (pikku.config.json `backends.api.embed`, staged by scripts/embedding-runtime.ts), written out once beside the model
+ * (pikku.config.json `backends.api.deploy.embed`, staged by scripts/embedding-runtime.ts), written out once beside the model
  * because `dlopen` cannot read the binary's embedded filesystem.
  */
 import { createHash } from 'node:crypto'
@@ -40,7 +40,7 @@ const isCjk = (cp: number) => (cp >= 0x4e00 && cp <= 0x9fff) || (cp >= 0x3400 &&
 type Vocabulary = { dir: string; ids: Map<string, number>; sha256: string }
 let vocabulary: Vocabulary | undefined
 const loadVocabulary = (): Vocabulary => {
-  if (vocabulary?.dir === process.env.LEARNER_EMBEDDING_MODEL_DIR) return vocabulary
+  if (vocabulary && vocabulary.dir === process.env.LEARNER_EMBEDDING_MODEL_DIR) return vocabulary
   const bytes = readFileSync(modelFile('vocab.txt'))
   const ids = new Map(bytes.toString('utf8').trimEnd().split('\n').map((token, id) => [token, id] as const))
   return vocabulary = { dir: process.env.LEARNER_EMBEDDING_MODEL_DIR!, ids, sha256: createHash('sha256').update(bytes).digest('hex') }

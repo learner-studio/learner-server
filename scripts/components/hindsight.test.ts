@@ -1,14 +1,12 @@
 import { expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { LEARNING_BGE_TOKENIZER } from '@learner/core/lib/learning/learning-semantic-index.js'
-import { hindsight, MODEL, unit } from './hindsight.js'
+import { hindsight, unit } from './hindsight.js'
 import { MARK } from './host.js'
 
 const ROOT = join(import.meta.dir, '../..')
 
-test('the installer fetches the model snapshot the server tokenizes with, and ships files that exist', () => {
-  expect(LEARNING_BGE_TOKENIZER).toContain(`models--${MODEL.id.replace('/', '--')}/snapshots/${MODEL.revision}/`)
+test('the installer ships files that exist', () => {
   for (const path of hindsight.ships!) expect(existsSync(join(ROOT, path))).toBe(true)
 })
 

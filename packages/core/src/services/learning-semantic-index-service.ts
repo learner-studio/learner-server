@@ -133,7 +133,7 @@ export class LearningSemanticIndexService {
       SELECT m.message_id AS "messageId",m.source_text AS text,m.source_sha256 AS "sourceSha256"
       FROM learning_semantic_index_messages m JOIN learning_semantic_index_members member USING(message_id)
       WHERE member.run_id=${runId}::uuid AND m.status='pending' ORDER BY message_id LIMIT 16`.execute(this.kysely)
-    const tokenizations = await tokenizeSemanticTexts(selected.rows.map(message => message.text), this.config)
+    const tokenizations = tokenizeSemanticTexts(selected.rows.map(message => message.text))
     for (const [index, message] of selected.rows.entries()) {
       try {
         if (semanticHash(message.text) !== message.sourceSha256) throw new Error('Canonical archive source hash mismatch')

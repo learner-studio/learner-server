@@ -67,8 +67,6 @@ export const hindsight: Component = {
   needs: `uv, the Postgres extension pgvector, 2 GB of memory, and ${DISK} GB of free disk while it is built`, trace: unitPath(UNIT),
   ships: [
     'vendor/hindsight', 'deploy/hindsight', 'deploy/systemd/learner-hindsight.service',
-    // What the server runs with Hindsight's Python (repoRoot in packages/core).
-    'scripts/hindsight/learning-vector-query-embeddings.py', 'packages/core/src/lib/learning/learning-semantic-index-tokenize.py',
   ],
 
   async problems(release) {
