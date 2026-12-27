@@ -24,6 +24,7 @@ describe('setup: which answers work together', () => {
     ['another user for a server on macOS', { server: 'local', 'admin-email': admin, 'run-as': 'ada' }, 'darwin', 'it runs as you'],
     ['a client of an SSH server with no URL', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin, hook: 'claude' }, 'linux', '--public-url'],
     ['an uploader beside its own server', { server: 'local', 'admin-email': admin, uploader: 'yes' }, 'linux', 'another machine'],
+    ['grading without Hindsight', { server: 'local', 'admin-email': admin, schedules: 'on', 'without-hindsight': true }, 'linux', 'keep Hindsight'],
     ['a hook without a server', { server: 'skip', hook: 'claude' }, 'linux', 'needs a server'],
     ['an ssh option as the host', { server: 'ssh', 'ssh-host': '-oProxyCommand=x', 'admin-email': admin }, 'linux', 'host name'],
     ['a URL with a password', { server: 'existing', 'server-url': 'https://a:b@h/x' }, 'linux', 'without credentials'],
@@ -76,7 +77,7 @@ esac
   test('the plan is one object: each step by id, and what to know before agreeing', () => {
     const { code, lines: [plan, ...rest] } = setup('--dry-run', ...ssh, '--public-url', 'http://learner.example.org/api', '--hook', 'claude,agy', '--uploader', 'yes')
     expect(rest).toEqual([])
-    expect(plan).toMatchObject({ ok: true, notes: [expect.stringContaining('not encrypted')] })
+    expect(plan).toMatchObject({ ok: true, notes: [expect.stringContaining('not encrypted')], grading: { requires: ['hindsight'] } })
     expect(plan.steps.map((s: { id: string }) => s.id)).toEqual(['dependencies', 'copy', 'server', 'reach', 'pair', 'uploader', 'hook-claude', 'hook-agy'])
     for (const step of plan.steps) expect(Object.keys(step)).toEqual(['id', 'title', 'detail'])
     expect(code).toBe(0)
@@ -105,7 +106,7 @@ esac
     writeFileSync(join(state, 'unknown'), '')
     for (const [args, problem] of [[['--server', 'ssh'], '--ssh-host'], [['--nope'], 'nope'], [ssh, 'Host key verification failed']] as const) {
       const { code, lines } = setup('--dry-run', ...args)
-      expect(lines).toEqual([{ ok: false, problem: expect.stringContaining(problem), parts: args[0] === '--nope' ? [] : [expect.objectContaining({ id: 'hindsight' }), expect.objectContaining({ id: 'growthbook' })] }])
+      expect(lines).toEqual([{ ok: false, problem: expect.stringContaining(problem), grading: { requires: ['hindsight'] }, parts: args[0] === '--nope' ? [] : [expect.objectContaining({ id: 'hindsight' }), expect.objectContaining({ id: 'growthbook' })] }])
       expect(code).toBe(1)
     }
     rmSync(join(state, 'unknown'))
