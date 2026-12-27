@@ -77,6 +77,18 @@ describe('access over real HTTP, through the registered middleware', () => {
     expect(admitted(await rpc('decidePairing', 'u-admin', extra))).toBe(true)
   })
 
+  test('CORS: only the app\'s own origins, for x-api-key and never a cookie; a refusal still carries it', async () => {
+    const send = (method: string, origin: string) => fetch(new Request('http://local/rpc/getMasteryProgress', { method, headers: { origin, 'content-type': 'application/json' }, ...(method === 'POST' ? { body: '{"data":{}}' } : {}) }))
+    for (const origin of ['tauri://localhost', 'http://tauri.localhost']) {
+      const preflight = await send('OPTIONS', origin)
+      expect([preflight.status, preflight.headers.get('access-control-allow-origin'), preflight.headers.get('access-control-allow-credentials')]).toEqual([204, origin, null])
+      expect(preflight.headers.get('access-control-allow-headers')).toBe('Content-Type, x-api-key')
+      const refused = await send('POST', origin)
+      expect([refused.status, refused.headers.get('access-control-allow-origin')]).toEqual([401, origin])
+    }
+    expect((await send('OPTIONS', 'https://example.org')).headers.get('access-control-allow-origin')).toBeNull()
+  })
+
   test('/rpc: a pairing session past its deadline is a 401, even an admin\'s: it never falls back to the approver\'s own session', async () => {
     expect(await rpc('exchangeDeviceSession', 'u-admin+pairing-expired')).toBe(401)
     expect(await rpc('selectLearningDriftPanel', 'u-admin+pairing-expired')).toBe(401)

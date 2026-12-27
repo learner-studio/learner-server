@@ -74,6 +74,19 @@ forwarded-header inference.
 - The key comes only from device authorization (Pairing, below). There is no
   pairing file, code or link any more (removed in ALL-228, no shim).
 
+### The web UI inside the app
+
+The app (`apps/web/src-tauri`, packaged by `pikku app native`) bundles `apps/web`, so its pages run on
+`tauri://localhost` (macOS, Linux) or `http://tauri.localhost` (Windows) and the paired server is another origin:
+
+- `apps/web/src/lib/native.ts` asks the Rust side for the paired server (`paired_server`: API URL, client id, device
+  key), keeps it in memory only, and calls that URL with the key as `x-api-key` and no cookies. The page holds the key,
+  so a script running in it could read it; nothing puts it in a URL, a log or browser storage.
+- The server allows exactly those two origins, without credentials (`appOrigins`, Pikku's `cors`).
+- The key's rights are unchanged: scope `device`. A page whose RPC requires `admin` answers 403 in the app and says to
+  use the browser. Approving a desktop (`/learner/device`) also stays in the browser.
+- `/learner/app/status` and `/learner/app/settings` (pairing) exist only in the app.
+
 ## Installer
 
 `./install.sh` (ALL-276) is the guided install of a whole server and its clients;
