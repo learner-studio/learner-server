@@ -45,7 +45,7 @@ bun run release:mac 123456789 --rc
 
 The result is `.deploy/mac/Learner-RC-<version>-<commit>.dmg`. The steps, which stop at the first that fails:
 
-1. The run must be a successful one of the right workflow, and the disk image in its artifact must match the checksum and the commit in its `manifest.json`. The app is copied out of that disk image, which GitHub signed ad hoc.
+1. The run must be a successful one of the right workflow, and the zipped app in its artifact must match the checksum and the commit in its `manifest.json`. The app is copied out of that disk image, which GitHub signed ad hoc.
 2. `privacy.ts` fails if the app holds the builder's name, account, email address, home folder or project folder.
 3. `sign.ts` signs with the hardened runtime and a timestamp, from the inside out, because each signature seals what is below it:
    1. the helper, `Contents/Helpers/LearnerNative.app`, with `microphone.entitlements`;
