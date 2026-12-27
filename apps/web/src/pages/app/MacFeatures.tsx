@@ -5,7 +5,7 @@ import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { Field, Input, Select } from '../../components/ui/input'
 import { Switch } from '../../components/ui/switch'
-import { FEATURES, macCommand, macStatus, stateLines, type MacFeature, type MacSettings } from '../../lib/mac-features'
+import { FEATURES, macCommand, macStatus, openScreenpipe, SCREENPIPE_PAGE, stateLines, type MacFeature, type MacSettings } from '../../lib/mac-features'
 import { inApp } from '../../lib/native'
 
 const SWITCHES = {
@@ -56,6 +56,11 @@ export function MacFeatures() {
         const value = keys(FEATURES).filter((k) => (k === f ? on : features.includes(k)))
         choose('features', value, { cmd: 'features', value })
       }} />)}
+      {status.screenpipe && <Alert tone="warning" title="screenpipe" data-testid="mac-screenpipe" data-reason={status.screenpipe.reason}>
+        {status.screenpipe.text}
+        {status.screenpipe.reason === 'not_installed' && <a className="block underline" href={SCREENPIPE_PAGE} target="_blank" rel="noreferrer">{status.screenpipe.button}</a>}
+        {status.screenpipe.reason === 'not_running' && <div><Button size="sm" variant="secondary" onClick={() => void openScreenpipe().then(() => setRefused(''), (e: unknown) => setRefused(String(e)))}>{status.screenpipe.button}</Button></div>}
+      </Alert>}
       {features.length > 0 && <ul className="m-0 list-disc pl-5 text-sm text-ink-soft" data-testid="mac-state">
         {(status.running ? stateLines(status.state) : [status.problem ?? 'Starting']).map((line) => <li key={line}>{line}</li>)}
       </ul>}

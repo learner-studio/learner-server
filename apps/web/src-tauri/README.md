@@ -43,6 +43,11 @@ repository's own contract: the unit tests read `packages/contract/contract.json`
   with `native_command` (none at first; the choice is kept in `native.json`), again after a crash with backoff,
   and ends with the app. The app sends its trial rows with its own key, looks for new chats after
   each export, and adds its state to the heartbeat, the tray's reason and the window.
+- **screenpipe** (`src/screenpipe.rs`): coaching and capture need it, and the user installs it. When the helper
+  finds it missing, not running or refusing, the Settings card, the tray's reason and one notification say so. The
+  link, tray entry or click opens the publisher's page (`apps/web/src/lib/screenpipe.json`), the installed app, or
+  Settings. The notification comes once per reason, until screenpipe has worked again (`screenpipe-told.json`).
+- **Links**: `target="_blank"` opens in the browser through `tauri-plugin-opener`, https only (`capabilities/links.json`).
 - **Health**: green, or red with the first problem (not paired, no key, server unreachable,
   a refused key, a failing job). It recovers on its own when the next run succeeds.
 
@@ -85,7 +90,7 @@ The pages are `apps/web/src/pages/app/Setup.tsx`, shown in the app only. One cho
   with the optional parts the setup tool offers for a Mac, if any).
 - On a Mac whose bundle carries the helper, "Coaching while you talk" switches its `coach`
   feature on or off, once, when paired. A build without the helper shows the choice disabled.
-  screenpipe is named beside it with its publisher's page; the user installs it.
+  screenpipe is named beside it with a link to its publisher's page; the user installs it.
 - "Export my ChatGPT and Claude chats", on the same Mac, does that with the `chats` feature, and passes
   `--mac-features chats`, so the setup tool installs ai-vault, also when the server already runs. The
   choice shows the setup tool's own text for each step (`--dry-run --server skip --mac-features chats`).

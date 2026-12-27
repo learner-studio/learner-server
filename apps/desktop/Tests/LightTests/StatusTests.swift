@@ -15,4 +15,12 @@ import TestSupport
         lines = capturingLog { StatusProbe.logChanges(from: down, to: healthy) }
         #expect(lines.contains { $0.contains("cleared: Export") })
     }
+
+    @Test func whyScreenpipeCannotBeUsed() {
+        #expect(ScreenpipeAccess(read: 200, health: 200, installed: true) == .ok)
+        #expect(ScreenpipeAccess(read: 0, health: 200, installed: true) == .ok)
+        #expect(ScreenpipeAccess(read: 401, health: 200, installed: true) == .notReading)
+        #expect(ScreenpipeAccess(read: 0, health: 0, installed: true) == .notRunning)
+        #expect(ScreenpipeAccess(read: 0, health: 0, installed: false) == .notInstalled)
+    }
 }
