@@ -6,14 +6,17 @@
  * GrowthBook's own SECRET_API_KEY (role `readonly`, valid once an owner exists): learner.env has it before the server
  * starts, and nothing has to be read back out of GrowthBook.
  *
- * What it owns: /etc/learner/growthbook (compose file, growthbook.env, owner.env: the owner's sign-in), its keys in
+ * Ports bound to loopback are not enough: before Docker 28 (Debian 13 has 26) a neighbour on the network can route
+ * straight to a container's own address. A firewall rule of ours, on the bridge the compose file names, closes that.
+ *
+ * What it owns: the unit learner-growthbook-guard (that rule), /etc/learner/growthbook (compose file, growthbook.env, owner.env: the owner's sign-in), its keys in
  * learner.env, and the compose project `learner-growthbook`. No secret is printed or put in an argument list.
  */
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { read, sh, withUndo } from '../steps.js'
-import { alone, envFile, ETC, mergeEnv, parseEnv, portFree, text, writeSecret } from './host.js'
+import { active, alone, envFile, ETC, MARK, mergeEnv, parseEnv, portFree, systemctl, text, unitPath, writeSecret } from './host.js'
 import type { Component } from './index.js'
 
 export const LOOPBACK = { app: 'http://127.0.0.1:3200', api: 'http://127.0.0.1:3201' }
@@ -24,6 +27,23 @@ const COMPOSE = join(DIR, 'docker-compose.yml'), GB_ENV = join(DIR, 'growthbook.
 const FILE = 'deploy/growthbook/docker-compose.yml'
 const PROJECT = 'learner-growthbook', VOLUME = `${PROJECT}_mongo_data`
 const SERVICES = ['growthbook', 'mongo']
+const GUARD = 'learner-growthbook-guard'
+/** New connections forwarded into the bridge from anywhere else; this machine's own go through OUTPUT. Docker leaves `mangle` alone. */
+const RULE = 'FORWARD ! -i br-learner-gb -o br-learner-gb -m conntrack --ctstate NEW -j DROP'
+const GUARD_UNIT = `${MARK}
+[Unit]
+Description=Keep other machines out of GrowthBook's containers
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'iptables -t mangle -C ${RULE} 2>/dev/null || iptables -t mangle -A ${RULE}'
+ExecStop=/bin/sh -c 'iptables -t mangle -D ${RULE}'
+
+[Install]
+WantedBy=multi-user.target
+`
 const COMPANY = 'Learner'
 const NEEDS_BYTES = 6e9
 
@@ -126,6 +146,15 @@ const steps: Component['steps'] = ({ release, env }) => {
       mkdirSync(DIR, { recursive: true, mode: 0o700 })
       writeSecret(OWNER_ENV, owner)
       writeSecret(GB_ENV, gb) // last: `problems` takes it for the sign that this installer was here
+    },
+  }, {
+    title: `a firewall rule that keeps other machines out of GrowthBook's containers (${GUARD})`,
+    ok: () => text(unitPath(GUARD)) === GUARD_UNIT && active(GUARD) && read(['iptables', '-t', 'mangle', '-C', ...RULE.split(' ')]).code === 0,
+    run: async () => {
+      writeFileSync(unitPath(GUARD), GUARD_UNIT, { mode: 0o644 })
+      await systemctl('daemon-reload')
+      await systemctl('enable', '--quiet', GUARD)
+      await systemctl('restart', GUARD)
     },
   }, {
     title: `GrowthBook and its MongoDB, as Docker containers on ${LOOPBACK.app} (app) and :3201 (API), the owner account claimed`,

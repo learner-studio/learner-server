@@ -24,3 +24,7 @@ services:
 volumes:
   mongo_data:
   uploads:
+networks:
+  default:
+    driver_opts:
+      com.docker.network.bridge.name: br-learner-gb   # the installer's firewall rule names it (learner-growthbook-guard)
