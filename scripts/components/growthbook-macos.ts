@@ -85,7 +85,7 @@ const app = () => fetch(LOOPBACK.app, { signal: AbortSignal.timeout(5000) }).the
 
 export const growthbookMac: Component = {
   name: growthbook.name,
-  cost: '2.5 GB of disk, 2 GB of memory while it runs, and a download of 0.6 GB (GrowthBook, Node, MongoDB, Python)',
+  cost: '2.5 GB of disk, 1 to 2 GB of memory while it runs, and a download of 0.6 GB (GrowthBook, Node, MongoDB, Python)',
   without: growthbook.without,
   needs: `macOS 14, and ${DISK} GB of free disk while it is installed`, trace: agentPath('growthbook-api'),
   ships: growthbook.ships!, settings: growthbookSettings,

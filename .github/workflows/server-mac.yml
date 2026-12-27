@@ -69,7 +69,6 @@ jobs:
           device() { curl -fsS "http://127.0.0.1:3120/rpc/$1" -H 'content-type: application/json' -H "$2" -d "$3"; }
           KEY=$(device exchangeDeviceSession "authorization: Bearer $TOKEN" '{"data":{"clientId":"mac-proof"}}' | jq -r .apiKey)
           device getSpeakingCoachDesign "x-api-key: $KEY" '{"data":{}}' | tee design | jq -c '{experimentId, variations: (.variations | length), metrics: (.metrics | length)}'; jq -e '(.variations | length) > 1' design
-          LOG=~/Library/Logs/Learner/growthbook-mongo.log; date -u; wc -l "$LOG"; grep 6936300 "$LOG" | sed -n '1p;$p' | cut -c1-60
           DB=$(launchctl print "gui/$(id -u)/app.learner.server.growthbook-mongo" | sed -n 's/^\tpid = //p'); kill -9 "$DB"
           wait_for 120 '"$RELEASE/install" server $FLAGS --check > check'; grep GrowthBook check
           du -sh "$APP/growthbook"/*; ps -axo rss=,command= | grep -E 'growthbook|next-server' | grep -v grep | cut -c1-150
