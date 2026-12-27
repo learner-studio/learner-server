@@ -103,9 +103,10 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  # What the app jobs package, built once: the setup tools (they cross-compile) and the web app.
   setup:
     needs: version
-    name: learner-setup, every platform
+    name: learner-setup and web app
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -123,8 +124,15 @@ jobs:
           name: learner-setup
           path: setup/
           retention-days: 7
+      - run: bun run build:web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist/
+          retention-days: 7
 
-  # The app, with the setup tool of its platform beside its executable. This is also where each setup tool first runs.
+  # The app (apps/web, packaged by apps/web/src-tauri), with the setup tool of its platform beside its executable.
+  # This is also where each setup tool first runs.
   app:
     needs: [version, setup]
     strategy:
@@ -147,12 +155,15 @@ jobs:
         with:
           name: learner-setup
           path: setup
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
       - name: The setup tool runs here, with no checkout and no Bun
         run: |
           setup="$PWD/setup/learner-setup-${{ matrix.platform }}"
-          chmod +x "$setup"
+          chmod +x "$setup" # an artifact drops the mode
           cd "$(mktemp -d)" && "$setup" --help
-          echo "LEARNER_SETUP_BIN=$setup" >> "$GITHUB_ENV"
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.5.0
@@ -162,18 +173,28 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev pkg-config
-      - run: apps/app/scripts/bundle.sh
+      # No scripts: they are codegen, which the finished web app no longer needs and an Intel Mac cannot run.
+      - run: bun install --frozen-lockfile --ignore-scripts
+      # Signed ad hoc ("-"): without any signature macOS calls a downloaded app damaged.
+      - name: Bundle
+        working-directory: apps/web
+        run: |
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p src-tauri/binaries
+          cp "$GITHUB_WORKSPACE/setup/learner-setup-${{ matrix.platform }}" "src-tauri/binaries/learner-setup-$triple"
+          bun run tauri build --bundles ${{ runner.os == 'macOS' && 'dmg' || 'deb' }} --config \
+            '{"version":"${{ needs.version.outputs.version }}","bundle":{"externalBin":["binaries/learner-setup"],"macOS":{"signingIdentity":"-"}}}'
       # The bundled copy is run too: signing the bundle signs it again, and a signature can take away what Bun needs.
       - name: Collect the disk image
         if: runner.os == 'macOS'
         run: |
-          mkdir out && cp apps/app/src-tauri/target/release/bundle/dmg/*.dmg "out/$NAME.dmg"
+          mkdir out && cp apps/web/src-tauri/target/release/bundle/dmg/*.dmg "out/$NAME.dmg"
           hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "out/$NAME.dmg"
           "$RUNNER_TEMP"/dmg/*.app/Contents/MacOS/learner-setup --help | head -1
       - name: Collect the package
         if: runner.os == 'Linux'
         run: |
-          mkdir out && cp apps/app/src-tauri/target/release/bundle/deb/*.deb "out/$NAME.deb"
+          mkdir out && cp apps/web/src-tauri/target/release/bundle/deb/*.deb "out/$NAME.deb"
           dpkg-deb -x "out/$NAME.deb" "$RUNNER_TEMP/deb"
           "$RUNNER_TEMP/deb/usr/bin/learner-setup" --help | head -1
       - uses: actions/upload-artifact@v4
@@ -198,6 +219,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: release
+          pattern: '{learner-*,app-*}'
           merge-multiple: true
       - name: Every asset is there; write SHA256SUMS
         working-directory: release
