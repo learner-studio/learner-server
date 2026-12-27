@@ -21,6 +21,8 @@ export interface Setup {
   os: string
   coachingBlocked: string | null
   installed: boolean
+  /** Ids of the parts this server was set up without, once it has answered. */
+  leftOut: string[]
   /** null: still asking the setup tool. */
   offers: Record<Answers['server'], Offer> | null
   work: { state: '' | 'loading' | 'ready' | 'blocked' | 'running' | 'failed' | 'done'; steps: Step[]; notes: string[]; problem: string; log: string[] }
