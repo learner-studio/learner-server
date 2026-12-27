@@ -53,6 +53,7 @@ bun run e2e:desktop                    # the app in apps/app (Tauri) paired, hea
 
 # install (README "Installing it"): install.sh gets Bun, scripts/setup.ts asks and drives scripts/release.ts,
 # scripts/server-install.ts (compiled into the release as `install server`), and the hook's and uploader's install.ts
+# compiled (`bun run build:setup --outfile=learner-setup`) it needs no checkout; the app's wizard drives it with --json
 ./install.sh [--dry-run|--check] [--help]
 
 # pairing with learner-desktop (docs/specs/server-desktop-pairing.md)

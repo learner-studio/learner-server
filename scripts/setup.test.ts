@@ -16,12 +16,10 @@ describe('setup: which answers work together', () => {
     ['server over SSH, nothing here', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin }, 'darwin'],
     ['server over SSH with this machine as its client', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin, 'public-url': url, hook: 'claude', uploader: 'yes' }, 'darwin'],
     ['an existing server', { server: 'existing', 'server-url': url, hook: 'claude', uploader: 'yes' }, 'linux'],
-    ['the desktop app alone on a Mac', { server: 'skip', desktop: 'local' }, 'darwin'],
   ] as const)('%s', (_, flags, platform) => expect(conflict(flags, platform)).toBeUndefined())
 
   test.each([
     ['a server on macOS', { server: 'local', 'admin-email': admin }, 'darwin', 'Linux only'],
-    ['the desktop app on Linux', { server: 'skip', desktop: 'local' }, 'linux', 'ALL-229'],
     ['a client of an SSH server with no URL', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin, hook: 'claude' }, 'linux', '--public-url'],
     ['an uploader beside its own server', { server: 'local', 'admin-email': admin, uploader: 'yes' }, 'linux', 'another machine'],
     ['a hook without a server', { server: 'skip', hook: 'claude' }, 'linux', 'needs a server'],
@@ -122,6 +120,20 @@ esac
     expect(setup('--server', 'ssh', '--ssh-host', 'box', '--approve-code', 'GONE-0000').lines.at(-1)).toEqual({ event: 'result', ok: false, serverUrl: null, problem: expect.stringContaining('no such code') })
   })
 })
+
+test('compiled, it is the hook and the uploader too, and an install wires the copy in ~/.learner/bin', () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-compiled-')), made = join(home, 'app', 'learner-setup'), kept = join(home, '.learner/bin/learner-setup')
+  const run = (cmd: string[]) => { const r = Bun.spawnSync(cmd, { cwd: join(import.meta.dir, '..'), stdin: 'ignore', env: { ...process.env, HOME: home } }); return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() } }
+  try {
+    expect(run([process.execPath, 'run', 'build:setup', `--outfile=${made}`]).code).toBe(0)
+    const installed = run([made, 'hook-install', '--server-url', 'http://127.0.0.1:9', '--key-file', '/k.env'])
+    expect(installed).toMatchObject({ code: 0, err: '' })
+    expect(JSON.parse(installed.out)).toMatchObject({ installed: true, changed: true, command: `${kept} hook` })
+    expect(JSON.parse(run([made, 'hook-install']).out)).toMatchObject({ changed: false })
+    expect(JSON.parse(run([kept, 'uploader', '--status']).out)).toEqual({ state: 'never-run' })
+    expect(JSON.parse(run([made, '--json', '--dry-run', '--server', 'existing', '--server-url', 'http://127.0.0.1:9', '--hook', 'claude']).out).steps[0]).toMatchObject({ id: 'program', detail: expect.stringContaining('Already in place.') })
+  } finally { rmSync(home, { recursive: true, force: true }) }
+}, 60_000)
 
 describe('server install: settings and units', () => {
   test('a rerun without flags keeps every setting, and makes no second secret', () => {

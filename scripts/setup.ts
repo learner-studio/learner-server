@@ -4,7 +4,6 @@
  *   the server    scripts/release.ts builds it, `<release>/install server` (scripts/server-install.ts) installs it, here or over SSH
  *   the hook      clients/hook/src/install.ts
  *   the uploader  clients/uploader/src/install.ts, and pair.ts for this machine's key
- *   the desktop   apps/desktop/scripts/build-app.sh (macOS)
  * Only Node's and Bun's own modules are imported statically: on a fresh clone nothing else is installed yet.
  *
  * Compiled (`bun run build:setup`) it is `learner-setup`, which needs no checkout: it downloads the server's release
@@ -16,14 +15,15 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { components } from './components/index.js'
 import { buildRelease, releaseDir, sourceVersion, versionIn, type Target } from './release.js'
 import { asLines, describe, read, run, runSteps, sendOutputTo, sh, type Mode, type State, type Step } from './steps.js'
 
 const HELP = `./install.sh                 asks; every answer also has a flag:
 
-  --server local|ssh|existing|skip
-      local      on this machine (Linux with systemd and Postgres 17; uses sudo)
-      ssh        on another such machine: --ssh-host HOST (your own ssh config and keys)
+  --server ssh|local|existing|skip
+      ssh        on a Linux machine elsewhere (systemd, Postgres 17; uses sudo): --ssh-host HOST (your own ssh config and keys)
+      local      on this machine, if it is such a one
       existing   a server that already runs: --server-url URL
   --admin-email EMAIL          local, ssh: who owns the server
   --public-url URL             local, ssh: the API's URL for other machines, e.g. https://learner.example.org/learner-api
@@ -35,7 +35,6 @@ const HELP = `./install.sh                 asks; every answer also has a flag:
   --hook claude,agy|none       live feedback in Claude Code / Antigravity CLI on this machine
   --uploader yes|no            send this machine's Claude and Codex sessions to a server elsewhere
   --client-id ID               this machine's name on a server elsewhere (default: its host name)
-  --desktop local|skip         the desktop app (macOS only)
 
   --yes        no questions and no confirmation
   --dry-run    show what would be done, change nothing
@@ -45,8 +44,7 @@ const HELP = `./install.sh                 asks; every answer also has a flag:
   --json       for the Learner app: no questions, and JSON only. With --dry-run, the plan as one object; with --yes or
                --approve-code, one event per line, the last of them the result`
 
-const DESKTOP_LINUX = 'The desktop app is macOS only today; the Linux app is not ready (ALL-229).'
-const DESKTOP_PAIRING = 'The macOS app cannot pair with a new server yet (ALL-231): it installs and starts, but stays unpaired until that lands.'
+const APP = 'The Learner app (macOS and Linux) is a download: https://github.com/learner-studio/learner-server/releases'
 
 const COMPILED = import.meta.dir.startsWith('/$bunfs')
 const ROOT = join(import.meta.dir, '..')
@@ -59,20 +57,20 @@ const shellQuote = (arg: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(arg) ? arg 
 export const OPTIONS = {
   server: { type: 'string' }, 'ssh-host': { type: 'string' }, 'server-url': { type: 'string' }, 'admin-email': { type: 'string' }, 'public-url': { type: 'string' },
   'web-url': { type: 'string' }, port: { type: 'string' }, 'run-as': { type: 'string' }, 'database-url-file': { type: 'string' }, schedules: { type: 'string' },
-  'gate-key': { type: 'boolean' }, 'release-dir': { type: 'string' }, hook: { type: 'string' }, uploader: { type: 'string' }, 'client-id': { type: 'string' }, desktop: { type: 'string' },
+  'gate-key': { type: 'boolean' }, 'release-dir': { type: 'string' }, hook: { type: 'string' }, uploader: { type: 'string' }, 'client-id': { type: 'string' },
   yes: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, check: { type: 'boolean' }, json: { type: 'boolean' }, 'approve-code': { type: 'string' }, help: { type: 'boolean' },
 } as const
 type Flags = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>['values']
 
 /** Why these answers cannot work together, or undefined. */
 export function conflict(f: Flags, platform: NodeJS.Platform = process.platform): string | undefined {
-  const oneOf = (name: 'server' | 'uploader' | 'desktop' | 'schedules', values: string[]) => (f[name] !== undefined && !values.includes(f[name]) ? `--${name} is one of ${values.join(', ')}` : undefined)
+  const oneOf = (name: 'server' | 'uploader' | 'schedules', values: string[]) => (f[name] !== undefined && !values.includes(f[name]) ? `--${name} is one of ${values.join(', ')}` : undefined)
   const hooks = hookList(f.hook), elsewhere = f.server === 'ssh' || f.server === 'existing', client = hooks.length > 0 || f.uploader === 'yes'
   for (const name of ['server-url', 'public-url'] as const) if (f[name] !== undefined) {
     const url = URL.parse(f[name])
     if (!url || !/^https?:$/.test(url.protocol) || url.username || url.search || url.hash) return `--${name} is an http(s) URL without credentials, query or fragment`
   }
-  return oneOf('server', ['local', 'ssh', 'existing', 'skip']) ?? oneOf('uploader', ['yes', 'no']) ?? oneOf('desktop', ['local', 'skip']) ?? oneOf('schedules', ['on', 'off'])
+  return oneOf('server', ['local', 'ssh', 'existing', 'skip']) ?? oneOf('uploader', ['yes', 'no']) ?? oneOf('schedules', ['on', 'off'])
     ?? (hooks.some((h) => h !== 'claude' && h !== 'agy') ? '--hook takes claude, agy or none (Codex: its hook has no installer yet)' : undefined)
     ?? (f.server === 'local' && platform !== 'linux' ? 'the server runs on Linux only (there is no macOS package): use --server ssh or --server existing' : undefined)
     ?? (f.server === 'ssh' && !f['ssh-host'] ? '--server ssh needs --ssh-host' : undefined)
@@ -84,7 +82,6 @@ export function conflict(f: Flags, platform: NodeJS.Platform = process.platform)
     ?? ((f.server === 'local' || f.server === 'ssh') && !f['admin-email'] && !f.check && !f['approve-code'] ? `--server ${f.server} needs --admin-email` : undefined)
     ?? (f.server === 'ssh' && client && !f['public-url'] && !f['server-url'] ? 'this machine can reach a server elsewhere only through a URL: pass --public-url (or --server-url, if you reach it another way, such as your own tunnel)' : undefined)
     ?? (f.uploader === 'yes' && !elsewhere ? 'the uploader is for a server on another machine: a server here reads this machine\'s sessions itself' : undefined)
-    ?? (f.desktop === 'local' && platform !== 'darwin' ? DESKTOP_LINUX : undefined)
     ?? (client && f.server === 'skip' && !f['server-url'] ? 'the hook needs a server: --server existing --server-url URL' : undefined)
 }
 const hookList = (hook: string | undefined) => (!hook || hook === 'none' ? [] : hook.split(',').map((h) => h.trim()))
@@ -120,8 +117,6 @@ function questions(f: Flags): Flags {
     f.hook ??= choose('Live feedback in which CLI on this machine?', [['claude', 'Claude Code'], ['agy', 'Antigravity CLI'], ['claude,agy', 'Both'], ['none', 'None']])
     if (f.server !== 'local') f.uploader ??= choose('Send this machine\'s Claude and Codex sessions to the server?', [['yes', 'Yes'], ['no', 'No']])
   }
-  if (process.platform === 'darwin') { console.log(`\n${DESKTOP_PAIRING}`); f.desktop ??= choose('Build and install the desktop app?', [['skip', 'No'], ['local', 'Yes']]) }
-  else console.log(`\n${DESKTOP_LINUX}`)
   return f
 }
 
@@ -209,7 +204,7 @@ async function serverSteps(f: Flags, m: Machine): Promise<PlanStep[]> {
     },
   })
   steps.push({
-    id: 'server', title: `install the server on ${m.name}`, detail: `as root: database \`learner\`, /etc/learner, /opt/learner, units learner-api and learner-worker, the admin's key`,
+    id: 'server', title: `install the server on ${m.name}`, detail: `as root: database \`learner\`, /etc/learner, /opt/learner, units learner-api and learner-worker, the admin's key${components.map((c) => `; ${c.name}${c.cost ? ` (${c.cost})` : ''}`).join('')}`,
     ok: () => {
       if (!has('installed')) return false
       const cmd = m.on([...m.root, installed(), 'server', ...args, '--check'], true)
@@ -244,7 +239,6 @@ const dependencies: PlanStep = {
 const lockHash = () => createHash('sha256').update(readFileSync(join(ROOT, 'bun.lock'))).update(Bun.version).digest('hex')
 
 const HOOK_CONFIG = join(homedir(), '.claude/learning-hook.json'), UPLOADER_CONFIG = join(homedir(), '.learner/uploader.json')
-const DESKTOP_APP = join(homedir(), 'Applications/Learner Desktop.app')
 const readJson = (path: string): Record<string, unknown> => { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return {} } }
 /** The port of the server installed here, from its unit: learner.env is root's. */
 const localPort = () => { try { return readFileSync('/etc/systemd/system/learner-api.service', 'utf8').match(/^Environment=PORT=(\d+)$/m)?.[1] } catch { return undefined } }
@@ -341,11 +335,6 @@ function clientSteps(f: Flags, m: Machine | undefined, interactive: boolean): Pl
       },
     })
   }
-  if (f.desktop === 'local') steps.push({
-    id: 'app', title: 'the desktop app', detail: 'built from this checkout (Xcode) into ~/Applications',
-    ok: () => existsSync(DESKTOP_APP),
-    run: async () => { for (const script of ['fetch-voice-id.sh', 'build-app.sh']) await sh([join(ROOT, 'apps/desktop/scripts', script)]) },
-  })
   return steps
 }
 
@@ -361,13 +350,12 @@ function installedParts(interactive: boolean): Step[] {
   }
   for (const provider of hooks) parts.push({ title: `hook in ${provider === 'agy' ? 'Antigravity CLI' : 'Claude Code'}, answered by its server`, run: never, ok: () => { const r = hookInstall(provider, '--check'); if (r.code !== 0) throw new Error(r.out || r.err); return true } })
   if (existsSync(UPLOADER_CONFIG)) parts.push({ title: 'uploader', run: never, ok: () => { const status = uploaderStatus(installer('uploader', '--check')); if (!status.ok) throw new Error(`key ${status.key}, service ${status.service}`); return true } })
-  if (existsSync(DESKTOP_APP)) parts.push({ title: 'desktop app in ~/Applications', run: never, ok: () => true })
   return parts
 }
 
 /** The steps for these answers, after everything that can be refused was refused. Reads only. */
 async function plan(f: Flags, interactive: boolean): Promise<PlanStep[]> {
-  if (!f.server) f.server = f.desktop && !f.hook && !f.uploader ? 'skip' : fail('--server is required (local, ssh, existing or skip); see --help')
+  if (!f.server) fail('--server is required (local, ssh, existing or skip); see --help')
   const wrong = conflict(f)
   if (wrong) fail(wrong)
   for (const name of ['public-url', 'server-url'] as const) if (f[name]?.startsWith('http:') && !/^http:\/\/(127\.|localhost|\[::1\])/.test(f[name])) say(`Warning: ${f[name]} is not encrypted: keys and sessions can be read on the way unless the network itself is (a VPN).`)
@@ -429,7 +417,7 @@ async function main() {
   const mode: Mode = flags.check ? 'check' : flags['dry-run'] ? 'dry-run' : 'apply'
   const interactive = Boolean(process.stdin.isTTY) && !flags.yes
   if (flags['approve-code'] !== undefined) return approveFlag(flags, interactive)
-  const answered = flags.server ?? flags.hook ?? flags.uploader ?? flags.desktop
+  const answered = flags.server ?? flags.hook ?? flags.uploader
   if (mode === 'check' && !answered) {
     const parts = installedParts(interactive)
     if (!parts.length) return console.log('Nothing of Learner is installed on this machine by this setup.')
@@ -439,7 +427,6 @@ async function main() {
   if (interactive && mode !== 'check') flags = questions(flags)
   const steps = await plan(flags, interactive)
   if (!steps.length) return console.log('Nothing is asked for, so there is nothing to do.')
-  if (flags.desktop === 'local') console.log(DESKTOP_PAIRING)
 
   if (mode === 'apply' && !flags.yes) {
     console.log(`\nThe plan (a step that is already done is left alone):\n${steps.map((s) => `  - ${describe(s)}`).join('\n')}`)
@@ -448,7 +435,7 @@ async function main() {
   }
   const pending = await runSteps(steps, mode, asLines())
   if (mode === 'check') process.exitCode = pending ? 1 : 0
-  else if (mode === 'apply') console.log(pending ? 'Setup finished.' : 'Everything was already set up; nothing was changed.')
+  else if (mode === 'apply') console.log(`${pending ? 'Setup finished.' : 'Everything was already set up; nothing was changed.'}${COMPILED ? '' : `\n${APP}`}`)
 }
 
 if (import.meta.main) await main().catch((error: Error) => { console.error(`setup: ${error.message}`); process.exit(1) })
