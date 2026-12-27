@@ -62,7 +62,14 @@ jobs:
       - name: The server reads GrowthBook, also after its database was killed
         run: |
           . "$RUNNER_TEMP/lib.sh"; lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(3200|3201|27117) ' | tee gb; test "$(grep -c '127.0.0.1:' gb)" = 3; test "$(wc -l < gb)" -eq 3
-          rpc getSpeakingCoachDesign '{}' | jq -e '(.variations | length) > 1' # read with the server's own key
+          # The design is for a paired device: pair one, as the app does. The server reads GrowthBook with its own key.
+          auth() { curl -sS "http://127.0.0.1:3120/api/auth/device/$1" -H 'content-type: application/json' -d "$2"; }
+          CODE=$(auth code '{"client_id":"mac-proof"}'); "$APP/current/install" approve "$(jq -r .user_code <<<"$CODE")" --yes
+          TOKEN=$(auth token "$(jq -c '{grant_type:"urn:ietf:params:oauth:grant-type:device_code",device_code,client_id:"mac-proof"}' <<<"$CODE")" | jq -r .access_token)
+          device() { curl -fsS "http://127.0.0.1:3120/rpc/$1" -H 'content-type: application/json' -H "$2" -d "$3"; }
+          KEY=$(device exchangeDeviceSession "authorization: Bearer $TOKEN" '{"data":{"clientId":"mac-proof"}}' | jq -r .apiKey)
+          device getSpeakingCoachDesign "x-api-key: $KEY" '{"data":{}}' | tee design | jq -c '{experimentId, variations: (.variations | length), metrics: (.metrics | length)}'; jq -e '(.variations | length) > 1' design
+          LOG=~/Library/Logs/Learner/growthbook-mongo.log; date -u; wc -l "$LOG"; grep 6936300 "$LOG" | sed -n '1p;$p' | cut -c1-60
           DB=$(launchctl print "gui/$(id -u)/app.learner.server.growthbook-mongo" | sed -n 's/^\tpid = //p'); kill -9 "$DB"
           wait_for 120 '"$RELEASE/install" server $FLAGS --check > check'; grep GrowthBook check
           du -sh "$APP/growthbook"/*; ps -axo rss=,command= | grep -E 'growthbook|next-server' | grep -v grep | cut -c1-150
