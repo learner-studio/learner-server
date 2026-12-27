@@ -20,7 +20,7 @@ the macOS app.
 ## How it fits together
 
 ```
- Claude Code / Codex ──hook──▶ /api/learning/hooks ─┐
+ Claude Code / Codex ──hook──▶ /rpc (device key) ────┐
  CLI transcripts ─────────────▶ archive sweep  ─────┤      ┌──────────────┐
    (this box: read from disk;                       ├─────▶│  Postgres     │
     other machines: learner-upload ▶ uploadTranscript)     │  + pg-boss    │
