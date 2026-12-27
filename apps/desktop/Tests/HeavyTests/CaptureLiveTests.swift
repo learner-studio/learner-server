@@ -11,7 +11,6 @@ import TestSupport
 enum Live {
     static let env = ProcessInfo.processInfo.environment
     static let heavy = env["LEARNER_HEAVY"] == "1"
-    static let destructive = heavy && env["LEARNER_HEAVY_DESTRUCTIVE"] == "1"
     static let remote = heavy && env["LEARNER_REMOTE_E2E"] == "1"
     /// On the GitHub runner (TestEnvironment): a clean Mac with the app and a virtual
     /// microphone, and none of the owner's live stack. Suites that need it skip, by name.

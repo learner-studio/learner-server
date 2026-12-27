@@ -13,17 +13,14 @@ public extension Tag {
     /// Job, Scheduler, ChildProcess, Log: the primitives every workflow uses.
     @Tag static var core: Self
     @Tag static var coach: Self
-    @Tag static var outbox: Self
-    /// Chat export -> voice transcripts -> archive.
+    @Tag static var trials: Self
+    /// Chat export -> voice transcripts.
     @Tag static var chats: Self
     @Tag static var status: Self
     @Tag static var helpers: Self
     @Tag static var shutdown: Self
     @Tag static var tools: Self
     @Tag static var scripts: Self
-    @Tag static var sessions: Self
-    /// Mastery notifications: the feed job, the toast, the tray lines.
-    @Tag static var mastery: Self
     /// Voice ID: "am I talking?" from the coach's microphone frames.
     @Tag static var voiceID: Self
 }

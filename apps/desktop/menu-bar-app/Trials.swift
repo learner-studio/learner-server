@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import SQLite3
 
@@ -26,7 +25,7 @@ final class HabitEventLogger: @unchecked Sendable {
         let breached30s: Bool, breached60s: Bool, wasRewarded: Bool, metaJson: String
     }
 
-    /// For the tray: trials are not being saved.
+    /// Trials are not being saved.
     var problem: String? {
         queue.sync {
             if closed { return nil }
@@ -35,7 +34,7 @@ final class HabitEventLogger: @unchecked Sendable {
         }
     }
 
-    /// LEARNER_OUTBOX_DB points --drain-outbox at a scratch database; tests pass `path`.
+    /// LEARNER_OUTBOX_DB points a test at a scratch database; tests in process pass `path`.
     init(path: String? = nil) {
         let dir = Paths.data
         self.dbPath = path ?? ProcessInfo.processInfo.environment["LEARNER_OUTBOX_DB"] ?? dir + "/behavior_experiments.sqlite"
@@ -234,7 +233,7 @@ final class HabitEventLogger: @unchecked Sendable {
         return Int(sqlite3_column_int64(stmt, 0))
     }
 
-    /// Up to `limit` unsent rows as `recordHabitEvents` events (contract/desktop.ts,
+    /// Up to `limit` unsent rows as `recordHabitEvents` events (the server's
     /// DesktopHabitEvent), oldest first. synced_to_server: 0 unsent, 1 sent, 2 parked
     /// (the server rejected the row itself with 422; kept for inspection, never resent).
     /// nil when the database cannot be read (logged): not the same as an empty outbox.
@@ -328,224 +327,3 @@ final class HabitEventLogger: @unchecked Sendable {
         queue.sync { count("SELECT COUNT(*) FROM habit_events WHERE habit_type = 'monologue_streak';") } ?? 0
     }
 }
-
-// MARK: - Trial outbox
-
-/// Drains habit_events with `recordHabitEvents` (the "Outbox" job, every 8 s) and sends a
-/// heartbeat (the "Heartbeat" job, every 5 min). The coaching loop never waits on either.
-/// Per reply (same classes as the archive):
-///   2xx            rows marked sent (1)
-///   400 / 422      batch halved until the refused row is alone, then parked (2)
-///   413            batch halved; a lone row that is still too large is parked
-///   401 / 403      blocked: "device key refused" until Send Queued Trials Now
-///   no key         blocked: "no device key"
-///   429/5xx/none   failed: the job backs off 2 s -> 5 min
-///   other (404...) failed: retried in 30 min (a server or URL problem, not the rows')
-final class OutboxSender: Sendable {
-    static let maxBatch = 500
-
-    struct Config: Sendable {
-        var jobName = "Outbox"
-        var heartbeatJobName = "Heartbeat"
-        var period: TimeInterval = 8
-        var heartbeatPeriod: TimeInterval = 300
-        var heartbeatFirstRun: TimeInterval = 30
-        var callTimeout: TimeInterval = 20
-        var unexpectedRetry: TimeInterval = 30 * 60
-        var problemGrace: TimeInterval = 10 * 60
-    }
-
-    static let shared = OutboxSender(logger: .shared, rpc: .shared)
-
-    let logger: HabitEventLogger
-    let rpc: LearnerRPC
-    let config: Config
-    // nonisolated(unsafe): assigned once at the end of init (their bodies need `self`); only read after.
-    nonisolated(unsafe) private(set) var job: Job!
-    nonisolated(unsafe) private(set) var heartbeatJob: Job!
-    private let log = Log("Outbox")
-
-    /// One sender at a time: the job, or the drain at quit (which waits with a deadline).
-    private let sendLock = NSLock()
-    private struct State {
-        var batchLimit = OutboxSender.maxBatch
-        var status = "not tried yet"
-        var sentAt: Date?
-        var heartbeat: (@Sendable () -> [String: Any])?
-        /// Gets each accepted heartbeat's reply (its endpointsVersion: see PairingLink).
-        var afterHeartbeat: (@Sendable (Any?) -> Void)?
-        var stopOutcome: Job.Outcome = .idle
-    }
-    private let state = Locked(State())
-
-    init(logger: HabitEventLogger, rpc: LearnerRPC, config: Config = Config()) {
-        self.logger = logger
-        self.rpc = rpc
-        self.config = config
-        job = Job(config.jobName, period: config.period, backoff: Backoff(base: 2, max: 300),
-                  problemGrace: config.problemGrace, quiet: true) { [weak self] _ in self?.runOnce() ?? .idle }
-        heartbeatJob = Job(config.heartbeatJobName, period: config.heartbeatPeriod, firstRun: config.heartbeatFirstRun,
-                           backoff: Backoff(base: 60, max: 1800), problemGrace: config.problemGrace,
-                           quiet: true) { [weak self] _ in self?.sendHeartbeat() ?? .idle }
-    }
-
-    // MARK: Status for the menu
-
-    /// The last thing the outbox did, e.g. "sent 3 (3 accepted, 0 duplicates)".
-    var lastStatus: String { state.value.status }
-    var lastSentAt: Date? { state.value.sentAt }
-    /// No usable device key: missing from the Keychain, or refused by the server.
-    var keyProblem: Bool { job.snapshot.blocked || heartbeatJob.snapshot.blocked }
-    /// Rows waiting to be sent.
-    var depth: Int { logger.getUnsyncedCount() }
-
-    /// The heartbeat's recordAppHeartbeat input (contract RecordAppHeartbeatInput), built
-    /// only when a heartbeat is due. The tray provides it.
-    func setHeartbeatInput(_ input: @escaping @Sendable () -> [String: Any]) { state.withLock { $0.heartbeat = input } }
-
-    /// Called on the heartbeat's thread with each accepted reply.
-    func setHeartbeatReplyHandler(_ handler: @escaping @Sendable (Any?) -> Void) { state.withLock { $0.afterHeartbeat = handler } }
-
-    // MARK: Triggers
-
-    /// "Send Queued Trials Now": re-reads the key and clears a block.
-    func sendNow() {
-        rpc.forgetKey()
-        job.kick("send now")
-        if heartbeatJob.snapshot.blocked { heartbeatJob.kick("send now") }
-    }
-
-    // MARK: Sending
-
-    enum Step: Equatable {
-        case empty
-        case sent(Int)
-        case parked(String)
-        case halved
-        case stop(String)
-    }
-
-    /// The job body: send until the outbox is empty or a send fails.
-    func runOnce() -> Job.Outcome {
-        sendLock.lock()
-        defer { sendLock.unlock() }
-        var sent = 0
-        var parked = 0
-        while true {
-            switch sendBatch(timeout: config.callTimeout) {
-            case .empty:
-                guard sent + parked > 0 else { return idleOrRecovered(job, "outbox empty") }
-                return .ok("sent \(sent)" + (parked > 0 ? ", parked \(parked)" : ""))
-            case let .sent(n): sent += n
-            case .parked: parked += 1
-            case .halved: continue
-            case .stop: return state.value.stopOutcome
-            }
-        }
-    }
-
-    /// Send everything now, blocking, until the outbox is empty, sending fails or
-    /// `deadline` passes; no single call runs past the deadline. Used at quit and by
-    /// --drain-outbox. Returns the rows still unsent.
-    @discardableResult
-    func drain(until deadline: Date) -> Int {
-        guard sendLock.lock(before: deadline) else {
-            log.warn("drain: a send was still running at the deadline")
-            return logger.getUnsyncedCount()
-        }
-        defer { sendLock.unlock() }
-        loop: while true {
-            let left = deadline.timeIntervalSinceNow
-            guard left > 0.05 else {
-                log.warn("drain: out of time")
-                break
-            }
-            switch sendBatch(timeout: min(config.callTimeout, left)) {
-            case .empty: break loop
-            case .sent, .parked, .halved: continue
-            case let .stop(why):
-                log.warn("drain stopped: \(why)")
-                break loop
-            }
-        }
-        return logger.getUnsyncedCount()
-    }
-
-    /// One recordHabitEvents call for the oldest unsent rows. Caller holds `sendLock`.
-    func sendBatch(timeout: TimeInterval) -> Step {
-        let limit = state.value.batchLimit
-        guard let events = logger.unsentEvents(limit: limit) else {
-            return stop(.failed("cannot read the trial database"), "cannot read the trial database")
-        }
-        guard !events.isEmpty else {
-            state.withLock { $0.batchLimit = OutboxSender.maxBatch }
-            return .empty
-        }
-        let ids = events.compactMap { $0["eventId"] as? String }
-        let r = rpc.call("recordHabitEvents", ["clientId": rpc.clientId, "events": events], timeout: timeout)
-        switch r.kind {
-        case .ok:
-            // The server dedupes by eventId, so a resend after a failed mark is harmless,
-            // but it must back off rather than resend in a tight loop.
-            guard logger.mark(ids, as: 1) else {
-                return stop(.failed("could not update the local outbox database"), "could not update the local outbox database")
-            }
-            let body = r.body as? [String: Any]
-            let note = "sent \(ids.count) (\(body?["accepted"] ?? "?") accepted, \(body?["duplicates"] ?? "?") duplicates)"
-            state.withLock { $0.sentAt = Date(); $0.status = note }
-            log.noisy(note)
-            return .sent(ids.count)
-        case .rejected, .tooLarge:
-            if ids.count > 1 {
-                state.withLock { $0.batchLimit = max(1, ids.count / 2) }
-                log.info("\(r.describe) for a batch of \(ids.count); halving it to find the refused row")
-                return .halved
-            }
-            guard logger.mark(ids, as: 2) else {
-                return stop(.failed("could not update the local outbox database"), "could not update the local outbox database")
-            }
-            let why = r.kind == .tooLarge ? "too large (413)" : "refused (\(r.describe)\(r.message.map { ": \($0)" } ?? ""))"
-            let note = "parked event \(ids.first ?? "?"): \(why)"
-            state.withLock { $0.batchLimit = OutboxSender.maxBatch; $0.status = note }
-            log.warn("\(note); kept locally, not resent")
-            return .parked(ids.first ?? "?")
-        case .auth:
-            return stop(.blocked("device key refused (\(r.describe)): fix Keychain item learner-server / ben-mbp, then Send Queued Trials Now"),
-                        "device key refused (\(r.describe))")
-        case .noKey:
-            return stop(.blocked("no device key: add Keychain item learner-server / ben-mbp, then Send Queued Trials Now"), "no device key")
-        case .transient:
-            let note = r.status == 0 ? "server unreachable: \(r.error ?? "no answer")" : "server error \(r.status)"
-            return stop(.failed(note), note)
-        case .unexpected:
-            let note = "unexpected \(r.describe) from \(rpc.baseURL)"
-            return stop(.failed(note, retryAfter: config.unexpectedRetry), note)
-        }
-    }
-
-    private func stop(_ outcome: Job.Outcome, _ note: String) -> Step {
-        state.withLock {
-            $0.status = note
-            $0.stopOutcome = outcome
-        }
-        return .stop(note)
-    }
-
-    /// The Heartbeat job body.
-    func sendHeartbeat() -> Job.Outcome {
-        guard let build = state.value.heartbeat else { return .idle }
-        let r = rpc.call("recordAppHeartbeat", build(), timeout: config.callTimeout)
-        switch r.kind {
-        case .ok:
-            state.value.afterHeartbeat?(r.body)
-            return .ok("sent")
-        case .auth: return .blocked("device key refused (\(r.describe))")
-        case .noKey: return .blocked("no device key")
-        case .transient: return .failed(r.status == 0 ? "server unreachable: \(r.error ?? "no answer")" : "server error \(r.status)")
-        case .rejected, .tooLarge, .unexpected:
-            // A refused heartbeat is the app's bug or the server's; resending it soon won't help.
-            return .failed("heartbeat refused (\(r.describe)\(r.message.map { ": \($0)" } ?? ""))", retryAfter: config.unexpectedRetry)
-        }
-    }
-}
-

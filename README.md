@@ -59,7 +59,7 @@ the macOS app.
 | `db/postgres` | The migrations (`pikku db migrate`). |
 | `apps/web` | Vite + React + Tailwind UI. |
 | `apps/web/src-tauri` | The Learner app: `apps/web` in a Tauri window, for macOS and Linux ([README](apps/web/src-tauri/README.md)). |
-| `apps/desktop` | learner-desktop, the macOS menu-bar app ([README](apps/desktop/README.md)). |
+| `apps/desktop` | The macOS helper that app starts: coaching, Pavlok, screenpipe, chat export ([README](apps/desktop/README.md)). |
 | `clients/hook` | The Claude Code / Codex native hook. |
 | `clients/uploader` | `learner-upload`: captures a remote machine's CLI sessions ([README](clients/uploader/README.md)). |
 | `deploy/`, `docker/` | The dev box's units and runbook ([README](deploy/README.md)); the release image. |
@@ -168,7 +168,6 @@ bun scripts/install.ts --out ./install-out --api-url https://learner.example.org
 
 Then pair the desktop: it shows a short code, and an admin approves it in the
 web app at `<web>/device` (device authorization; no key is ever copied by hand).
-The macOS app in `apps/desktop` cannot do this yet (ALL-231).
 
 A remote install publishes no web UI or GrowthBook until you put them behind
 your own login (`LEARNER_WEB_URL`, `LEARNER_GROWTHBOOK_URL`); the spec,

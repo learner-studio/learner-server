@@ -6,8 +6,7 @@ import Foundation
 /// text: per file (provider, conversation id, messages, user, assistant, skipped, status),
 /// then totals and the files that need a look. Exit 1 when any file yields no document.
 ///
-/// It runs the archive's own parser (ConversationParser), so the report and what the
-/// Archive job sends can never disagree. The parser is a parameter for tests.
+/// It runs ConversationParser, as the voice step does. The parser is a parameter for tests.
 enum VaultReport {
     /// What one file parsed to: counts and problem codes, no content.
     struct Summary {

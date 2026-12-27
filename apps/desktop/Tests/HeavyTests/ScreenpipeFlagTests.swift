@@ -27,8 +27,7 @@ struct ScreenpipeFlagTests {
 @Suite("Status (live)", .tags(.heavy, .status), .timeLimit(.minutes(2)), .quietLog, .enabled(if: ProcessInfo.processInfo.environment["LEARNER_HEAVY"] == "1"),
        .enabled(if: !Live.ci, Live.notOnCI))
 struct LiveStatusTests {
-    @Test func screenpipeAndTheServerAnswerAndProblemsAreNamed() {
+    @Test func screenpipeAnswers() {
         #expect(StatusProbe.screenpipe() != .stopped("port 3030 closed"))
-        #expect(HTTPProbe.get(StatusProbe.serverHealthURL, timeout: 10).status == 200)
     }
 }

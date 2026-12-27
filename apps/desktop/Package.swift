@@ -1,8 +1,8 @@
 // swift-tools-version:6.0
-// Learner Desktop: the menu-bar app (one executable target) and its three test lanes.
-//   LightTests   fixtures only, whole lane under 1 minute        (pre-commit)
-//   MediumTests  real child processes and local stand-ins, 1-3 min (pre-push)
-//   HeavyTests   the live machine: screenpipe, ai-vault, server, 3+ min (pre-push)
+// The Learner app's macOS helper (one executable target) and its three test lanes.
+//   LightTests   fixtures only, whole lane under 1 minute          (CI)
+//   MediumTests  real child processes and local stand-ins, 1-3 min (CI)
+//   HeavyTests   the live machine: screenpipe, ai-vault, 3+ min    (by hand)
 // scripts/test.sh runs a lane: scripts/test.sh light|medium|heavy|all
 // Voice ID links sherpa-onnx statically from local binaries: run scripts/fetch-voice-id.sh once.
 import PackageDescription
@@ -28,7 +28,7 @@ let package = Package(
             name: "LearnerDesktop",
             dependencies: ["ObjCCatch", "SherpaOnnx"],
             path: "menu-bar-app",
-            exclude: ["com.benpollack.learner-desktop.plist", "learner-desktop", "Learner Desktop.app", "Models"],
+            exclude: ["Models"],
             swiftSettings: [.swiftLanguageMode(.v6)],
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),

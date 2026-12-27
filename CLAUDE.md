@@ -4,7 +4,7 @@ The Learning app on its own: a Bun workspace with no dependency on the host it
 was extracted from. `MIGRATION-LOG.md` says what came over and what did not.
 
 One Pikku project, rooted here (`pikku.config.json`): the server, its web app and
-its clients. The macOS client lives beside it in `apps/desktop`, outside the Bun
+its clients. The desktop app is `apps/web/src-tauri` (Tauri); its macOS helper is `apps/desktop` (Swift), outside the Bun
 workspace and Pikku's codegen, with its own rules (`apps/desktop/CLAUDE.md`).
 
 ## Layout
@@ -17,7 +17,7 @@ workspace and Pikku's codegen, with its own rules (`apps/desktop/CLAUDE.md`).
 | `packages/functions` | The backend on Pikku (the only runtime), in the Pikku starter layout: `pikkuFunc` / `pikkuSessionlessFunc` / `pikkuWorkflowFunc` in `src/functions`, wired by hand in `src/wirings/*.wiring.ts` (HTTP routes, queues, schedules, scopes and middleware); `/rpc/:name` is Pikku's own scaffold. `src/config.ts`, `src/services.ts` and `src/lifecycle.ts` are all a process has of its own: Pikku (`pikku dev`, `pikku serve`, the standalone build) is the entry point. |
 | `apps/web` | Vite + React + Tailwind Learner UI. |
 | `apps/web/src-tauri` | The Learner app for macOS and Linux: `apps/web` packaged by Pikku in a Tauri window, with a Rust core and a first-run setup wizard (its README). `bun run e2e:desktop` drives it. |
-| `apps/desktop` | learner-desktop's Swift menu-bar app, as it was in its own repo (its hooks and CI workflow are inert here). |
+| `apps/desktop` | The Swift helper the app starts on macOS: coaching, Pavlok, screenpipe, chat export; built and tested by `.github/workflows/mac-native.yml`. |
 | `clients/hook` | Claude/Codex native hook (`src/index.ts`). |
 | `clients/uploader` | `learner-upload`: tails a remote machine's Claude/Codex transcripts into `uploadTranscript` (device key). Durable + self-healing; see its README. |
 | `db` | `postgres/` (every migration) and `tables.ts` (what Pikku cannot derive from it). |

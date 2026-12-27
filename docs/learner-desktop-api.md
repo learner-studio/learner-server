@@ -26,9 +26,7 @@ repository. The app talks to the server only over **HTTPS RPC with a per-device 
 - Health: `GET https://dev.biztoolz.app/learner-api/api/health` → 200
 - The schema source of truth is `packages/contract/src/rpc.ts`.
   The generated JSON Schema is `packages/contract/contract.json`
-  (`bun run contract:json`). The macOS app keeps its own copy in `apps/desktop/contract/`
-  (`PINNED_COMMIT` names the commit it was taken from), and its `ContractTests` check
-  what the app sends and reads against that copy.
+  (`bun run contract:json`).
 - Body limit: 20 MB at nginx. Keep each request under 4 MB; that is already
   the `uploadTranscript` cap.
 
