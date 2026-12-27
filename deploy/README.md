@@ -77,6 +77,63 @@ curl -s -X POST https://dev.biztoolz.app/learner-api/rpc/getLearningFeedbackCata
   -H @<(sed -n 's/^LEARNER_API_KEY=/x-api-key: /p' /etc/learner/agent-key.env) -d '{"data":{}}'
 ```
 
+## Release-candidate server
+
+A second, blank Learner on the same machine, for the candidate app **Learner RC**
+([docs/mac-release.md](../docs/mac-release.md), "Dev and release candidate") to pair
+with. It runs the release binary built from the checkout the command is run in, not
+`pikku dev`, so the candidate is tried against what ships, on empty data. Run as root:
+
+```bash
+bun run rc:server up --public-url https://<host>/learner-rc-api   # build, install, migrate, start; later runs need no flag
+bun run rc:server status         # units, health, every table that holds a row
+bun run rc:server reset          # drop and recreate its database, empty its files: blank again
+bun run rc:server approve CODE   # let the device that shows CODE pair
+bun run rc:server down           # stop it; the database and files stay
+```
+
+Everything it has is its own (`scripts/rc-server.ts`); nothing of the real server is read or written:
+
+| What | Where |
+|---|---|
+| Units | `learner-rc-api` (127.0.0.1:3012, `--port` changes it), `learner-rc-worker` (`deploy/systemd/learner-rc-*.service`) |
+| Release | `/opt/learner-rc` |
+| Database | role and database `learner_rc`; the role may hold 24 connections |
+| Settings | `/etc/learner/rc.env` (mode 600): the database URL, port, secret, switches |
+| Admin key | `/etc/learner/rc-agent-key.env` (mode 600) |
+| Files | `/var/lib/learner-rc` (its home, uploads), `/run/learner-rc` |
+| nginx | `/etc/learner/rc-nginx.conf`: the machine routes of `deploy/nginx/learner-api.conf` under the public URL's path |
+
+`reset`, like every command, refuses a `DATABASE_URL` in `rc.env` that is not `learner_rc` on this
+machine, before anything stops. A blank database still holds the migration ledger, the seeded
+curriculum, and the admin with one key.
+
+Off by default: schedules, GrowthBook, Langfuse, the embedding model, and every model call
+(`CLAUDE_CLI_BIN`, `CODEX_CLI_BIN` and `AGY_CLI_BIN` are `/bin/false`, and its home is empty, so it
+reads no transcript of the machine and spends nothing). A value you change in `rc.env` is kept by
+the next `up`.
+
+**nginx, once.** Back up the site file, include `/etc/learner/rc-nginx.conf` in the TLS server block
+beside the real server's include, then `nginx -t && systemctl reload nginx`.
+`curl -s https://<host>/learner-rc-api/api/health` then answers.
+
+**The address** a client is given is `https://<host>/learner-rc-api`: the same host as the real
+server, another path. Give Learner RC that address when it asks for its server.
+
+**Approving a pairing.** The candidate has no web app on that host and no browser sign-in: the web
+app's routes are fixed at `<origin>/learner/`, which the real server holds there. The admin is
+whoever is root on the server. Learner RC shows a code (ignore the link beside it, which names the
+server's loopback address); on the server run `bun run rc:server approve CODE`.
+
+**The hook on the Mac** reaches the candidate only through `~/.claude/learning-hook-rc.json`
+(`clients/hook/README.md`), written when Learner RC pairs:
+
+```json
+{ "serverUrl": "https://<host>/learner-rc-api", "keyFile": "/path/to/key.env" }
+```
+
+`keyFile` holds `LEARNER_API_KEY=…`, the device's key; `keyCommand` (an argv that prints the key) may stand in for it.
+
 ## Antigravity CLI native Learning hooks
 
 On newdev, run this once as the user who starts interactive AGY, after

@@ -33,6 +33,7 @@
     "notarize:mac": "bun scripts/mac/notarize.ts",
     "release:mac": "bun scripts/mac/release.ts",
     "rc:refresh": "bun scripts/mac/rc-refresh.ts",
+    "rc:server": "bun scripts/rc-server.ts",
     "hook:target": "bun --no-env-file clients/hook/src/target.ts"
   },
   "dependencies": {
