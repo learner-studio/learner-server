@@ -5,7 +5,7 @@ import type { LearningCurriculumStore } from '../../services/learning-curriculum
 import type { Logger } from '../../runtime/types.js'
 import type { LearningVectorTurnService } from '../../services/learning-vector-turn-service.js'
 import { readRecentLiveFeedback } from './learning-feedback-history.js'
-import { decideTurnInjection, NO_INTERVENTION_CONTEXT, recordProbeFailOpen, TURN_DECISION_COLUMNS, type TurnDecision } from './learning-intervention-policy.js'
+import { decideTurnInjection, drawGuidanceVariant, NO_INTERVENTION_CONTEXT, recordProbeFailOpen, TURN_DECISION_COLUMNS, type TurnDecision } from './learning-intervention-policy.js'
 import { LIVE_CATALOG, LIVE_FEEDBACK_INSTRUCTIONS, liveFeedbackPolicy, validateLiveFeedbackMessage, type BeginLearningFeedbackTurnInput, type SubmitLearningTurnFeedbackInput } from './learning-live-feedback.js'
 import { LIVE, type LiveCatalog } from './learning-live-catalog.js'
 import { prerequisitePolicy } from './learning-prerequisite-selection.js'
@@ -79,9 +79,10 @@ export async function submitLiveTurnFeedback(services: LiveTurnServices, userId:
       const graphs = await services.learningCurriculumStore.listGraphs()
       const projection = await services.learningVectorTurns.lookupAssessments(userId, graphs)
       const spacedRepetition = settings.spacedRepetition ? { hops: settings.reviewHops, now, history: await readReviewHistory(metaDbQuery, userId, now) } : null
+      const variant = drawGuidanceVariant(settings, input)
       const teaching = taskTeachingContext({ ids: input.matches.map((match) => match.conceptId), catalog: [...catalog.concepts], assessments: projection.assessments, suppressed, gaps, edges: graphs.flatMap((graph) => graph.edges), foundationFirst: row.foundation_first, prerequisites: prerequisitePolicy(settings), spacedRepetition, heldOut: new Set(heldOut ?? LIVE_HELD_OUT), probe: settings.blindProbes ? { turnId: input.turnId, rate: settings.probeRate, hops: settings.probeHops } : null })
       experimentId = projection.experimentId
-      decision = await decideTurnInjection(metaDbQuery, { userId, sessionId: input.sessionId, turnId: input.turnId }, teaching.conceptIds.length > 0, settings.injectionRate, teaching.reviewConceptId, settings.randomizedInjection, teaching.probe, teaching.conceptIds, teaching.context)
+      decision = await decideTurnInjection(metaDbQuery, { userId, sessionId: input.sessionId, turnId: input.turnId }, teaching.conceptIds.length > 0, settings.injectionRate, teaching.reviewConceptId, settings.randomizedInjection, teaching.probe, teaching.conceptIds, teaching.context, variant)
     }
     // A turn injected before the guidance text was stored (migration 0038) replays as no intervention.
     const guidance = decision.injected && decision.context !== null ? { decision: 'influence' as const, context: decision.context, conceptIds: decision.conceptIds } : { decision: 'no_context' as const, context: NO_INTERVENTION_CONTEXT, conceptIds: [] }

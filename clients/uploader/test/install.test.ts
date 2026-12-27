@@ -10,11 +10,10 @@ test('a machine name becomes a client id the server takes', () => {
   for (const name of ['Ada\'s MacBook-Pro.local', 'ci-runner', '---', 'x'.repeat(80)]) expect(DesktopClientId.safeParse(defaultClientId(name)).success).toBe(true)
 })
 
-test('the shipped unit and agent get this machine\'s bun and checkout, and no placeholder is left', () => {
+test('the shipped unit and agent run what they are given, and no placeholder is left', () => {
   for (const name of ['learner-uploader.service', 'app.learner.uploader.plist']) {
-    const made = serviceFile(readFileSync(join(import.meta.dir, '../deploy', name), 'utf8'), '/opt/bun', '/src/learner')
-    expect(made).toContain('/src/learner/clients/uploader/src/index.ts')
-    expect(made).toContain('/opt/bun')
-    expect(made).not.toMatch(/\b(BUN|REPO)\b/)
+    const made = serviceFile(readFileSync(join(import.meta.dir, '../src/deploy', name), 'utf8'), ['/home/a b/learner-setup', 'uploader'])
+    expect(made).toContain(name.endsWith('.plist') ? '<string>/home/a b/learner-setup</string>\n    <string>uploader</string>\n    <string>--watch</string>' : 'ExecStart="/home/a b/learner-setup" uploader --watch')
+    expect(made).not.toContain('PROGRAM')
   }
 })
