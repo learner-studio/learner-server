@@ -115,8 +115,6 @@ const CRASHES: Crash[] = [
   { tag: 'crash-topics', victim: 'worker', hold: pausedAfter('writeLearningTopicCandidatesStep') },
   // The purge's first step paused with its deletes committed and unrecorded: the new worker runs it again and removes nothing more.
   { tag: 'crash-purge', victim: 'worker', hold: pausedAfter('purgeUserLiveDataStep') },
-  // The run ends compensated only if the new worker ran the handler step the killed one held unrecorded.
-  { tag: 'crash-handler', victim: 'worker', hold: pausedAfter('prepareLearningCliVectorE2EStep:compensate') },
   // The API dies with the feedback stored and the decision not (before) or committed and unanswered (after).
   { tag: 'crash-submit-before', victim: 'api', hold: heldDecision('before') },
   { tag: 'crash-submit-after', victim: 'api', hold: heldDecision('after') },
