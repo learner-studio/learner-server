@@ -1,5 +1,7 @@
 # The downloads a new user needs, so nobody needs a checkout: the server, `learner-setup` and the app, with SHA256SUMS.
 # A tag `v<version>` (the root package.json's version, the one number of all three) publishes them as a GitHub Release.
+# The Mac app is not among them: it is built and checked here unsigned, as the artifact `learner-mac`, and the owner's
+# Mac signs it, has Apple notarize it and adds its disk image to the Release (`bun run release:mac`, docs/mac-release.md).
 # A manual run only builds and checks them, as the workflow artifact `release`, unless `publish` is ticked.
 # scripts/fetch-release.ts is the other end: it downloads and verifies the server.
 name: release
@@ -206,21 +208,39 @@ jobs:
       - run: |
           rm -rf apps/web/src-tauri/target/release/bundle
           apps/web/src-tauri/scripts/bundle.sh
-      # The bundled copy is run too: signing the bundle signs it again, and a signature can take away what Bun needs.
-      - name: Collect the disk image
+      # As in rc.yml. The Mac signs the app and makes the final disk image itself, so the artifact is the zipped app;
+      # the disk image built here is only what the check below opens, and it is not published.
+      - name: Collect the app, with its commit and checksum
         if: runner.os == 'macOS'
         run: |
-          mkdir out && cp apps/web/src-tauri/target/release/bundle/dmg/*.dmg "out/$NAME.dmg"
-          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "out/$NAME.dmg"
-          app="$RUNNER_TEMP/dmg/Learner.app"
+          set -euo pipefail
+          bundle=apps/web/src-tauri/target/release/bundle
+          apps=("$bundle"/macos/*.app); dmgs=("$bundle"/dmg/*.dmg)
+          [ "${#apps[@]}" = 1 ] && [ "${#dmgs[@]}" = 1 ] || { echo "::error::expected one app and one disk image, found ${#apps[@]} and ${#dmgs[@]}"; exit 1; }
+          app="${apps[0]}"
           "$app/Contents/MacOS/learner-setup" --help | head -1
           codesign --verify --strict "$app/Contents/Helpers/LearnerNative.app"
-          lipo -archs "$app/Contents/Helpers/LearnerNative.app/Contents/MacOS/learner-native"
-          hdiutil detach "$RUNNER_TEMP/dmg"
+          version=$(jq -r .version package.json)
+          file="learner-$version-${GITHUB_SHA::7}.zip"
+          mkdir mac && ditto -c -k --keepParent "$app" "mac/$file"
+          jq -n --arg commit "$GITHUB_SHA" --arg version "$version" --arg file "$file" \
+            --arg sha256 "$(shasum -a 256 "mac/$file" | cut -d' ' -f1)" --arg channel release \
+            '{commit: $commit, version: $version, file: $file, sha256: $sha256, channel: $channel}' > mac/manifest.json
+          cat mac/manifest.json >> "$GITHUB_STEP_SUMMARY"
+          echo "DMG=${dmgs[0]}" >> "$GITHUB_ENV"
       - name: The app starts from the disk image and pairs
         if: runner.os == 'macOS'
         timeout-minutes: 5
-        run: bun apps/web/src-tauri/scripts/smoke-mac.ts "out/$NAME.dmg" "$RUNNER_TEMP/smoke"
+        run: bun apps/web/src-tauri/scripts/smoke-mac.ts "$DMG" "$RUNNER_TEMP/smoke"
+      # Only an app that passed is there to sign. Kept as long as a candidate: the Mac's step comes after the Release.
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: learner-mac
+          path: mac/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       - name: Collect the package
         if: runner.os == 'Linux'
         run: |
@@ -228,6 +248,7 @@ jobs:
           dpkg-deb -x "out/$NAME.deb" "$RUNNER_TEMP/deb"
           "$RUNNER_TEMP/deb/usr/bin/learner-setup" --help | head -1
       - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
         with:
           name: app-${{ matrix.platform }}
           path: out/
@@ -235,6 +256,7 @@ jobs:
           retention-days: 7
 
   # All of it in one place, as a user would download it; scripts/fetch-release.ts gets the server from there.
+  # All but the Mac app: `learner-mac` is left out by name, so nothing unsigned is published.
   release:
     needs: [version, server, setup, app]
     runs-on: ubuntu-24.04
@@ -249,7 +271,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: release
-          pattern: '{learner-*,app-*}'
+          pattern: '{learner-server-*,learner-setup,app-*}'
           merge-multiple: true
       - name: Every asset is there; write SHA256SUMS
         working-directory: release
@@ -257,8 +279,9 @@ jobs:
           sha256sum -- \
             learner-server-{linux-x64,linux-arm64,darwin-arm64}.tar.gz \
             learner-setup-{darwin-arm64,linux-x64,linux-arm64} \
-            "Learner-$VERSION-arm64.dmg" "Learner-$VERSION-"{x64,arm64}.deb | tee ../SHA256SUMS
+            "Learner-$VERSION-"{x64,arm64}.deb | tee ../SHA256SUMS
           mv ../SHA256SUMS .
+          if ls | grep -Eq '\.(dmg|zip)$|^manifest\.json$'; then echo "::error::the unsigned Mac app is among the files to publish"; exit 1; fi
       - name: fetchRelease gets the server from these files
         run: |
           python3 -m http.server 8000 --bind 127.0.0.1 --directory release & server=$!
@@ -288,7 +311,10 @@ jobs:
           name: release
           path: release
       # `gh` uploads to a draft and publishes last, and it refuses a version that is already published.
-      - run: gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Learner $VERSION" --generate-notes release/*
+      # The note comes before the generated ones. It stays true after the Mac has added the disk image.
+      - run: |
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Learner $VERSION" --generate-notes \
+            --notes "The Mac app, \`Learner-$VERSION-arm64.dmg\`, is signed and notarized on the owner's Mac and added afterwards: while it is not among the files below, this release has no Mac app." release/*
         env:
           VERSION: ${{ needs.version.outputs.version }}
           GH_TOKEN: ${{ github.token }}
