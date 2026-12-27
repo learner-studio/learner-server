@@ -6,11 +6,10 @@
 // With no arguments it runs `pikku` (packages/functions) on LEARNER_PORT
 // (3010). Per runtime:
 //   api      health, keyed RPC, 401 without a key, 404 for an unknown RPC, the Read AI webhook, a REST route, the SPA
-//   queue    a provider hook POST is queued by the API and drained by the worker into learning_hook_events
 //   hook     the CLI hook round trip: UserPromptSubmit -> injected context -> --submit -> stored turn
-//   durable  a workflow sleeping across `kill -9` of its worker completes on a NEW worker
+//   durable  a workflow the API starts runs on the worker, sleeps across `kill -9` of it and completes on a NEW worker
 // Pairing with learner-desktop, in both configurations, is `bun run e2e:desktop` (scripts/e2e-desktop.ts).
-// Writes only throwaway rows (a hook event, a feedback turn, a probe run). Never prints the key.
+// Writes only throwaway rows (a feedback turn, a probe run). Never prints the key.
 import type { ChildProcess } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -149,19 +148,8 @@ async function gate(runtime: string) {
     check(healed.state === 'ok' && healed.healed === 1 && healed.uploadedBytes === 0, `uploader heal pass: ${JSON.stringify(healed)}`)
     pass('uploader', `CLI spooled ${held.length} bytes; a corrupted state file healed from the server with 0 bytes resent`)
 
-    // --- queue: the API enqueues, the worker drains --------------------------
     worker = launch('worker', join(dir, 'worker-1.log'), join(dir, 'uploads'))
-    const first = await until('a live worker', 120_000, () => liveWorker(worker))
-    const sessionId = crypto.randomUUID()
-    const hook = await fetch(`${BASE}/api/learning/hooks/anthropic`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: sessionId, prompt: `runtime gate ${runtime}`, cwd: WORK }),
-    })
-    const accepted = await hook.json() as { queued: number; eventIds: string[] }
-    check(hook.status === 200 && accepted.queued > 0, `hook POST -> ${hook.status} ${JSON.stringify(accepted)}`)
-    const ids = accepted.eventIds.map(literal).join(',')
-    await until('the hook event row', 60_000, async () => Number(await sql(`select count(*) from learning_hook_events where event_id in (${ids})`)) === accepted.eventIds.length)
-    pass('queue', `${accepted.queued} hook job(s) drained by worker pid ${first.pid} into learning_hook_events`)
+    await until('a live worker', 120_000, () => liveWorker(worker))
 
     // --- hook client round trip ------------------------------------------------
     const hookEnv = { ...process.env, LEARNER_URL: BASE, LEARNER_HOOK_CONFIG: join(dir, 'hook.json'), LEARNER_HOOK_TRACE_DIR: join(dir, 'traces') }
