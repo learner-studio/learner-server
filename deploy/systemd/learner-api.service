@@ -2,8 +2,8 @@
 #   install -m 644 deploy/systemd/learner-api.service /etc/systemd/system/ && systemctl daemon-reload
 [Unit]
 Description=Learner API (RPC, REST, auth, web app) on 127.0.0.1:3010
-After=network.target postgresql.service learner-hindsight.service
-Wants=postgresql.service learner-hindsight.service
+After=network.target postgresql.service
+Wants=postgresql.service
 StartLimitIntervalSec=300
 StartLimitBurst=5
 

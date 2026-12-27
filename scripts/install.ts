@@ -19,7 +19,7 @@
  *
  *   <release>/install server --admin-email EMAIL [--run-as USER] [--port N] [--public-url URL] [--web-url URL]
  *             [--database-url-file FILE] [--schedules on|off] [--gate-key]
- *             [--without-growthbook] [--without-hindsight] (remembered; --with-growthbook, --with-hindsight undo it) [--check | --dry-run]
+ *             [--without-growthbook] [--without-embeddings] (remembered; --with-growthbook, --with-embeddings undo it) [--check | --dry-run]
  *   /opt/learner/current/install approve CODE [--yes]
  *   /opt/learner/current/install mint-api-key ...      (packages/functions/scripts/mint-api-key.ts)
  *

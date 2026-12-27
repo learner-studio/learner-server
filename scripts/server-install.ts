@@ -5,7 +5,7 @@
  * What it owns: /etc/learner/{db,learner,agent-key}.env, /opt/learner/<version> and its `current` link, the units
  * learner-api and learner-worker, and, unless a database URL is given, the Postgres role and database `learner`.
  * It never replaces units it did not write (the dev box runs Learner from a checkout: `bun run deploy`).
- * The parts beside it (Hindsight, GrowthBook) are scripts/components/, run once the server is healthy.
+ * The parts beside it (the embedding model, GrowthBook) are scripts/components/, run once the server is healthy.
  * Until a new version or new settings are healthy, any failure or signal puts the old ones back (applyServer).
  * No secret is printed or put in an argument list.
  */
@@ -25,6 +25,8 @@ const DB_ENV = `${ETC}/db.env`, KEY_FILE = `${ETC}/agent-key.env`
 const OPT = '/opt/learner', CURRENT = `${OPT}/current`
 const GATE_KEY = '/etc/nginx/learner-gate-key.conf'
 const UNITS = ['learner-api', 'learner-worker'] as const
+/** The database this installer made, on this machine's Postgres. */
+const OURS = /^postgres:\/\/learner:[^@]*@127\.0\.0\.1:5432\/learner$/
 
 export interface ServerFlags {
   adminEmail?: string; runAs?: string; port?: number; apiUrl?: string; webUrl?: string; databaseUrlFile?: string
@@ -117,6 +119,16 @@ export async function connects(url: string) {
   } finally { await client.end().catch(() => {}) }
 }
 
+/** Vector search (pgvector) in the database of `url`, which the vector table needs. `add`: as that role, which may where it is a superuser or the extension is trusted. */
+export async function vector(url: string, add = false) {
+  const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 })
+  try {
+    await client.connect()
+    if (add) await client.query('CREATE EXTENSION IF NOT EXISTS vector').catch((error: Error) => { throw new Error(`the database has no vector search (pgvector), and its role may not add it (${error.message}): as its administrator, run CREATE EXTENSION vector in it`) })
+    return (await client.query("SELECT 1 FROM pg_extension WHERE extname = 'vector'")).rowCount === 1
+  } finally { await client.end().catch(() => {}) }
+}
+
 const unitPort = () => text(unitPath('learner-api')).match(/^Environment=PORT=(\d+)$/m)?.[1]
 /** What this machine lacks for a server; empty when it can have one. Reads only. */
 export async function serverProblems(flags: Pick<ServerFlags, 'databaseUrlFile' | 'port' | 'without'>, release: string): Promise<string[]> {
@@ -125,11 +137,14 @@ export async function serverProblems(flags: Pick<ServerFlags, 'databaseUrlFile' 
   for (const unit of UNITS) if (existsSync(unitPath(unit)) && !readFileSync(unitPath(unit), 'utf8').startsWith(MARK)) problems.push(`${unitPath(unit)} was not written by this installer: this machine already runs Learner another way (a checkout is updated with \`bun run deploy\`)`)
   if (process.getuid?.() !== 0) problems.push('run it as root (sudo)')
   else if (flags.databaseUrlFile) { if (!parseEnv(readFileSync(flags.databaseUrlFile, 'utf8')).DATABASE_URL) problems.push(`${flags.databaseUrlFile} has no DATABASE_URL= line`) }
-  else if (!envFile(DB_ENV).DATABASE_URL) {
-    const v = psql('SHOW server_version_num')
-    if (v.code !== 0) problems.push('Postgres 17 is not running here: install it (Debian 13: apt install postgresql), or name a database with --database-url-file')
-    else if (Number(v.out) < 170000) problems.push(`Postgres ${Math.floor(Number(v.out) / 10000)} is too old: Learner needs 17`)
-    else if (psql("SELECT 1 FROM pg_roles WHERE rolname = 'learner'").out) problems.push(`Postgres already has a role \`learner\`, but ${DB_ENV} does not exist: name that database with --database-url-file`)
+  else {
+    const url = envFile(DB_ENV).DATABASE_URL, v = psql('SHOW server_version_num')
+    if (!url) {
+      if (v.code !== 0) problems.push('Postgres 17 is not running here: install it (Debian 13: apt install postgresql postgresql-17-pgvector), or name a database with --database-url-file')
+      else if (Number(v.out) < 170000) problems.push(`Postgres ${Math.floor(Number(v.out) / 10000)} is too old: Learner needs 17`)
+      else if (psql("SELECT 1 FROM pg_roles WHERE rolname = 'learner'").out) problems.push(`Postgres already has a role \`learner\`, but ${DB_ENV} does not exist: name that database with --database-url-file`)
+    }
+    if (v.code === 0 && (!url || OURS.test(url)) && !psql("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'").out) problems.push('the Postgres here has no vector search, which Learner keeps its vectors with: install pgvector (Debian 13: apt install postgresql-17-pgvector)')
   }
   const port = String(flags.port ?? envFile(SETTINGS).LEARNER_PORT ?? 3010)
   if (!(unitPort() === port && active('learner-api')) && !(await portFree(Number(port)))) problems.push(`port ${port} is taken by another program (ss -ltnp 'sport = :${port}' names it): stop that, or choose another --port`)
@@ -166,25 +181,28 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
 
   const core: Step[] = [
     {
-      title: flags.databaseUrlFile ? `database: the one ${flags.databaseUrlFile} names, kept in ${DB_ENV}` : `database: Postgres role and database \`learner\`, its URL in ${DB_ENV}`,
+      title: flags.databaseUrlFile ? `database: the one ${flags.databaseUrlFile} names, kept in ${DB_ENV}` : `database: Postgres role and database \`learner\` with vector search (pgvector), its URL in ${DB_ENV}`,
       ok: async () => {
         const url = databaseUrl()
         if (!url || (flags.databaseUrlFile && parseEnv(readFileSync(flags.databaseUrlFile, 'utf8')).DATABASE_URL !== url)) return false
-        return connects(url)
+        return (await connects(url)) && vector(url)
       },
       run: async () => {
         mkdirSync(ETC, { recursive: true, mode: 0o755 })
         if (flags.databaseUrlFile) {
           const url = parseEnv(readFileSync(flags.databaseUrlFile, 'utf8')).DATABASE_URL!
           await connects(url)
+          await vector(url, true)
           return writeSecret(DB_ENV, `DATABASE_URL=${url}\n`)
         }
         // The file first: a run cut short after it finds the password there and finishes with it.
         if (!databaseUrl()) writeSecret(DB_ENV, `DATABASE_URL=postgres://learner:${randomBytes(24).toString('hex')}@127.0.0.1:5432/learner\n`)
-        const { username, password, pathname } = new URL(databaseUrl()!)
-        if (username !== 'learner' || pathname !== '/learner') throw new Error(`the database in ${DB_ENV} does not answer`)
+        // One that a run before was given: it answers, and lacks only vector search.
+        if (!OURS.test(databaseUrl()!)) { await vector(databaseUrl()!, true); return }
+        const { password } = new URL(databaseUrl()!)
         if (!sqlOk("SELECT 1 FROM pg_roles WHERE rolname = 'learner'")) sqlOk(`CREATE ROLE learner LOGIN PASSWORD '${password.replaceAll("'", "''")}';`)
         if (!sqlOk("SELECT 1 FROM pg_database WHERE datname = 'learner'")) sqlOk("CREATE DATABASE learner OWNER learner ENCODING 'UTF8' TEMPLATE template0;")
+        sqlOk('CREATE EXTENSION IF NOT EXISTS vector', 'learner')
       },
     },
     {

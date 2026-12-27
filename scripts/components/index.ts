@@ -6,10 +6,9 @@
  * A part that fails leaves the server running and does not stop the parts after it; the install then exits non-zero.
  */
 import type { Step } from '../steps.js'
+import { embeddings } from './embeddings.js'
 import { growthbook } from './growthbook.js'
 import { growthbookMac } from './growthbook-macos.js'
-import { hindsight } from './hindsight.js'
-import { hindsightMac } from './hindsight-macos.js'
 
 export interface ComponentContext {
   /** The installed release (/opt/learner/<version>, on a Mac Application Support/Learner/releases/<version>); what a component `ships` is in it, at its path in the repository. */
@@ -27,7 +26,7 @@ export interface Component {
   without: string
   /** What must be there for it, in one phrase to follow "Needs"; `problems` checks it. */
   needs: string
-  /** A file that is there once it is installed, and that anyone may see: its systemd unit, or its launchd agent. */
+  /** A file that is there once it is installed, and that anyone may see: its systemd unit, its launchd agent, or what it fetched. */
   trace: string
   /** Files and directories of the repository it installs from. */
   ships?: readonly string[]
@@ -45,9 +44,9 @@ export interface Component {
 }
 
 /** A server on Linux, on this machine or over SSH. */
-export const linuxComponents: readonly Component[] = [hindsight, growthbook]
+export const linuxComponents: readonly Component[] = [embeddings, growthbook]
 /** A server on this Mac: the same parts, without Docker and systemd. */
-export const macComponents: readonly Component[] = [hindsightMac, growthbookMac]
+export const macComponents: readonly Component[] = [embeddings, growthbookMac]
 /** What a server on this machine is made of. */
 export const components = process.platform === 'darwin' ? macComponents : linuxComponents
 export const partId = (c: Component) => c.name.toLowerCase()

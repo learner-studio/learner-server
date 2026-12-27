@@ -31,7 +31,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('reactive routing isolates an ar
   let absent = new Set<string>()
   const view: ReactiveVectorView = {
     present: async ids => new Set(ids.filter(id => !absent.has(id))),
-    hits: async (_concepts, ids) => ids.map(id => ({ document_id: id, concept_id: concept, score: 0.9 })),
+    hits: async (_concepts, ids) => ids.map(id => ({ chunk_id: id, concept_id: concept, score: 0.9 })),
   }
   const route = () => routeReactive(vectors, curricula, { query: q, view, userId: user })
   const message = async (id: string, chunkIds: string[], text = '', role = 'user', conversation = 'conversation') => {

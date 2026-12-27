@@ -2,8 +2,8 @@
 #   install -m 644 deploy/systemd/learner-worker.service /etc/systemd/system/ && systemctl daemon-reload
 [Unit]
 Description=Learner worker (queues, workflows, schedules)
-After=network.target postgresql.service learner-hindsight.service
-Wants=postgresql.service learner-hindsight.service
+After=network.target postgresql.service
+Wants=postgresql.service
 StartLimitIntervalSec=300
 StartLimitBurst=5
 
