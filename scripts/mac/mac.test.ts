@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { channels } from '../release/channel.ts'
 import { checkBuild, commitFile, need, workflowName } from './build.ts'
 import { leaks } from './privacy.ts'
-import { checkDataFolder, checkKeyService, installedCommit, keyServices, options, plan } from './rc-refresh.ts'
+import { checkDataFolder, checkKeyService, hookFile, installedCommit, options, plan } from './rc-refresh.ts'
 import { options as releaseOptions } from './release.ts'
 import { order, pickIdentity, programs, rights } from './sign.ts'
 
@@ -156,14 +156,15 @@ describe('refreshing the release candidate', () => {
     expect(installedCommit(app)).toBe(null)
   })
 
-  test('empties the candidate’s own folder and key-store entries and no other', () => {
+  test('empties the candidate’s own folder, key-store entries and hook file and no other', () => {
     const { release, rc } = channels
     expect(rc.name).not.toBe(release.name)
     expect(rc.identifier).toBe(release.identifier + '.rc')
     const home = realpathSync(mkdtempSync(join(folder, 'home-')))
     const support = join(home, 'Library/Application Support')
-    const own = join(support, rc.name)
-    const real = join(support, release.name)
+    const own = join(home, rc.dataFolder)
+    const real = join(home, release.dataFolder)
+    expect([own, real]).toEqual([join(support, 'Learner RC'), join(support, 'Learner')])
     mkdirSync(real, { recursive: true })
     // Nothing there yet is fine.
     expect(checkDataFolder(own, home)).toBe(own)
@@ -176,8 +177,10 @@ describe('refreshing the release candidate', () => {
     mkdirSync(own)
     expect(checkDataFolder(own, home)).toBe(own)
 
-    for (const service of keyServices) expect(checkKeyService(service)).toBe(service)
-    for (const other of ['learner-server', 'learner-server-pairing', 'learner-server-rc ', ''])
-      expect(() => checkKeyService(other)).toThrow('Only')
+    expect(rc.keyServices).toEqual(['learner-server-rc', 'learner-server-pairing-rc'])
+    for (const service of rc.keyServices) expect(checkKeyService(service)).toBe(service)
+    for (const other of [...release.keyServices, 'learner-server-rc ', '']) expect(() => checkKeyService(other)).toThrow('Only')
+    // Dev's is learning-hook.json.
+    expect(hookFile).toBe('.claude/learning-hook-rc.json')
   })
 })
