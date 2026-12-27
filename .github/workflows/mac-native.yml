@@ -9,7 +9,7 @@ on:
   pull_request:
     paths:
       - 'apps/desktop/**'
-      - 'apps/app/src-tauri/src/native.rs'
+      - 'apps/web/src-tauri/src/native.rs'
       - '.github/workflows/mac-native.yml'
 
 permissions:
@@ -82,7 +82,7 @@ jobs:
           echo '{"cmd":"quit"}' | LEARNER_DATA_DIR="$RUNNER_TEMP/helper-data" \
             "$RUNNER_TEMP/helper/LearnerNative.app/Contents/MacOS/learner-native" helper | tee "$RUNNER_TEMP/helper.out"
           grep -q '"event":"ready"' "$RUNNER_TEMP/helper.out"
-      # The other end of the protocol: the Learner app (apps/app) with this helper.
+      # The other end of the protocol: the Learner app (apps/web/src-tauri) with this helper.
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.5.0
@@ -91,21 +91,23 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            apps/app/src-tauri/target
-          key: mac-native-cargo-${{ hashFiles('apps/app/src-tauri/Cargo.lock') }}
+            apps/web/src-tauri/target
+          key: mac-native-cargo-${{ hashFiles('apps/web/src-tauri/Cargo.lock') }}
+      - run: bun install --frozen-lockfile && bun run --cwd apps/web build
+        working-directory: .
       - name: The app's own code starts the helper, reads its state and stops it
-        working-directory: apps/app/src-tauri
+        working-directory: apps/web/src-tauri
         run: |
           export LEARNER_DATA_DIR="$RUNNER_TEMP/supervised-data"
           LEARNER_NATIVE_BIN="$RUNNER_TEMP/helper/LearnerNative.app/Contents/MacOS/learner-native" \
             cargo test --locked the_real_helper -- --ignored --nocapture | tee "$RUNNER_TEMP/real.out"
           grep -q '1 passed' "$RUNNER_TEMP/real.out"
       - name: Learner.app with the helper inside starts it, and the helper ends with the app
-        working-directory: apps/app
+        working-directory: apps/web/src-tauri
         run: |
           scripts/bundle.sh --bundles app --config \
             "{\"bundle\":{\"macOS\":{\"files\":{\"Helpers/LearnerNative.app\":\"$RUNNER_TEMP/helper/LearnerNative.app\"}}}}"
-          app="$PWD/src-tauri/target/release/bundle/macos/Learner.app"
+          app="$PWD/target/release/bundle/macos/Learner.app"
           codesign --verify --deep --strict "$app"
           files="$HOME/Library/Application Support/Learner"
           mkdir -p "$files"
