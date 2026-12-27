@@ -1,5 +1,5 @@
 // The window: shows the worker's View (polled) and sends three requests back.
-// Every element the e2e runner reads has a stable id or data attribute (linux/README.md).
+// Every element the e2e runner reads has a stable id or data attribute (apps/app/README.md).
 const { invoke } = window.__TAURI__.core
 const $ = (id) => document.getElementById(id)
 let filled = false

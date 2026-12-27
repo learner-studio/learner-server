@@ -1,5 +1,5 @@
 //! learner-server over HTTP: `POST ${apiUrl}/rpc/<name>` with body `{"data": input}` and the
-//! device key in `x-api-key` (contract/desktop.ts), as the Swift app's LearnerRPC.
+//! device key in `x-api-key` (packages/contract/src/learning/desktop.ts), as the Swift app's LearnerRPC.
 
 use serde_json::{json, Value};
 use std::time::Duration;

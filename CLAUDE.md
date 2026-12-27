@@ -16,6 +16,7 @@ workspace and Pikku's codegen, with its own rules (`apps/desktop/CLAUDE.md`).
 | `packages/llm` | LLM providers, CLI harness, Langfuse transport. |
 | `packages/functions` | The backend on Pikku (the only runtime), in the Pikku starter layout: `pikkuFunc` / `pikkuSessionlessFunc` / `pikkuWorkflowFunc` in `src/functions`, wired by hand in `src/wirings/*.wiring.ts` (HTTP routes, queues, schedules, scopes and middleware); `/rpc/:name` is Pikku's own scaffold. `src/config.ts`, `src/services.ts` and `src/lifecycle.ts` are all a process has of its own: Pikku (`pikku dev`, `pikku serve`, the standalone build) is the entry point. |
 | `apps/web` | Vite + React + Tailwind Learner UI. |
+| `apps/app` | The Learner app (Tauri v2: Rust core, static UI), outside the Bun workspace. Builds on Linux today; becoming the one app for macOS and Linux, with a first-run setup wizard. `bun run e2e:desktop` drives it. |
 | `apps/desktop` | learner-desktop's Swift menu-bar app, as it was in its own repo (its hooks and CI workflow are inert here). |
 | `clients/hook` | Claude/Codex native hook (`src/index.ts`). |
 | `clients/uploader` | `learner-upload`: tails a remote machine's Claude/Codex transcripts into `uploadTranscript` (device key). Durable + self-healing; see its README. |
@@ -48,7 +49,7 @@ bun run build:release                  # the standalone build: .deploy/standalon
 bun run pikku <command> ...            # any Pikku CLI command, through scripts/pikku.ts (output dir and go inspector pinned); never bunx
 LEARNER_PORT=3019 bun run gate         # api + upload + uploader + queue + hook + kill -9/resume; the dev API holds :3010, and the gate pauses learner-worker while it runs
 DATABASE_URL=postgres://…/<throwaway>_test bun run scenarios   # Pikku scenarios against a server it boots (pikku dev, :3019), then the SIGKILL/SIGTERM crash proof; docs/checks.md "Scenarios"
-bun run e2e:desktop                    # the Linux desktop app (LEARNER_DESKTOP_DIR) paired, headless, against a real API + worker on a throwaway docker Postgres, both configurations; checks 1-9 PASS/FAIL
+bun run e2e:desktop                    # the app in apps/app (Tauri) paired, headless, against a real API + worker on a throwaway docker Postgres, both configurations; checks 1-9 PASS/FAIL
 
 # install (README "Installing it"): install.sh gets Bun, scripts/setup.ts asks and drives scripts/release.ts,
 # scripts/server-install.ts (compiled into the release as `install server`), and the hook's and uploader's install.ts

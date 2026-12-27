@@ -1,11 +1,11 @@
 # Learner Desktop for Linux
 
-The server-facing half of the macOS app (`menu-bar-app/`), in Tauri v2: a Rust core
-(`src-tauri/src`) and a small static web UI (`ui/`, no build step). It talks to
-learner-server as the Swift app does. Its wire shapes are pinned in `linux/contract/`
-(`desktop.ts` and `contract.json` copied from learner-server at `PINNED_COMMIT`): it pairs
-through Better Auth's device authorization, which the macOS app (pinned in the top-level
-`contract/`) does not speak yet.
+The Learner app, in Tauri v2: a Rust core (`src-tauri/src`) and a small static web UI
+(`ui/`, no build step). Today it is the server-facing half of the Swift macOS app
+(`apps/desktop`) and builds on Linux; it is becoming the one Learner app for macOS and
+Linux. Its wire shapes are the repository's own contract (`packages/contract`): the unit
+tests read `packages/contract/contract.json` directly, so there is no copy to keep in step.
+It pairs through Better Auth's device authorization.
 
 | macOS | Linux |
 |---|---|
@@ -47,7 +47,7 @@ and chats (the server dedupes them), and the uploader child dies with the app.
 ## Build and test
 
 ```bash
-cd linux/src-tauri
+cd apps/app/src-tauri
 nice -n 19 cargo build --release -j 6      # target/release/learner-desktop
 nice -n 19 cargo test -j 6                 # the pure logic: pairing, feed cursor, ledger, ...
 ```
@@ -58,7 +58,7 @@ headless also `gnome-keyring dbus-x11 libglib2.0-bin xvfb webkit2gtk-driver` and
 
 ## Driving it headless (the e2e runner's interface)
 
-`linux/scripts/headless.sh <cmd>` runs `<cmd>` in a private D-Bus session with an unlocked
+`apps/app/scripts/headless.sh <cmd>` runs `<cmd>` in a private D-Bus session with an unlocked
 throwaway gnome-keyring under `$HOME` and a virtual display. Run `tauri-driver` inside it;
 the app inherits **tauri-driver's** environment, so set these on tauri-driver:
 

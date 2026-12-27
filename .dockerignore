@@ -6,5 +6,6 @@
 .claude
 .tmp
 apps/desktop
+apps/app
 **/.deploy
 **/.pikku-runtime

@@ -4,7 +4,7 @@
 //! token endpoint until approved, denied or expired -> exchange the device session for the
 //! device's API key -> key into the Secret Service, URL and client id pinned.
 //!
-//! Wire shapes: linux/contract/desktop.ts ("Pairing") at linux/contract/PINNED_COMMIT.
+//! Wire shapes: packages/contract/src/learning/desktop.ts ("Pairing").
 //!
 //! Restart-proof: every in-flight step is saved (`pairing-progress.json`, mode 600; the
 //! approved session's token in the Secret Service) before the call that depends on it, and
@@ -423,7 +423,7 @@ mod tests {
     /// The calls this app makes exist in the pinned contract, with the device-flow paths.
     #[test]
     fn the_pinned_contract_has_every_call() {
-        let c: Value = serde_json::from_str(include_str!("../../contract/contract.json")).unwrap();
+        let c: Value = serde_json::from_str(include_str!("../../../../packages/contract/contract.json")).unwrap();
         for name in [EXCHANGE_RPC, CONFIRM_RPC, "getPairingEndpoints", "recordAppHeartbeat", "getMasteryNotifications", "getBaselineStatus",
                      "recordNotificationFeedback", "archiveConversationDocuments"] {
             assert_eq!(c["rpc"][name]["client"], "desktop", "{name}");
