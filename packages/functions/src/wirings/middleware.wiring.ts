@@ -1,6 +1,6 @@
 import { addGlobalMiddleware, addHTTPMiddleware } from '#pikku/middleware'
 import { defineScope } from '#pikku/scopes'
-import { externalAccess, learnerCallScope, learnerSession } from '../middleware/learner.middleware.js'
+import { appOrigins, externalAccess, learnerCallScope, learnerSession } from '../middleware/learner.middleware.js'
 
 /**
  * The scopes a function may require (auth.ts sessionForUser grants them). A grant satisfies its own scope and every
@@ -24,4 +24,4 @@ defineScope({
 })
 
 addGlobalMiddleware([learnerSession, learnerCallScope])
-addHTTPMiddleware('*', [externalAccess])
+addHTTPMiddleware('*', [appOrigins, externalAccess])

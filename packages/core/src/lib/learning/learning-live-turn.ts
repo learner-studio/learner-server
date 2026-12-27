@@ -37,6 +37,14 @@ export async function beginLiveTurn(userId: string, input: BeginLearningFeedback
   return { turnId: input.turnId, catalogVersion: catalog.version, catalog: input.catalogVersion === catalog.version ? null : [...catalog.concepts], instructions: LIVE_FEEDBACK_INSTRUCTIONS, recentFeedback: await readRecentLiveFeedback(userId, input.sessionId, catalog, now) }
 }
 
+/** The evidence time of each assessment run that has one (migration 0018: the newest message the reading cites, else
+ * the newest in its evidence set), by run id. */
+async function readEvidenceDates(runIds: string[]): Promise<Map<string, string>> {
+  if (!runIds.length) return new Map()
+  const rows = (await metaDbQuery<{ run_id: string; evidence_at: Date }>(`SELECT run_id,evidence_at FROM learning_concept_assessment_evidence_times WHERE run_id=ANY($1::text[]) AND evidence_at IS NOT NULL`, [[...new Set(runIds)]])).rows
+  return new Map(rows.map((row) => [row.run_id, row.evidence_at.toISOString()]))
+}
+
 export type LiveTurnServices = {
   learningVectorTurns: Pick<LearningVectorTurnService, 'lookupAssessments'>
   learningCurriculumStore: Pick<LearningCurriculumStore, 'listGraphs'>
@@ -69,7 +77,7 @@ export async function submitLiveTurnFeedback(services: LiveTurnServices, userId:
   }
   const started = Date.now()
   let settings: LearningPolicySettings | undefined
-  const base = { datasetTag: 'dev1' as const, foundationFirst: row.foundation_first, policyRevision: 'task-teaching-v2' as const, requestId: input.turnId, alerts: [] as string[], alertKey: null }
+  const base = { datasetTag: 'dev1' as const, foundationFirst: row.foundation_first, policyRevision: 'task-teaching-v3' as const, requestId: input.turnId, alerts: [] as string[], alertKey: null }
   try {
     let decision: TurnDecision | null = row.injected === null ? null : row
     let experimentId: string | null = null
@@ -81,7 +89,9 @@ export async function submitLiveTurnFeedback(services: LiveTurnServices, userId:
       const projection = await services.learningVectorTurns.lookupAssessments(userId, graphs)
       const spacedRepetition = settings.spacedRepetition ? { hops: settings.reviewHops, now, history: await readReviewHistory(metaDbQuery, userId, now) } : null
       const variant = drawGuidanceVariant(settings, input)
-      const teaching = taskTeachingContext({ ids: input.matches.map((match) => match.conceptId), catalog: [...catalog.concepts], assessments: projection.assessments, suppressed, gaps, edges: graphs.flatMap((graph) => graph.edges), foundationFirst: row.foundation_first, prerequisites: prerequisitePolicy(settings), spacedRepetition, heldOut: new Set(heldOut ?? LIVE_HELD_OUT), probe: settings.blindProbes ? { turnId: input.turnId, rate: settings.probeRate, hops: settings.probeHops } : null })
+      // The interpretation variant dates each reading by its newest evidence: one read of the side table the receipts fill.
+      const evidenceAt = variant === 'interpretation' ? await readEvidenceDates(projection.assessments.flatMap((a) => a.runId ? [a.runId] : [])) : undefined
+      const teaching = taskTeachingContext({ ids: input.matches.map((match) => match.conceptId), catalog: [...catalog.concepts], assessments: projection.assessments, suppressed, gaps, edges: graphs.flatMap((graph) => graph.edges), foundationFirst: row.foundation_first, prerequisites: prerequisitePolicy(settings), spacedRepetition, heldOut: new Set(heldOut ?? LIVE_HELD_OUT), probe: settings.blindProbes ? { turnId: input.turnId, rate: settings.probeRate, hops: settings.probeHops } : null, variant, evidenceAt })
       experimentId = projection.experimentId
       decision = await decideTurnInjection(metaDbQuery, { userId, sessionId: input.sessionId, turnId: input.turnId }, teaching.conceptIds.length > 0, settings.injectionRate, teaching.reviewConceptId, settings.randomizedInjection, teaching.probe, teaching.conceptIds, teaching.context, variant)
     }

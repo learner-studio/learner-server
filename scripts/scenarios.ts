@@ -85,7 +85,7 @@ const fixture = (args: string[]) => {
   const out = proc.stdout.toString()
   return { ok: proc.exitCode === 0, out: /^seeded (.*)$/m.exec(out)?.[1] ?? out.slice(out.lastIndexOf('failed ')).slice(-3000), err: proc.stderr.toString().slice(-2000) }
 }
-const seed = (kind: 'assessment' | 'drift' | 'stall'): Seeded => {
+const seed = (kind: 'assessment' | 'drift' | 'episode' | 'profile' | 'stall'): Seeded => {
   const r = fixture(['seed', kind])
   if (!r.ok) throw new Error(`seeding ${kind} failed: ${r.out}\n${r.err}`)
   return JSON.parse(r.out)
@@ -94,7 +94,7 @@ const seed = (kind: 'assessment' | 'drift' | 'stall'): Seeded => {
  * A grading case: its run seeded and started, the worker on a fake `codex` answering after `sleepMs` (300 ms on the
  * replacing worker), held once the fake has been called `heldAt` times; then seed.fixture.ts's `check`.
  */
-const graded = (kind: 'assessment' | 'drift', check: string, o: { sleepMs: number; heldAt?: number; group?: 'before' | 'after'; metered?: boolean }) => (): Hold => {
+const graded = (kind: 'assessment' | 'drift' | 'episode' | 'profile', check: string, o: { sleepMs: number; heldAt?: number; group?: 'before' | 'after'; metered?: boolean }) => (): Hold => {
   const s = seed(kind)
   const fake = (ms: number) => fakeCli(WORK, s.fake!.name, s.fake!.answer, ms, o.metered ? { LEARNER_METERED_BACKENDS: 'codex' } : {})
   return { env: fake(o.sleepMs).env, after: fake(300).env, runs: s.runs, held: () => fake(0).calls() >= (o.heldAt ?? 1),
@@ -113,6 +113,8 @@ const CRASHES: Crash[] = [
   }) },
   // The candidates were replaced and the step not recorded: it runs again and leaves the same one row.
   { tag: 'crash-topics', victim: 'worker', hold: pausedAfter('writeLearningTopicCandidatesStep') },
+  // The purge's first step paused with its deletes committed and unrecorded: the new worker runs it again and removes nothing more.
+  { tag: 'crash-purge', victim: 'worker', hold: pausedAfter('purgeUserLiveDataStep') },
   // The run ends compensated only if the new worker ran the handler step the killed one held unrecorded.
   { tag: 'crash-handler', victim: 'worker', hold: pausedAfter('prepareLearningCliVectorE2EStep:compensate') },
   // The API dies with the feedback stored and the decision not (before) or committed and unanswered (after).
@@ -121,6 +123,10 @@ const CRASHES: Crash[] = [
   // A drift regrade killed with the worker (its CLI child lives on: adopted) or with the CLI child too (run again).
   { tag: 'crash-regrade', victim: 'worker', hold: graded('drift', 'regrade', { sleepMs: 2_500 }) },
   { tag: 'crash-regrade-group', victim: 'worker', hold: graded('drift', 'regrade-rerun', { sleepMs: 6_000, group: 'before' }) },
+  // An episode's steering judgment killed with the worker: the live call's result is adopted, one judgment stored.
+  { tag: 'crash-episode', victim: 'worker', hold: graded('episode', 'episode', { sleepMs: 2_500 }) },
+  // A learner profile's one model call killed with the worker: adopted or handed over, one revision published.
+  { tag: 'crash-profile', victim: 'worker', hold: graded('profile', 'profile', { sleepMs: 2_500 }) },
   // Replicate grading: the main call adopted after a SIGKILL, the replicate handed over on a SIGTERM, a control-group
   // stop (the CLI child too) runs the free call again, and a metered backend's killed call is never repeated.
   { tag: 'crash-grading', victim: 'worker', signals: ['SIGKILL'], hold: graded('assessment', 'adopt', { sleepMs: 2_500 }) },
@@ -151,7 +157,7 @@ for (const dir of ['home', 'uploads', 'attempts', 'runtime']) mkdirSync(join(WOR
 // The server's whole configuration: nothing from /etc/learner. HOME is empty, so every transcript root is.
 const ENV: Record<string, string | undefined> = {
   PATH: process.env.PATH, HOME: join(WORK, 'home'), DATABASE_URL: url, LEARNER_PORT: String(PORT), LEARNER_BASE_URL: BASE,
-  BETTER_AUTH_SECRET: randomBytes(24).toString('hex'), LEARNER_ADMIN_EMAILS: `operator@${DOMAIN},otheroperator@${DOMAIN}`,
+  BETTER_AUTH_SECRET: randomBytes(24).toString('hex'), LEARNER_ADMIN_EMAILS: `operator@${DOMAIN},otheroperator@${DOMAIN},leaver@${DOMAIN}`,
   LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNING_LOSSLESS_ARCHIVE_ENABLED: 'true', LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED: 'true',
   LEARNER_TRANSCRIPT_UPLOAD_ROOT: join(WORK, 'uploads'), LEARNER_LLM_ATTEMPT_DIR: join(WORK, 'attempts'), LEARNER_RUNTIME_DIRECTORY: join(WORK, 'runtime'),
   LEARNING_PAUSE_FILE: join(WORK, 'no-pause'), LEARNER_LANGFUSE_ENV_FILE: join(WORK, 'no-langfuse.env'), LEARNER_ATTEMPT_POLL_MS: '100',

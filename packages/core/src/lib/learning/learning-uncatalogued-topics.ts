@@ -15,7 +15,8 @@ export const TOPIC_MERGE_COSINE = 0.85
 
 export const TopicLabel = z.object({ text: z.string(), label: z.string(), mentions: z.number().int(), lastSeenAt: z.string() })
 export type TopicLabel = z.infer<typeof TopicLabel>
-export const TopicOwners = z.object({ owners: z.array(z.object({ userId: z.string(), labels: z.array(TopicLabel) })) })
+/** `readAt` is the database's time just before the labels were read: the write refuses a learner purged since. */
+export const TopicOwners = z.object({ readAt: z.string(), owners: z.array(z.object({ userId: z.string(), labels: z.array(TopicLabel) })) })
 export const TopicCandidate = z.object({ label: z.string(), labels: z.array(z.string()), mentions: z.number().int(), lastSeenAt: z.string() })
 export type TopicCandidate = z.infer<typeof TopicCandidate>
 
@@ -25,6 +26,7 @@ export const normalizeTopicLabel = (label: string) => label.normalize('NFKC').to
 /** Every learner's labels of the window, one entry per normalized text, with the spelling used most. A learner who has
  * candidates and no label left in the window is listed with none, so the write clears them. */
 export async function collectTopicLabels(query: MetaPgQueryFn, userId: string | null, now = new Date()): Promise<z.infer<typeof TopicOwners>> {
+  const readAt = (await query<{ at: Date }>('SELECT clock_timestamp() AS at')).rows[0]!.at.toISOString()
   const rows = (await query<{ user_id: string; label: string | null; submitted_at: Date }>(`
     SELECT t.user_id, u.label, t.submitted_at FROM learning_live_feedback_turns t, jsonb_to_recordset(t.feedback->'uncatalogued') AS u(label text)
       WHERE t.submitted_at >= $2::timestamptz - make_interval(days => $3) AND ($1::text IS NULL OR t.user_id=$1)
@@ -41,7 +43,7 @@ export async function collectTopicLabels(query: MetaPgQueryFn, userId: string | 
     entry.lastSeenAt = new Date(row.submitted_at).toISOString()
   }
   if (userId && !owners.has(userId)) owners.set(userId, new Map())
-  return { owners: [...owners].map(([id, labels]) => ({ userId: id, labels: [...labels]
+  return { readAt, owners: [...owners].map(([id, labels]) => ({ userId: id, labels: [...labels]
     .map(([text, e]) => ({ text, label: [...e.spellings].sort((a, b) => b[1] - a[1])[0]![0], mentions: e.mentions, lastSeenAt: e.lastSeenAt }))
     .sort((a, b) => b.mentions - a.mentions || a.text.localeCompare(b.text, 'en')).slice(0, TOPIC_LABEL_LIMIT) })) }
 }
@@ -68,12 +70,15 @@ export function groupTopicLabels(labels: TopicLabel[], vectors: number[][], thre
   return groups.map(({ vector: _, ...candidate }) => candidate)
 }
 
-/** One statement puts a learner's candidates in place of the old ones, so a re-run of the step leaves the same rows. */
-export async function replaceTopicCandidates(query: MetaPgQueryFn, userId: string, candidates: TopicCandidate[]) {
+/** One statement puts a learner's candidates in place of the old ones, so a re-run of the step leaves the same rows.
+ * Nothing is written for a learner whose data purge is running or was requested after the labels were read (`readAt`):
+ * those labels are gone, and the purge has removed the candidates. */
+export async function replaceTopicCandidates(query: MetaPgQueryFn, userId: string, candidates: TopicCandidate[], readAt: string) {
   await query(`WITH next AS (SELECT * FROM jsonb_to_recordset($2::text::jsonb) AS c(label text, labels jsonb, mentions integer, "lastSeenAt" timestamptz)),
     kept AS (INSERT INTO learning_topic_candidates(user_id,label,labels,mentions,last_seen_at) SELECT $1,label,labels,mentions,"lastSeenAt" FROM next
+        WHERE NOT EXISTS (SELECT 1 FROM learning_user_data_purges p WHERE p.user_id=$1 AND (p.status='frozen' OR p.created_at >= $3::timestamptz))
       ON CONFLICT (user_id,label) DO UPDATE SET labels=EXCLUDED.labels,mentions=EXCLUDED.mentions,last_seen_at=EXCLUDED.last_seen_at,updated_at=now())
-    DELETE FROM learning_topic_candidates WHERE user_id=$1 AND label NOT IN (SELECT label FROM next)`, [userId, JSON.stringify(candidates)])
+    DELETE FROM learning_topic_candidates WHERE user_id=$1 AND label NOT IN (SELECT label FROM next)`, [userId, JSON.stringify(candidates), readAt])
 }
 
 /** A learner's candidates, the most mentioned first, and the measure: how many turns of the window were submitted, and how many matched no concept. */

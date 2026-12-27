@@ -2,7 +2,7 @@
 // run it themselves. Fails on any diagnostic the CLI prints, since the CLI can exit 0 with a broken inspection.
 //
 //   bun scripts/generate.ts           (the package's `prepare`, so `bun install` runs it)
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { assertNoStrayRootPikku, pikkuArgv } from '../../../scripts/pikku.js'
 
@@ -28,6 +28,10 @@ const pikkuAll = () => run(['bun', ...pikkuArgv(['all', '--inspector', 'go'])], 
 const tree = (file: string) => existsSync(join(ROOT, '.pikku', file))
 const cold = !tree('pikku-bootstrap.gen.ts') || tree('pikku-all-incomplete')
 if (cold) await pikkuAll()
+// The CLI writes the database's types only when there are none, so types older than a migration are dropped first.
+const [types, migrations] = [join(ROOT, '.pikku/db'), join(ROOT, '../../db/postgres')]
+const written = statSync(join(types, 'schema.gen.ts'), { throwIfNoEntry: false })?.mtimeMs ?? 0
+if (written && readdirSync(migrations).some((file) => statSync(join(migrations, file)).mtimeMs > written)) rmSync(types, { recursive: true })
 const cli = await pikkuAll()
 let diagnostics = cli.log.split('\n').filter((line) => DIAGNOSTIC.test(line))
 const loose = new Set(diagnostics.filter((line) => line.startsWith('[PKU466]')))

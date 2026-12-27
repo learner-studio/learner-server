@@ -34,7 +34,8 @@ export interface ServerFlags {
   /** Components to leave out, by name in lower case. */
   without?: readonly string[]
 }
-const chosen = (flags: Pick<ServerFlags, 'without'>) => components.filter((c) => !flags.without?.includes(c.name.toLowerCase()))
+/** None on a Mac: server-install-macos.ts says so. */
+const chosen = (flags: Pick<ServerFlags, 'without'>) => components.filter((c) => process.platform !== 'darwin' && !flags.without?.includes(c.name.toLowerCase()))
 
 /** What learner.env must hold: a flag wins, then what is there already, then the default. A secret is made once. */
 export function settings(flags: ServerFlags, current: Record<string, string>, home: string): Record<string, string> {
@@ -106,7 +107,7 @@ WantedBy=multi-user.target
 `
 }
 
-async function connects(url: string) {
+export async function connects(url: string) {
   const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 })
   try {
     await client.connect()
@@ -250,7 +251,7 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
   return { core, rest }
 }
 
-const healthy = (port: string) => fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(3000) })
+export const healthy = (port: string) => fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(3000) })
   .then(async (r) => (await r.json() as { product?: string }).product === 'learner-server').catch(() => false)
 const beat = () => { try { return Date.parse(JSON.parse(readFileSync('/run/learner/runtime/learning-worker.json', 'utf8')).observedAt) } catch { return 0 } }
 const linked = () => { try { return readlinkSync(CURRENT) } catch { return undefined } }
@@ -282,7 +283,7 @@ function lock() {
 }
 
 /** How many migrations the database holds; undefined when it cannot be asked. */
-async function migrations(url: string | undefined): Promise<number | undefined> {
+export async function migrations(url: string | undefined): Promise<number | undefined> {
   if (!url) return undefined
   const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 })
   try {

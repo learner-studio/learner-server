@@ -8,6 +8,7 @@ import { assertLearningLocalMvpEnabled } from '@learner/core/lib/runtime-flags.j
 import { metaDbQuery } from '@learner/core/lib/db-metadata/_shared.js'
 import { ArchiveClaimInput,ArchivePass,ArchiveDispatchInput,ArchiveDispatchOutput } from '@learner/core/lib/learning/learning-archive-coordinator.js'
 import { ReactiveConfig,ReactiveEmpty,ReactiveRetryInput,ReactiveStatus,ReactiveRoutingResult,configureReactive,reactiveStatus,reactiveSettings,routeReactive,reactiveCoalescer,prepareReactive,publishReactive,retryReactiveTarget,releaseReactiveHolds,ReactiveHoldRelease,recordRoutingOutcome } from '@learner/core/lib/learning/learning-reactive-consolidation.js'
+import { PROFILE_SESSION,profileCoalescer } from '@learner/core/lib/learning/learning-learner-profile.js'
 import { VectorResult,VectorRunInput } from '@learner/core/lib/learning/learning-vector-turn-schemas.js'
 import {ReactiveProbeInput} from '@learner/core/lib/learning/learning-reactive-probe.js'
 import { parseInput } from '../../lib/parse-input.js'
@@ -97,7 +98,14 @@ export const publishLearningReactivePassStep = pikkuSessionlessFunc({input:Archi
   func:async({learningVectorTurns},data)=>publishReactive(data,learningVectorTurns),
 })
 export const settleLearningReactivePassStep = pikkuSessionlessFunc({input:ArchivePass,output:ArchiveDispatchOutput,
-  func:async({locks},data)=>locks.withLock('learning-reactive','admission',()=>reactiveCoalescer.settleArchivePass(data)),
+  func:async({locks,logger},data,{rpc})=>{
+    const settled=await locks.withLock('learning-reactive','admission',()=>reactiveCoalescer.settleArchivePass(data))
+    // A settled pass may have changed what the learner's profile says: mark it due (once per pass, by its run id).
+    await locks.withLock('learning-learner-profile','admission',()=>profileCoalescer.markArchiveDirty(data.userId,PROFILE_SESSION,data.runId))
+    // The profile never fails a grading: a dispatch that throws is logged, and the recovery sweep dispatches again.
+    await rpc.invoke('dispatchLearningLearnerProfileStep',{}).catch(error=>logger.error({event:'learning-learner-profile-dispatch-failed',error:error instanceof Error?error.message:String(error)}))
+    return settled
+  },
 })
 export const wakeLearningReactiveRoutingStep = pikkuSessionlessFunc({input:VectorRunInput,output:VectorRunInput,
   func:async({locks},data,{rpc})=>{
@@ -119,6 +127,8 @@ export const recoverLearningReactiveConsolidationOperation = pikkuSessionlessFun
     await rpc.invoke('dispatchLearningReactiveConceptsStep',{})
     await rpc.invoke('routeLearningReactiveArrivalsStep',{})
     await rpc.invoke('dispatchLearningReactiveConceptsStep',{})
+    // Profiles marked due while their learner's day was not over, or whose start a crash lost.
+    await rpc.invoke('dispatchLearningLearnerProfileStep',{})
   },
 })
 

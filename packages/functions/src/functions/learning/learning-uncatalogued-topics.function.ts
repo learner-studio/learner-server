@@ -22,13 +22,13 @@ export const collectLearningUncataloguedLabelsStep = pikkuSessionlessFunc({
 
 export const writeLearningTopicCandidatesStep = pikkuSessionlessFunc({
   title: 'Merge labels that mean the same topic by cosine and replace each learner\'s candidates', input: TopicOwners, output: UncataloguedTopicsOutput,
-  func: async ({ learningVectorTurns }, { owners }) => {
+  func: async ({ learningVectorTurns }, { owners, readAt }) => {
     let candidates = 0
     for (const { userId, labels } of owners) {
       // One label has nothing to merge with: no model is started for it.
       const vectors = labels.length > 1 ? await learningVectorTurns.embeddings(labels.map((l) => l.label)) : labels.map(() => [1])
       const grouped = groupTopicLabels(labels, vectors)
-      await replaceTopicCandidates(metaDbQuery, userId, grouped)
+      await replaceTopicCandidates(metaDbQuery, userId, grouped, readAt)
       candidates += grouped.length
     }
     return { owners: owners.length, candidates }

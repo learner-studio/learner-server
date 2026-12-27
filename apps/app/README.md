@@ -32,6 +32,13 @@ It pairs through Better Auth's device authorization.
 - **Claude Code hook**: at launch and every 6 hours, learner-server's
   `clients/hook/src/install.ts` pointed at the paired server, with
   `learner-desktop key <clientId>` as the key command, then `--check`.
+- **On macOS, the native helper** (`src-tauri/src/native.rs`): talk-time coaching, the wristband,
+  Voice ID, screenpipe and the chat export run in `LearnerNative.app`, built from
+  [`apps/desktop`](../desktop/README.md) and carried at `Contents/Helpers/`
+  (`LEARNER_NATIVE_BIN` names another binary). It runs while a feature is switched on in the
+  window (none at first; the choice is kept in `native.json`), again after a crash with backoff,
+  and ends with the app. The app sends its trial rows with its own key, looks for new chats after
+  each export, and adds its state to the heartbeat, the tray's reason and the window.
 - **Health**: green, or red with the first problem (not paired, no key, server unreachable,
   a refused key, a failing job). It recovers on its own when the next run succeeds.
 

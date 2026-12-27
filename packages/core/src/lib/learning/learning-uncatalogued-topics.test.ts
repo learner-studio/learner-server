@@ -27,6 +27,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('uncatalogued topics in the data
     await client.connect()
     await q('CREATE TEMP TABLE learning_live_feedback_turns (LIKE public.learning_live_feedback_turns INCLUDING ALL)')
     // The candidates table from its own migration, so the shared test database need not have it yet.
+    await q('CREATE TEMP TABLE learning_user_data_purges(user_id text, status text, created_at timestamptz)')
     await q((await Bun.file(new URL('../../../../../db/postgres/0060_uncatalogued_topics.sql', import.meta.url)).text()).replace('create table', 'create temp table'))
   })
   afterAll(async () => { await client.end() })
@@ -37,18 +38,23 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('uncatalogued topics in the data
     await turn('2026-12-03T00:00:00Z', { matches: [], taughtConceptIds: [], uncatalogued: [{ label: 'Tide tables', quote: 'q' }] })
     await turn('2026-12-04T00:00:00Z', { matches: [{ conceptId: 'c' }], taughtConceptIds: [] })
     await turn('2026-06-01T00:00:00Z', { matches: [], taughtConceptIds: [], uncatalogued: [{ label: 'Sail trim', quote: 'q' }] })
-    const { owners } = await collectTopicLabels(q, user, now)
+    const { owners, readAt } = await collectTopicLabels(q, user, now)
     expect(owners).toEqual([{ userId: user, labels: [
       { text: 'tide tables', label: 'Tide tables', mentions: 3, lastSeenAt: '2026-12-03T00:00:00.000Z' },
       { text: 'knot tying', label: 'Knot tying', mentions: 1, lastSeenAt: '2026-12-01T00:00:00.000Z' },
     ] }])
     const both = groupTopicLabels(owners[0]!.labels, [[1, 0], [0, 1]])
-    await replaceTopicCandidates(q, user, both)
-    await replaceTopicCandidates(q, user, both)
+    await replaceTopicCandidates(q, user, both, readAt)
+    await replaceTopicCandidates(q, user, both, readAt)
     expect(await listTopicCandidates(q, user, now)).toEqual({ candidates: both, submittedTurns: 4, zeroMatchTurns: 3 })
-    await replaceTopicCandidates(q, user, both.slice(1))
+    await replaceTopicCandidates(q, user, both.slice(1), readAt)
     expect((await listTopicCandidates(q, user, now)).candidates).toEqual(both.slice(1))
     // No label left in the window: the learner is still listed, so the write clears the candidates.
-    expect(await collectTopicLabels(q, null, new Date('2027-12-20T00:00:00Z'))).toEqual({ owners: [{ userId: user, labels: [] }] })
+    expect(await collectTopicLabels(q, null, new Date('2027-12-20T00:00:00Z'))).toMatchObject({ owners: [{ userId: user, labels: [] }] })
+    // A purge requested after the labels were read has removed the candidates: a write from that read puts nothing back.
+    await q(`INSERT INTO learning_user_data_purges VALUES($1,'completed',clock_timestamp())`, [user])
+    await q('DELETE FROM learning_topic_candidates WHERE user_id=$1', [user])
+    await replaceTopicCandidates(q, user, both, readAt)
+    expect((await listTopicCandidates(q, user, now)).candidates).toEqual([])
   })
 })
