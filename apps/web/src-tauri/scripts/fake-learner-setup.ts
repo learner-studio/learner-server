@@ -29,9 +29,14 @@ const STEPS = [
   { id: 'server', title: 'Install the server', detail: 'Database, services and the admin key.' },
   { id: 'components', title: 'Install the chosen parts', detail: 'They listen on the server only.' },
 ]
-const PARTS = components.map((c) => ({ id: partId(c), name: c.name, cost: c.cost, without: c.without }))
 const { json, 'approve-code': code, ...flags } = parseArgs({ args, options: { ...OPTIONS, json: { type: 'boolean' }, 'approve-code': { type: 'string' } } }).values
 const problem = conflict(flags)
+const installs = flags.server === 'ssh' || flags.server === 'local'
+const OFFER = {
+  needs: installs ? ['Linux with systemd', 'Postgres 17'] : ['its URL'], unavailable: [], grading: { requires: ['hindsight'] },
+  base: installs ? { name: 'API, worker and web app', cost: '130 MB to download' } : null,
+  parts: installs ? components.map((c) => ({ id: partId(c), name: c.name, cost: c.cost, needs: c.needs, without: c.without })) : [],
+}
 
 if (code) {
   if (problem) { console.error(problem); process.exit(1) }
@@ -42,7 +47,7 @@ if (code) {
   }
   note('finished.jsonl', 'approve')
 } else if (json && flags['dry-run']) {
-  say(problem ? { ok: false, problem, parts: PARTS } : { ok: true, parts: PARTS, steps: STEPS, notes: ['Your web server must pass the API URL on to 127.0.0.1:3010.'] })
+  say(problem ? { ok: false, problem, ...OFFER } : { ok: true, ...OFFER, steps: STEPS, notes: ['Your web server must pass the API URL on to 127.0.0.1:3010.'] })
 } else if (json && flags.yes) {
   if (problem) { say({ event: 'result', ok: false, problem }); process.exit(1) }
   for (const { id } of STEPS) {
