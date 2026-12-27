@@ -5,9 +5,12 @@
  */
 import { chmodSync, chownSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { read, sh } from '../steps.js'
 
-export const ETC = '/etc/learner', SETTINGS = `${ETC}/learner.env`
+/** Settings and keys; on a Mac (server-install-macos.ts) everything the server has. */
+export const ETC = process.platform === 'darwin' ? join(homedir(), 'Library/Application Support/Learner') : '/etc/learner', SETTINGS = `${ETC}/learner.env`
 /** The first line of every unit this installer writes; it never replaces one without it. */
 export const MARK = '# Written by the Learner installer (scripts/server-install.ts); run it again instead of editing this file.'
 

@@ -162,3 +162,27 @@ export const endedAs = pikkuScenarioStep<{ run: RunState; status: string; output
     return { status: run.status }
   },
 })
+
+/** One live turn of the virtual user's own, as their coding agent's hook begins it. */
+export const hasALiveTurn = pikkuScenarioStep<{ message: string }, { sessionId: string; turnId: string }>({
+  name: 'hasALiveTurn',
+  description: 'begins one live feedback turn as the hook does',
+  template: 'has one live turn',
+  virtualUser: true,
+  default: async (_services, { message }, { virtualUser }) => {
+    const ids = { sessionId: `scenario-purge-${crypto.randomUUID()}`, turnId: crypto.randomUUID() }
+    await virtualUser.invoke('beginLearningFeedbackTurn', { ...ids, message, foundationFirst: true })
+    return ids
+  },
+})
+
+/** A user-data purge completed and its record counts each removed row once: a step run again after a kill adds nothing. */
+export const purgedOnce = pikkuScenarioStep<{ purge: { status: string; counts: Record<string, number> }; liveTurns: number }, { status: string }>({
+  name: 'purgedOnce',
+  description: 'a user-data purge completed, recording the given number of live turns removed',
+  template: 'the purge completed, having removed {liveTurns} live turn(s) once',
+  default: async (_services, { purge, liveTurns }) => {
+    if (purge.status !== 'completed' || purge.counts.liveTurns !== liveTurns || !('runs' in purge.counts)) throw new Error(`purge ${JSON.stringify(purge)}`)
+    return { status: purge.status }
+  },
+})

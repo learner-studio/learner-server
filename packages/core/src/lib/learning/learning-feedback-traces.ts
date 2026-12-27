@@ -7,7 +7,7 @@ import { PREREQUISITE_EXPERIMENT_LABEL } from './learning-prerequisite-selection
 
 export const LearningFeedbackTraceInput=z.strictObject({
   sessionId:z.string().min(1).max(200),turnId:z.string().uuid(),phase:z.enum(['injection','submission']),
-  promptRevision:z.literal('task-teaching-v2'),catalogVersion:z.string().regex(/^[a-f0-9]{64}$/),
+  promptRevision:z.literal('task-teaching-v3'),catalogVersion:z.string().regex(/^[a-f0-9]{64}$/),
   outcomeVersion:z.literal('v1.4'),
   promptHash:z.string().regex(/^[a-f0-9]{64}$/),injectedPrompt:z.string().min(1).max(200000),
   message:z.string().min(1).max(100000),feedback:z.unknown().optional(),guidance:z.unknown().optional(),

@@ -6,7 +6,6 @@ import { exportLearningConceptTagStep, learningConceptTagQueue } from '../functi
 import { exportLearningPromptAbStep, learningPromptAbQueue } from '../functions/learning/learning-prompt-ab.function.js'
 import { learningVectorConceptQueue } from '../functions/learning/learning-vector-rolling.function.js'
 import { learningExposureDrainQueue } from '../functions/queues/learning/learning-exposure-drain.queue.js'
-import { learningHookIngestQueue } from '../functions/queues/learning/learning-hook-ingest.queue.js'
 import { learningIncGradingLunaQueue, learningIncGradingOpusQueue } from '../functions/learning/learning-incremental-grading-experiment.function.js'
 import { learningMaintenanceQueue } from '../functions/queues/learning/learning-maintenance.queue.js'
 import { learningMasteryAbFlashQueue, learningMasteryAbJevQueue, learningMasteryAbReferenceQueue } from '../functions/learning/learning-mastery-model-comparison.function.js'
@@ -24,5 +23,4 @@ wireQueueWorker({ name: 'learning.prompt-ab-audit', func: exportLearningPromptAb
 wireQueueWorker({ name: 'learning.prompt-ab', func: learningPromptAbQueue, config: rollingQueueConfig(9) })
 wireQueueWorker({ name: 'learning.vector-concepts', func: learningVectorConceptQueue, config: rollingQueueConfig(9) })
 wireQueueWorker({ name: 'learning.exposure-drain', func: learningExposureDrainQueue, config: { batchSize: 2, prefetch: 2 } })
-wireQueueWorker({ name: 'learning.hook-ingest', func: learningHookIngestQueue, config: { batchSize: 1, prefetch: 1 } })
 wireQueueWorker({ name: 'telemetry.outbox', func: telemetryOutboxQueue, config: { batchSize: 2 } })
