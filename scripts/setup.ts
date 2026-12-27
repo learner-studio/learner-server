@@ -64,6 +64,12 @@ export const OPTIONS = {
 } as const
 type Flags = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>['values']
 
+/** The optional parts this setup can put on that server. */
+const offered = (f: Flags, platform: NodeJS.Platform = process.platform) => (f.server === 'ssh' || (f.server === 'local' && platform !== 'darwin') ? components : [])
+/** Background grading (`--schedules on`) and the parts it does not work without, by id: Hindsight's vectors find its evidence. */
+const GRADING = { requires: ['hindsight'] }
+const canGrade = (f: Flags, platform?: NodeJS.Platform) => GRADING.requires.every((id) => offered(f, platform).some((c) => partId(c) === id) && !leftOut(f).includes(id))
+
 /** Why these answers cannot work together, or undefined. */
 export function conflict(f: Flags, platform: NodeJS.Platform = process.platform): string | undefined {
   const oneOf = (name: 'server' | 'uploader' | 'schedules', values: string[]) => (f[name] !== undefined && !values.includes(f[name]) ? `--${name} is one of ${values.join(', ')}` : undefined)
@@ -75,6 +81,7 @@ export function conflict(f: Flags, platform: NodeJS.Platform = process.platform)
   return oneOf('server', ['local', 'ssh', 'existing', 'skip']) ?? oneOf('uploader', ['yes', 'no']) ?? oneOf('schedules', ['on', 'off'])
     ?? (hooks.some((h) => h !== 'claude' && h !== 'agy') ? '--hook takes claude, agy or none (Codex: its hook has no installer yet)' : undefined)
     ?? (f.server === 'local' && platform === 'darwin' && (f['run-as'] || f['gate-key']) ? '--run-as and --gate-key are for a server on Linux: on a Mac it runs as you, without nginx' : undefined)
+    ?? (f.schedules === 'on' && (f.server === 'local' || f.server === 'ssh') && !canGrade(f, platform) ? `background grading needs Hindsight, which finds its evidence: ${leftOut(f).includes('hindsight') ? 'keep Hindsight (without --without-hindsight), or turn grading off (--schedules off)' : 'this server cannot have it yet, so turn grading off (--schedules off)'}` : undefined)
     ?? (f.server === 'ssh' && !f['ssh-host'] ? '--server ssh needs --ssh-host' : undefined)
     ?? (f['approve-code'] !== undefined && !/^[A-Za-z0-9][A-Za-z0-9-]{3,31}$/.test(f['approve-code']) ? '--approve-code takes the code that the client shows' : undefined)
     ?? (f['approve-code'] && f.server !== 'local' && f.server !== 'ssh' ? '--approve-code is for a server that this setup installed (--server local or ssh): elsewhere the server\'s admin approves the code in its web app' : undefined)
@@ -109,7 +116,7 @@ function questions(f: Flags): Flags {
   if (f.server === 'local' || f.server === 'ssh') {
     f['admin-email'] ??= askText('Your email (the server\'s owner and admin):')
     f['public-url'] ??= prompt('API URL for other machines, behind your own nginx and TLS (empty: only the server\'s machine):')?.trim() || undefined
-    f.schedules ??= choose('Grade past sessions in the background? It spends the Codex or Claude quota of the server\'s user.', [['off', 'No, only live feedback'], ['on', 'Yes']])
+    if (canGrade(f)) f.schedules ??= choose('Grade past sessions in the background? It spends the Codex or Claude quota of the server\'s user.', [['off', 'No, only live feedback'], ['on', 'Yes']])
   }
   const reachable = f.server === 'local' || f.server === 'existing' || Boolean(f['public-url'] || f['server-url'])
   if (f.server !== 'skip' && !reachable) console.log('\nThis machine cannot reach that server without a URL, so its hook and uploader are skipped.')
@@ -383,6 +390,10 @@ async function plan(f: Flags, interactive: boolean): Promise<PlanStep[]> {
   if (wrong) fail(wrong)
   for (const name of ['public-url', 'server-url'] as const) if (f[name]?.startsWith('http:') && !/^http:\/\/(127\.|localhost|\[::1\])/.test(f[name])) say(`Warning: ${f[name]} is not encrypted: keys and sessions can be read on the way unless the network itself is (a VPN).`)
   if (f.server === 'ssh' && !serverUrl(f)) say(`Without a public URL only ${f['ssh-host']} itself can reach the server.`)
+  if ((f.server === 'local' || f.server === 'ssh') && !canGrade(f)) {
+    f.schedules = 'off' // said to the installer too: a server from before may have it on
+    say('Background grading is off on this server: it needs Hindsight. Live feedback works without it.')
+  }
   const m = f.server === 'local' || f.server === 'ssh' ? machine(f['ssh-host'], interactive) : undefined
   const server = m ? await serverSteps(f, m) : [], here = clientSteps(f, m, interactive)
   // Compiled, everything is inside, and only what stays on this machine needs a lasting place.
@@ -396,8 +407,8 @@ async function approveFlag(f: Flags, interactive: boolean) {
   await approveCode(machine(f['ssh-host'], interactive), f['approve-code']!)
 }
 
-/** The optional parts this setup can put on that server, those left out by a flag too: the app offers each as a choice. */
-const parts = (f: Flags | undefined) => (f?.server === 'ssh' || (f?.server === 'local' && !MAC) ? components : []).map((c) => ({ id: partId(c), name: c.name, cost: c.cost, without: c.without }))
+/** What the app offers as choices: each part, those left out by a flag too, and grading, which can be on only with the parts it requires. */
+const choices = (f: Flags | undefined) => ({ parts: (f ? offered(f) : []).map((c) => ({ id: partId(c), name: c.name, cost: c.cost, without: c.without })), grading: GRADING })
 
 /** `--json`, the app's way in (contract: ALL-443). Whatever happens is said in JSON, on stdout, and nothing else is. */
 async function json(argv: string[]) {
@@ -415,7 +426,7 @@ async function json(argv: string[]) {
       await runSteps(await plan(f, false), 'dry-run', (step, state) => {
         if (state !== 'checking') steps.push({ id: step.id, title: step.title, detail: `${state === 'ok' ? 'Already in place. ' : ''}${step.detail ?? ''}`.trim() })
       })
-      return print({ ok: true, steps, notes, parts: parts(f) })
+      return print({ ok: true, steps, notes, ...choices(f) })
     }
     say = (line) => print({ event: 'log', line: line.trim() })
     sendOutputTo((line) => print({ event: 'log', line: Bun.stripANSI(line) })) // Homebrew colours its lines here too
@@ -427,7 +438,7 @@ async function json(argv: string[]) {
     result(true, null)
   } catch (error) {
     const problem = (error as Error).message
-    if (planning) print({ ok: false, problem, parts: parts(f) })
+    if (planning) print({ ok: false, problem, ...choices(f) })
     else result(false, problem)
     process.exitCode = 1
   }

@@ -114,7 +114,8 @@ what differs, and a newer checkout upgrades the server.
 - **nginx is yours**: for a public URL the server gets ready files in
   `/etc/learner/nginx`, and the installer says where to include them. The web app
   has no sign-in of its own, so publish it only behind yours (`--gate-key`).
-- **Background grading is off** unless you pass `--schedules on`: it spends your model quota.
+- **Background grading is off** unless you pass `--schedules on`: it spends your model quota,
+  and needs Hindsight. Setup refuses it on a server without.
 - **Not there yet**: a server on a Mac over SSH, and wiring the hook into Codex.
 
 The Learner app is a download from the releases page. Its setup wizard runs this same installer
