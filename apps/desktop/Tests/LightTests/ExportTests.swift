@@ -96,6 +96,13 @@ enum AiVaultOutput {
         #expect(waitFor(5) { told.value == 1 })
     }
 
+    @Test func theCLIIsTheFirstOneOnThePath() {
+        let dir = TempDir("cli")
+        dir.write("b/ai-vault", "#!/bin/sh\n", executable: true)
+        #expect(VaultExport.installedCLI(path: "\(dir.file("a")):\(dir.file("b"))") == dir.file("b/ai-vault"))
+        #expect(VaultExport.installedCLI(path: dir.file("a")) == nil)
+    }
+
     @Test func expiredLoginsSurviveARestart() {
         let dir = TempDir("logins")
         dir.write("logins.json", #"{"chatgpt": 12.5}"#)

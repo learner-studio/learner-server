@@ -18,6 +18,7 @@ describe('setup: which answers work together', () => {
     ['server on this Mac with its hook', { server: 'local', 'admin-email': admin, hook: 'claude' }, 'darwin'],
     ['server over SSH, nothing here', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin }, 'darwin'],
     ['server over SSH with this machine as its client', { server: 'ssh', 'ssh-host': 'box', 'admin-email': admin, 'public-url': url, hook: 'claude', uploader: 'yes' }, 'darwin'],
+    ['the Mac features', { server: 'skip', 'mac-features': 'chats' }, 'darwin'],
     ['an existing server', { server: 'existing', 'server-url': url, hook: 'claude', uploader: 'yes' }, 'linux'],
   ] as const)('%s', (_, flags, platform) => expect(conflict(flags, platform)).toBeUndefined())
 
@@ -32,6 +33,8 @@ describe('setup: which answers work together', () => {
     ['a Codex hook', { server: 'existing', 'server-url': url, hook: 'codex' }, 'linux', 'no installer yet'],
     ['a code for a server it did not install', { server: 'existing', 'server-url': url, 'approve-code': 'ABCD-EFGH' }, 'linux', 'its web app'],
     ['an option as the code', { server: 'local', 'approve-code': '--yes' }, 'linux', '--approve-code'],
+    ['a Mac feature it does not know', { server: 'skip', 'mac-features': 'camera' }, 'darwin', 'takes chats or none'],
+    ['Mac features on Linux', { server: 'skip', 'mac-features': 'chats' }, 'linux', 'for a Mac'],
     ['no admin', { server: 'local' }, 'linux', '--admin-email'],
   ] as const)('refuses %s', (_, flags, platform, reason) => expect(conflict(flags, platform)).toContain(reason))
 })

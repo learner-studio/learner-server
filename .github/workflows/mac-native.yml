@@ -1,7 +1,7 @@
 # The macOS native code (apps/desktop): build it and run its light tests on a
 # clean GitHub macOS runner, the only place it is built (the dev box is Linux).
 # Not a required check: it runs on pull requests that touch it, or by hand.
-# No secrets, no server, no install: only fixtures and stand-ins.
+# No secrets and no server: only fixtures and stand-ins. It also runs setup's steps for the tools beside it.
 name: mac-native
 
 on:
@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - 'apps/desktop/**'
+      - 'scripts/mac-tools.ts'
       - '.github/workflows/mac-native.yml'
 
 permissions:
@@ -62,6 +63,23 @@ jobs:
           echo '{"cmd":"quit"}' | LEARNER_DATA_DIR="$RUNNER_TEMP/helper-data" \
             "$RUNNER_TEMP/helper/LearnerNative.app/Contents/MacOS/learner-native" helper | tee "$RUNNER_TEMP/helper.out"
           grep -q '"event":"ready"' "$RUNNER_TEMP/helper.out"
+      # What setup installs beside the helper (scripts/mac-tools.ts).
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - name: ai-vault and its Node, on a Mac with neither
+        working-directory: .
+        run: |
+          bun run build:setup --outfile="$RUNNER_TEMP/learner-setup"
+          sudo rm -f /opt/homebrew/bin/node /usr/local/bin/node; rm -rf ~/.nvm
+          setup() { "$RUNNER_TEMP/learner-setup" --json --server skip --mac-features "$@"; }
+          setup chats --dry-run | tee plan; jq -e '.ok and ([.steps[].id] == ["node", "ai-vault"])' plan; test ! -e ~/.learner
+          setup chats --yes | tee events; tail -1 events | jq -e .ok
+          PATH="$HOME/.learner/node/bin:/usr/bin:/bin" ~/.learner/ai-vault/bin/ai-vault --help | head -3
+          setup chats --yes | tee again; test "$(jq -r 'select(.event == "step" and .state == "done").message' again | sort -u)" = 'already in place'
+          "$RUNNER_TEMP/learner-setup" --check
       - name: Keep the logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

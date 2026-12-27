@@ -18,6 +18,7 @@ import { parseArgs } from 'node:util'
 import { DOCKER_ELSEWHERE, dockerDetail, dockerPackages, installDocker } from './components/docker.js'
 import { ETC, LEFT_OUT, SETTINGS, envFile, portFree, text, words } from './components/host.js'
 import { leftOut, linuxComponents, macComponents, partId, partIds, partOptions } from './components/index.js'
+import { MAC_FEATURES, macToolSteps, macToolsHere } from './mac-tools.js'
 import { buildRelease, releaseDir, sourceVersion, versionIn, type Target } from './release.js'
 import { asLines, describe, read, run, runSteps, sendOutputTo, sh, type Mode, type State, type Step } from './steps.js'
 
@@ -39,6 +40,7 @@ const HELP = `./install.sh                 asks; every answer also has a flag:
   --hook claude,agy|none       live feedback in Claude Code / Antigravity CLI on this machine
   --uploader yes|no            send this machine's Claude and Codex sessions to a server elsewhere
   --client-id ID               this machine's name on a server elsewhere (default: its host name)
+  --mac-features chats|none    on a Mac, what the app needs to export your ChatGPT and Claude chats: installs ai-vault
 
   --yes        no questions and no confirmation
   --dry-run    show what would be done, change nothing
@@ -62,6 +64,7 @@ export const OPTIONS = {
   server: { type: 'string' }, 'ssh-host': { type: 'string' }, 'server-url': { type: 'string' }, 'admin-email': { type: 'string' }, 'public-url': { type: 'string' },
   'web-url': { type: 'string' }, port: { type: 'string' }, 'run-as': { type: 'string' }, 'database-url-file': { type: 'string' }, schedules: { type: 'string' },
   'gate-key': { type: 'boolean' }, ...partOptions, 'release-dir': { type: 'string' }, hook: { type: 'string' }, uploader: { type: 'string' }, 'client-id': { type: 'string' },
+  'mac-features': { type: 'string' },
   yes: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, check: { type: 'boolean' }, json: { type: 'boolean' }, 'approve-code': { type: 'string' }, help: { type: 'boolean' },
 } as const
 type Flags = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>['values'] & Partial<Record<`with-${string}` | `without-${string}`, boolean>>
@@ -82,6 +85,8 @@ export function conflict(f: Flags, platform: NodeJS.Platform = process.platform)
   }
   return oneOf('server', ['local', 'ssh', 'existing', 'skip']) ?? oneOf('uploader', ['yes', 'no']) ?? oneOf('schedules', ['on', 'off'])
     ?? (hooks.some((h) => h !== 'claude' && h !== 'agy') ? '--hook takes claude, agy or none (Codex: its hook has no installer yet)' : undefined)
+    ?? (macFeatures(f).some((name) => !MAC_FEATURES.includes(name)) ? `--mac-features takes ${MAC_FEATURES.join(', ')} or none` : undefined)
+    ?? (macFeatures(f).length && platform !== 'darwin' ? '--mac-features is for a Mac' : undefined)
     ?? (f.server === 'local' && platform === 'darwin' && (f['run-as'] || f['gate-key']) ? '--run-as and --gate-key are for a server on Linux: on a Mac it runs as you, without nginx' : undefined)
     ?? (f.schedules === 'on' && (f.server === 'local' || f.server === 'ssh') && !canGrade(f, platform) ? `background grading needs Hindsight, which finds its evidence: keep Hindsight (--with-hindsight, not --without-hindsight), or turn grading off (--schedules off)` : undefined)
     ?? (f.server === 'ssh' && !f['ssh-host'] ? '--server ssh needs --ssh-host' : undefined)
@@ -96,6 +101,7 @@ export function conflict(f: Flags, platform: NodeJS.Platform = process.platform)
     ?? (client && f.server === 'skip' && !f['server-url'] ? 'the hook needs a server: --server existing --server-url URL' : undefined)
 }
 const hookList = (hook: string | undefined) => (!hook || hook === 'none' ? [] : hook.split(',').map((h) => h.trim()))
+const macFeatures = (f: Flags) => hookList(f['mac-features'])
 
 // ---------------------------------------------------------------- questions
 function choose(question: string, choices: [value: string, label: string][]): string {
@@ -126,6 +132,7 @@ function questions(f: Flags): Flags {
     f.hook ??= choose('Live feedback in which CLI on this machine?', [['claude', 'Claude Code'], ['agy', 'Antigravity CLI'], ['claude,agy', 'Both'], ['none', 'None']])
     if (f.server !== 'local') f.uploader ??= choose('Send this machine\'s Claude and Codex sessions to the server?', [['yes', 'Yes'], ['no', 'No']])
   }
+  if (MAC) f['mac-features'] ??= choose('Export your ChatGPT and Claude chats from this Mac? It installs ai-vault.', [['none', 'No'], ['chats', 'Yes']])
   return f
 }
 
@@ -389,7 +396,7 @@ function installedParts(interactive: boolean): Step[] {
   }
   for (const provider of hooks) parts.push({ title: `hook in ${provider === 'agy' ? 'Antigravity CLI' : 'Claude Code'}, answered by its server`, run: never, ok: () => { const r = hookInstall(provider, '--check'); if (r.code !== 0) throw new Error(r.out || r.err); return true } })
   if (existsSync(UPLOADER_CONFIG)) parts.push({ title: 'uploader', run: never, ok: () => { const status = uploaderStatus(installer('uploader', '--check')); if (!status.ok) throw new Error(`key ${status.key}, service ${status.service}`); return true } })
-  return parts
+  return MAC ? [...parts, ...macToolsHere()] : parts
 }
 
 /** The steps for these answers, after everything that can be refused was refused. Reads only. */
@@ -416,7 +423,7 @@ async function plan(f: Flags, interactive: boolean): Promise<PlanStep[]> {
   const server = m ? await serverSteps(f, m) : [], here = clientSteps(f, m, interactive)
   // Compiled, everything is inside, and only what stays on this machine needs a lasting place.
   const first = COMPILED ? [] : here.length || (m && !f['release-dir']) ? [dependencies] : []
-  return [...first, ...server, ...(COMPILED && (hookList(f.hook).length || f.uploader === 'yes') ? [program] : []), ...here]
+  return [...first, ...server, ...(COMPILED && (hookList(f.hook).length || f.uploader === 'yes') ? [program] : []), ...here, ...macToolSteps(macFeatures(f))]
 }
 
 async function approveFlag(f: Flags, interactive: boolean) {
@@ -494,7 +501,7 @@ async function main() {
   const mode: Mode = flags.check ? 'check' : flags['dry-run'] ? 'dry-run' : 'apply'
   const interactive = Boolean(process.stdin.isTTY) && !flags.yes
   if (flags['approve-code'] !== undefined) return approveFlag(flags, interactive)
-  const answered = flags.server ?? flags.hook ?? flags.uploader
+  const answered = flags.server ?? flags.hook ?? flags.uploader ?? flags['mac-features']
   if (mode === 'check' && !answered) {
     const parts = installedParts(interactive)
     if (!parts.length) return console.log('Nothing of Learner is installed on this machine by this setup.')
