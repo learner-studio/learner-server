@@ -6,6 +6,9 @@
   "bin": {
     "learner-hook": "./src/index.ts"
   },
+  "scripts": {
+    "target": "bun --no-env-file src/target.ts"
+  },
   "dependencies": {
     "@learner/contract": "workspace:*",
     "zod": "4.6.7"
