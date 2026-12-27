@@ -69,13 +69,15 @@ jobs:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
         working-directory: .
-      - name: ai-vault and its Node, on a Mac with neither
+      - name: ai-vault, its Node and its browser, on a Mac with none
         working-directory: .
         run: |
           bun run build:setup --outfile="$RUNNER_TEMP/learner-setup"
           sudo rm -f /opt/homebrew/bin/node /usr/local/bin/node; rm -rf ~/.nvm
           setup() { "$RUNNER_TEMP/learner-setup" --json --server skip --mac-features "$@"; }
-          setup chats --dry-run | tee plan; jq -e '.ok and ([.steps[].id] == ["node", "ai-vault"])' plan; test ! -e ~/.learner
+          # The two chat choices: the export import needs no browser; the hourly fetch adds one, as its own step.
+          setup imports --dry-run | jq -e '.ok and ([.steps[].id] == ["node", "ai-vault"])'
+          setup chats --dry-run | tee plan; jq -e '.ok and ([.steps[].id] == ["node", "ai-vault", "chat-browser"])' plan; test ! -e ~/.learner
           setup chats --yes | tee events; tail -1 events | jq -e .ok
           PATH="$HOME/.learner/node/bin:/usr/bin:/bin" ~/.learner/ai-vault/bin/ai-vault --help | head -3
           setup chats --yes | tee again; test "$(jq -r 'select(.event == "step" and .state == "done").message' again | sort -u)" = 'already in place'
