@@ -156,7 +156,7 @@ async function apply(rendered: Rendered, out: string) {
 
 /** The compiled release's commands (the header lists them). */
 async function serverCommand(command: string, args: string[]) {
-  const { afterServer, applyServer, approve, inspectServer, mintApiKey, serverProblems } = await import('./server-install.js')
+  const { afterServer, applyServer, approve, inspectServer, mintApiKey, serverProblems } = process.platform === 'darwin' ? await import('./server-install-macos.js') : await import('./server-install.js')
   if (command === 'mint-api-key') return mintApiKey(args)
   if (command === 'approve') {
     const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { yes: { type: 'boolean' } } })

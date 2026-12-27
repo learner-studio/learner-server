@@ -52,7 +52,7 @@ export function settings(flags: ServerFlags, current: Record<string, string>, ho
   }
   const missing = Object.fromEntries(Object.entries(defaults).filter(([key]) => !current[key]))
   if ('BETTER_AUTH_SECRET' in missing) missing.BETTER_AUTH_SECRET = randomBytes(32).toString('hex')
-  const parts = Object.assign({}, ...components.map((c) => c.settings?.(current)))
+  const parts = Object.assign({}, ...(process.platform === 'darwin' ? [] : components).map((c) => c.settings?.(current)))
   return { ...missing, ...parts, ...env, LEARNER_ADMIN_EMAILS: adminEmail, ...schedules }
 }
 
@@ -102,7 +102,7 @@ WantedBy=multi-user.target
 `
 }
 
-async function connects(url: string) {
+export async function connects(url: string) {
   const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 })
   try {
     await client.connect()
@@ -246,7 +246,7 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
   return { core, rest }
 }
 
-const healthy = (port: string) => fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(3000) })
+export const healthy = (port: string) => fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(3000) })
   .then(async (r) => (await r.json() as { product?: string }).product === 'learner-server').catch(() => false)
 const beat = () => { try { return Date.parse(JSON.parse(readFileSync('/run/learner/runtime/learning-worker.json', 'utf8')).observedAt) } catch { return 0 } }
 const linked = () => { try { return readlinkSync(CURRENT) } catch { return undefined } }
@@ -278,7 +278,7 @@ function lock() {
 }
 
 /** How many migrations the database holds; undefined when it cannot be asked. */
-async function migrations(url: string | undefined): Promise<number | undefined> {
+export async function migrations(url: string | undefined): Promise<number | undefined> {
   if (!url) return undefined
   const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 })
   try {
