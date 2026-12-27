@@ -114,7 +114,7 @@ async function connects(url: string) {
 
 const unitPort = () => text(unitPath('learner-api')).match(/^Environment=PORT=(\d+)$/m)?.[1]
 /** What this machine lacks for a server; empty when it can have one. Reads only. */
-export async function serverProblems(flags: Pick<ServerFlags, 'databaseUrlFile' | 'port'>): Promise<string[]> {
+export async function serverProblems(flags: Pick<ServerFlags, 'databaseUrlFile' | 'port'>, release: string): Promise<string[]> {
   const problems: string[] = []
   if (process.platform !== 'linux' || !existsSync('/run/systemd/system')) return ['the server runs on Linux under systemd; this machine has none']
   for (const unit of UNITS) if (existsSync(unitPath(unit)) && !readFileSync(unitPath(unit), 'utf8').startsWith(MARK)) problems.push(`${unitPath(unit)} was not written by this installer: this machine already runs Learner another way (a checkout is updated with \`bun run deploy\`)`)
@@ -128,7 +128,7 @@ export async function serverProblems(flags: Pick<ServerFlags, 'databaseUrlFile' 
   }
   const port = String(flags.port ?? envFile(SETTINGS).LEARNER_PORT ?? 3010)
   if (!(unitPort() === port && active('learner-api')) && !(await portFree(Number(port)))) problems.push(`port ${port} is taken by another program (ss -ltnp 'sport = :${port}' names it): stop that, or choose another --port`)
-  for (const c of components) problems.push(...(await c.problems?.() ?? []))
+  for (const c of components) problems.push(...(await c.problems?.(release) ?? []))
   return problems
 }
 

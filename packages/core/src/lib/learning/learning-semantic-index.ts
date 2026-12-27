@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { LearningIndexStatus } from '@learner/contract/learning/learning-index-status.js'
 import type { ExposureObservation } from './learning-exposure-schemas.js'
+import { helperScript } from '../repo-root.js'
 import { hindsightHfHome, hindsightPython } from './hindsight-database.js'
 
 export const LEARNING_SEMANTIC_BANK = 'learning-live-archive-v1'
@@ -67,7 +67,7 @@ export const SemanticTokenization = z.object({ tokenizerSha256: z.string(), chun
 })) })
 export async function tokenizeSemanticTexts(texts: string[], config: { python?: string; tokenizerPath?: string } = {}) {
   const child = spawn(config.python ?? hindsightPython(),
-    [fileURLToPath(new URL('./learning-semantic-index-tokenize.py', import.meta.url)), config.tokenizerPath ?? LEARNING_BGE_TOKENIZER],
+    [helperScript('packages/core/src/lib/learning/learning-semantic-index-tokenize.py'), config.tokenizerPath ?? LEARNING_BGE_TOKENIZER],
     { stdio: ['pipe', 'pipe', 'pipe'], timeout: 60000, killSignal: 'SIGKILL', env: { PATH: '/usr/bin:/bin', TOKENIZERS_PARALLELISM: 'false', OMP_NUM_THREADS: '8',
       OPENBLAS_NUM_THREADS: '8', MKL_NUM_THREADS: '8', HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1' } })
   const output = await new Promise<string>((resolve, reject) => {
