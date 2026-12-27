@@ -5,7 +5,8 @@ import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { Field, Input } from '../../components/ui/input'
 import { Switch } from '../../components/ui/switch'
-import { pairWith, reviewButton, reviewSummary, serverOnMac, SETUP_KEY, setupDo, setupNext, useSetup, type Answers, type Setup } from '../../lib/setup'
+import { SCREENPIPE_PAGE } from '../../lib/mac-features'
+import { gradingBlocked, pairWith, reviewButton, reviewSummary, SETUP_KEY, setupDo, setupNext, thisMachine, useSetup, type Answers, type Setup } from '../../lib/setup'
 import type { AppView } from '../../lib/native'
 
 const SCREENS = ['server', 'details', 'machine', 'review', 'pair']
@@ -22,60 +23,90 @@ const Hint = ({ children }: { readonly children: ReactNode }) => <p className="m
 
 type Edit = { readonly a: Answers; readonly set: (change: Partial<Answers>) => void }
 
+/** Everything below it lands on that machine. */
+const Place = ({ where, children }: { readonly where: string; readonly children: ReactNode }) => (
+  <section className="flex flex-col gap-3" data-testid="setup-place"><h2 className="m-0 border-b border-glass-border pb-1 text-sm font-semibold">{where}</h2>{children}</section>
+)
+const Tag = ({ children }: { readonly children: ReactNode }) => <span className="ml-1.5 rounded border border-glass-border px-1 text-xs font-normal text-ink-soft">{children}</span>
+const Optional = ({ children }: { readonly children: ReactNode }) => <>{children}<Tag>Optional</Tag></>
+const Fact = ({ children }: { readonly children: ReactNode }) => <span className="block">{children}</span>
+/** One thing on a machine that is no choice here. */
+const Item = ({ name, tag, children }: { readonly name: string; readonly tag: string; readonly children?: ReactNode }) => (
+  <div className="text-sm"><span className="font-medium">{name}</span><Tag>{tag}</Tag><span className="mt-0.5 block text-xs text-ink-soft">{children}</span></div>
+)
+
 function ServerScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
+  const here = thisMachine(setup)
   const choices = [
-    { value: 'ssh', title: 'On a Linux machine, over SSH', note: 'The app installs the server there for you.' },
-    { value: 'existing', title: 'It already runs', note: 'You enter its URL and the app connects.' },
-    { value: 'local', title: setup.os === 'macos' ? 'On this Mac' : 'On this computer', note: setup.os === 'macos' ? 'The app installs the server here, for you only. Needs Apple silicon.' : 'The app installs the server here.' },
+    { value: 'ssh', title: 'On a Linux machine, over SSH', at: 'on the Linux machine', rest: `On ${here}: only this app.` },
+    { value: 'local', title: `On ${here}`, at: `on ${here}`, rest: '' },
+    { value: 'existing', title: 'It already runs', at: '', rest: `Installs nothing on the server. On ${here}: only this app.` },
   ] as const
   return (<>
     <p className="m-0 text-sm text-ink-soft">The server keeps your sessions and works out what you have learned. This app connects to it.</p>
-    {choices.map((c) => (
-      <label key={c.value} className="flex cursor-pointer items-start gap-3 rounded-xl border border-glass-border bg-glass p-3 has-checked:border-accent">
-        <input type="radio" name="server" className="mt-1" checked={a.server === c.value} onChange={() => set({ server: c.value })} data-testid={`setup-server-${c.value}`} />
-        <span className="text-sm"><strong className="block">{c.title}</strong><span className="text-xs text-ink-soft" data-testid={`setup-server-${c.value}-note`}>{c.note}</span></span>
-      </label>
-    ))}
+    {!setup.offers && <Hint>Looking at what each choice needs…</Hint>}
+    {choices.map((c) => {
+      const offer = setup.offers?.[c.value]
+      return (
+        <label key={c.value} className="flex cursor-pointer items-start gap-3 rounded-xl border border-glass-border bg-glass p-3 has-checked:border-accent">
+          <input type="radio" name="server" className="mt-1" checked={a.server === c.value} onChange={() => set({ server: c.value })} data-testid={`setup-server-${c.value}`} />
+          <span className="text-sm"><strong className="block">{c.title}</strong><span className="flex flex-col gap-1 text-xs text-ink-soft" data-testid={`setup-server-${c.value}-note`}>
+            {offer && offer.needs.length > 0 && <Fact><strong>Needs:</strong> {offer.needs.join('; ')}.</Fact>}
+            {offer?.base && <Fact><strong>Installs {c.at}:</strong> {offer.base.name} ({offer.base.cost}).</Fact>}
+            {offer?.parts.map((p) => <Fact key={p.id}><strong>Optional there:</strong> {p.name} ({p.cost}).</Fact>)}
+            {offer?.unavailable.map((p) => <Fact key={p.id}><strong>Not possible there:</strong> {p.name}.</Fact>)}
+            {c.rest && <Fact>{c.rest}</Fact>}
+          </span></span>
+        </label>
+      )
+    })}
   </>)
 }
 
 function DetailsScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
-  if (a.server === 'existing') return (<>
+  if (a.server === 'existing') return (<Place where="On the server">
     <Field label="API URL"><Input type="url" value={a.existingUrl} spellCheck={false} autoComplete="off" placeholder="https://learner.example.org/learner-api" onChange={(e) => set({ existingUrl: e.target.value })} data-testid="setup-existing-url" /></Field>
     <Hint>The app checks that a Learner server answers there. Nothing is installed on it.</Hint>
-  </>)
-  const ssh = a.server === 'ssh', mac = serverOnMac(setup, a)
+  </Place>)
+  const ssh = a.server === 'ssh', offer = setup.offers?.[a.server], blocked = gradingBlocked(setup, a)
   return (<>
-    <p className="m-0 text-sm text-ink-soft" data-testid="setup-includes">The install is the API, the worker and the web app{setup.parts?.length ? ', and the parts you leave on below. Only what is on is downloaded.' : '.'}</p>
-    {!setup.parts && <Hint>Looking at which optional parts this server can have…</Hint>}
-    {setup.parts?.map((p) => (
-      <Switch key={p.id} label={p.name} description={<><span className="block">Takes {p.cost}.</span><span className="block">Not available without it: {p.without}</span></>} checked={!a.without.includes(p.id)}
-        onCheckedChange={(on) => set({ without: on ? a.without.filter((id) => id !== p.id) : [...a.without, p.id] })} />
-    ))}
     {ssh && <>
       <Field label="SSH host"><Input value={a.sshHost} spellCheck={false} autoComplete="off" placeholder="me@server.example.org" onChange={(e) => set({ sshHost: e.target.value })} data-testid="setup-ssh-host" /></Field>
       <Hint>As you would type it after ssh. It must connect with your key, without asking for a password.</Hint>
     </>}
-    <Hint>{mac ? 'It needs Apple silicon and Postgres 17; without Postgres, the install gets it with Homebrew. It runs as you, starts at each login, and asks for no password.' : 'The machine needs systemd, Postgres 17, and root or sudo without a password.'}</Hint>
     <Field label="Admin email"><Input type="email" value={a.adminEmail} autoComplete="off" placeholder="you@example.org" onChange={(e) => set({ adminEmail: e.target.value })} data-testid="setup-admin-email" /></Field>
     <Hint>Who owns the server and approves new devices.</Hint>
     {ssh && <>
       <Field label="API URL"><Input type="url" value={a.publicUrl} spellCheck={false} autoComplete="off" placeholder="https://learner.example.org/learner-api" onChange={(e) => set({ publicUrl: e.target.value })} data-testid="setup-public-url" /></Field>
       <Hint>Where this app will reach the server. Your own web server there must pass it on; the review shows what the install does not do.</Hint>
     </>}
-    <Switch label="Grade past sessions in the background" description="Uses the Codex or Claude quota of the server's user. Off: only live feedback." checked={a.grading} onCheckedChange={(grading) => set({ grading })} />
+    <Place where={ssh ? 'On the server' : `On ${thisMachine(setup)}, as the server`}>
+      {offer ? <Hint>Only what is on is downloaded and installed.</Hint> : <Hint>Looking at what this server can have…</Hint>}
+      {offer?.base && <Item name={offer.base.name} tag="Required">Takes {offer.base.cost}.</Item>}
+      {offer?.parts.map((p) => (
+        <Switch key={p.id} label={<Optional>{p.name}</Optional>} checked={!a.without.includes(p.id)}
+          description={<><Fact>Takes {p.cost}.</Fact>{p.needs && <Fact>Needs {p.needs}.</Fact>}<Fact>Not available without it: {p.without}</Fact></>}
+          onCheckedChange={(on) => set({ without: on ? a.without.filter((id) => id !== p.id) : [...a.without, p.id] })} />
+      ))}
+      {offer?.unavailable.map((p) => <Item key={p.id} name={p.name} tag="Not possible here">Not available without it: {p.without}</Item>)}
+      <Switch label={<Optional>Grade past sessions in the background</Optional>} disabled={Boolean(blocked)} checked={a.grading && !blocked} onCheckedChange={(grading) => set({ grading })}
+        description={<>{blocked && <Fact>{blocked}</Fact>}<Fact>Uses the Codex or Claude quota of the server's user. Off: only live feedback.</Fact></>} />
+    </Place>
   </>)
 }
 
 function MachineScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
-  return (<>
+  return (<Place where={`On ${thisMachine(setup)}`}>
     <Field label="Name of this machine"><Input value={a.deviceName} spellCheck={false} autoComplete="off" onChange={(e) => set({ deviceName: e.target.value })} data-testid="setup-device-name" /></Field>
     <Hint>How the server lists it. Lowercase letters, digits and dashes.</Hint>
-    <Switch label="Live feedback in Claude Code" checked={a.hookClaude} onCheckedChange={(hookClaude) => set({ hookClaude })} />
-    <Switch label="Live feedback in Antigravity CLI" checked={a.hookAgy} onCheckedChange={(hookAgy) => set({ hookAgy })} />
-    {a.server !== 'local' && <Switch label="Send Claude and Codex sessions to the server" description="The server needs them to see what you learned. They go only to your server." checked={a.uploader} onCheckedChange={(uploader) => set({ uploader })} />}
-    {setup.os === 'macos' && <Switch label="Coaching while you talk" description={setup.coachingBlocked ?? 'Times how long you talk without a pause and cues you at 30 and 60 seconds. macOS asks to use the microphone. You can turn it off in Settings.'} disabled={Boolean(setup.coachingBlocked)} checked={a.coaching} onCheckedChange={(coaching) => set({ coaching })} />}
-  </>)
+    <Switch label={<Optional>Live feedback in Claude Code</Optional>} description="Adds a hook to Claude Code. Without it: no feedback while you work there." checked={a.hookClaude} onCheckedChange={(hookClaude) => set({ hookClaude })} />
+    <Switch label={<Optional>Live feedback in Antigravity CLI</Optional>} description="Adds a hook to Antigravity CLI. Without it: no feedback while you work there." checked={a.hookAgy} onCheckedChange={(hookAgy) => set({ hookAgy })} />
+    {a.server !== 'local' && <Switch label={<Optional>Send Claude and Codex sessions to the server</Optional>} description="They go only to your server. Without it: the server cannot see what you learned in them." checked={a.uploader} onCheckedChange={(uploader) => set({ uploader })} />}
+    {setup.os === 'macos' && <>
+      <Switch label={<Optional>Coaching while you talk</Optional>} description={setup.coachingBlocked ?? 'Times how long you talk without a pause and cues you at 30 and 60 seconds. macOS asks to use the microphone. Without it: no cues. You can turn it off in Settings.'} disabled={Boolean(setup.coachingBlocked)} checked={a.coaching} onCheckedChange={(coaching) => set({ coaching })} />
+      <Item name="screenpipe" tag={a.coaching ? 'Required for coaching' : 'Only for coaching'}>You install it yourself: it is another company's app, with its own terms and account. Get it at <span className="select-all break-all">{SCREENPIPE_PAGE}</span></Item>
+    </>}
+  </Place>)
 }
 
 function ReviewScreen({ setup }: { readonly setup: Setup }) {
@@ -84,6 +115,7 @@ function ReviewScreen({ setup }: { readonly setup: Setup }) {
   return (<>
     {!underway && <p className="m-0 text-sm" data-testid="setup-summary">{reviewSummary(setup)}</p>}
     <p className="m-0 text-sm text-ink-soft" role="status" data-testid="setup-work" data-state={work.state}>{WORK[work.state] ?? ''}</p>
+    {work.steps.length > 0 && <strong className="text-sm">To install the server</strong>}
     {work.steps.length > 0 && <ol className="m-0 flex list-decimal flex-col gap-2 pl-5 text-sm">
       {work.steps.map((s) => (
         <li key={s.id} data-testid="setup-step" data-step-id={s.id} data-state={s.state}>
@@ -95,7 +127,7 @@ function ReviewScreen({ setup }: { readonly setup: Setup }) {
     </ol>}
     {work.problem && <Alert tone="danger" title="What went wrong" data-testid="setup-problem">{work.problem}</Alert>}
     {work.notes.length > 0 && <Alert tone="neutral" title="Good to know"><ul className="m-0 list-disc pl-5">{work.notes.map((n) => <li key={n}>{n}</li>)}</ul></Alert>}
-    <div className="text-sm"><strong>{setup.answers.server === 'existing' ? 'The app will' : 'Then the app will'}</strong><ul className="m-0 list-disc pl-5">{afterwards.map((t) => <li key={t}>{t}</li>)}</ul></div>
+    <div className="text-sm"><strong>On {thisMachine(setup)}, the app will</strong><ul className="m-0 list-disc pl-5">{afterwards.map((t) => <li key={t}>{t}</li>)}</ul></div>
     {work.log.length > 0 && <details className="text-xs"><summary>Details</summary><pre className="max-h-48 overflow-auto whitespace-pre-wrap" data-testid="setup-log">{work.log.join('\n')}</pre></details>}
   </>)
 }

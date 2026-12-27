@@ -23,6 +23,8 @@ use std::sync::{Arc, Mutex};
 
 const FILE: &str = "setup.json";
 const LOG_LINES: usize = 300;
+/// The id of the part that background grading needs.
+const HINDSIGHT: &str = "hindsight";
 /// Why the coaching cannot be chosen on a Mac whose app was built without the helper.
 const NO_HELPER: &str = "Not in this build of the app.";
 
@@ -121,6 +123,11 @@ impl Answers {
         }
     }
 
+    /// Background grading finds its evidence with Hindsight.
+    fn can_grade(&self, offers: Option<&Offers>) -> bool {
+        !self.without.iter().any(|id| id == HINDSIGHT) && offers.is_none_or(|o| o.of(self.server).parts.iter().any(|p| p.id == HINDSIGHT))
+    }
+
     /// The flags `./install.sh --help` lists, for the server these answers describe.
     fn flags(&self) -> Vec<String> {
         let mut f: Vec<&str> = match self.server {
@@ -189,15 +196,47 @@ pub struct Step {
     message: String,
 }
 
-/// An optional part of a server, as the setup tool offers it for the chosen server.
+/// A part of a server, as the setup tool describes it.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub struct Part {
     id: String,
     name: String,
     cost: String,
+    needs: String,
     /// What stops working without it.
     without: String,
+}
+
+/// What one choice of server takes, from the setup tool.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Offer {
+    /// What has to be there first.
+    needs: Vec<String>,
+    /// Always installed; None when nothing is.
+    base: Option<Part>,
+    /// Installed unless left out.
+    parts: Vec<Part>,
+    /// What a server there cannot have.
+    unavailable: Vec<Part>,
+}
+
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct Offers {
+    ssh: Offer,
+    existing: Offer,
+    local: Offer,
+}
+
+impl Offers {
+    fn of(&self, server: Where) -> &Offer {
+        match server {
+            Where::Ssh => &self.ssh,
+            Where::Existing => &self.existing,
+            Where::Local => &self.local,
+        }
+    }
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
@@ -261,7 +300,7 @@ struct State {
     saved: Saved,
     work: Work,
     /// None: not known yet.
-    parts: Option<Vec<Part>>,
+    offers: Option<Offers>,
     approval: Approval,
     /// Raised by every new plan or run: an older one's result is dropped.
     turn: u64,
@@ -293,7 +332,7 @@ pub struct WizardView {
     os: &'static str,
     coaching_blocked: Option<&'static str>,
     installed: bool,
-    parts: Option<Vec<Part>>,
+    offers: Option<Offers>,
     work: Work,
     afterwards: Vec<String>,
     approval: Approval,
@@ -324,7 +363,7 @@ fn last_line(bytes: &[u8]) -> Option<String> {
     String::from_utf8_lossy(bytes).lines().rev().find(|l| !l.trim().is_empty()).map(|l| l.trim().to_string())
 }
 
-/// What `learner-setup --json --dry-run` answers. It has `parts` even when it has no plan.
+/// What `learner-setup --json --dry-run` answers. It describes the server (`Offer`) even when it has no plan.
 fn dry_run(flags: &[String]) -> Result<Value, String> {
     let out = setup(&["--json", "--dry-run"], flags)?.output().map_err(|e| format!("The setup tool did not start: {e}"))?;
     last_line(&out.stdout)
@@ -333,16 +372,11 @@ fn dry_run(flags: &[String]) -> Result<Value, String> {
         .ok_or_else(|| format!("The setup tool gave no plan: {}", last_line(&out.stderr).unwrap_or(out.status.to_string())))
 }
 
-/// The optional parts of a server there, asked before its details are known.
-fn parts(server: Where) -> Vec<Part> {
-    let server = match server {
-        Where::Ssh => "ssh",
-        Where::Local => "local",
-        Where::Existing => return vec![],
-    };
-    // Without an answer there is nothing to choose; the review then says what is wrong.
+/// What a server there takes, asked before its details are known. An answer that is missing says
+/// nothing; the review then says what is wrong with the setup tool.
+fn offer(server: &str) -> Offer {
     let reply = dry_run(&["--server", server, "--hook", "none", "--uploader", "no"].map(str::to_string)).unwrap_or_default();
-    serde_json::from_value(reply["parts"].clone()).unwrap_or_default()
+    serde_json::from_value(reply).unwrap_or_default()
 }
 
 /// The plan: (steps, notes), or why there is none.
@@ -372,7 +406,7 @@ impl Core {
             os: std::env::consts::OS,
             coaching_blocked: (!native::available()).then_some(NO_HELPER),
             installed: s.saved.installed,
-            parts: s.parts.clone(),
+            offers: s.offers.clone(),
             work: s.work.clone(),
             afterwards: s.saved.answers.afterwards(),
             approval: s.approval.clone(),
@@ -390,15 +424,14 @@ impl Core {
     /// At launch: go on where the last run stopped.
     pub fn wizard_resume(self: &Arc<Self>) {
         let saved = self.wizard.0.lock().unwrap().saved.clone();
+        if saved.screen != Screen::Done {
+            self.wizard_offers();
+        }
         match saved.screen {
             Screen::Review if saved.running => {
                 let _ = self.wizard_run();
             }
-            Screen::Details | Screen::Machine => self.wizard_parts(),
-            Screen::Review => {
-                self.wizard_parts();
-                self.wizard_plan();
-            }
+            Screen::Review => self.wizard_plan(),
             // A pairing in flight goes on by itself (core.rs).
             Screen::Pair if !self.store.path(pairing::PROGRESS).exists() => {
                 let v = self.snapshot();
@@ -412,6 +445,7 @@ impl Core {
         let mut answers = answers.trimmed();
         answers.coaching &= native::available();
         let mut s = self.wizard.0.lock().unwrap();
+        answers.grading &= answers.can_grade(s.offers.as_ref());
         if let Some(why) = answers.problem(s.saved.screen) {
             return Err(why.into());
         }
@@ -430,10 +464,8 @@ impl Core {
             v.screen = to;
         })?;
         drop(s);
-        match to {
-            Screen::Details => self.wizard_parts(),
-            Screen::Review => self.wizard_plan(),
-            _ => {}
+        if to == Screen::Review {
+            self.wizard_plan();
         }
         Ok(())
     }
@@ -461,7 +493,8 @@ impl Core {
     }
 
     /// "Run setup again" (from the main view), with the answers of last time.
-    pub fn wizard_restart(&self) -> Result<(), String> {
+    pub fn wizard_restart(self: &Arc<Self>) -> Result<(), String> {
+        self.wizard_offers();
         self.wizard_save(&mut self.wizard.0.lock().unwrap(), |v| {
             v.screen = Screen::Server;
             v.answers.coaching = native::coaching();
@@ -483,17 +516,12 @@ impl Core {
         Ok(())
     }
 
-    /// Asks which optional parts the chosen server can have.
-    fn wizard_parts(self: &Arc<Self>) {
-        let mut s = self.wizard.0.lock().unwrap();
-        s.parts = None;
-        let (server, core) = (s.saved.answers.server, self.clone());
+    /// Asks what each choice of server takes.
+    fn wizard_offers(self: &Arc<Self>) {
+        let core = self.clone();
         std::thread::spawn(move || {
-            let found = parts(server);
-            let mut s = core.wizard.0.lock().unwrap();
-            if s.saved.answers.server == server {
-                s.parts = Some(found);
-            }
+            let offers = Offers { ssh: offer("ssh"), existing: offer("existing"), local: offer("local") };
+            core.wizard.0.lock().unwrap().offers = Some(offers);
         });
     }
 
@@ -706,6 +734,15 @@ mod tests {
         let without = vec!["growthbook".to_string(), "hindsight".into()];
         assert_eq!(left_out(Answers { without: without.clone(), ..ssh() }), ["--without-growthbook", "--without-hindsight"]);
         assert!(left_out(Answers { server: Where::Existing, without, ..ssh() }).is_empty());
+    }
+
+    #[test]
+    fn grading_needs_hindsight() {
+        let with = Offer { parts: vec![Part { id: HINDSIGHT.into(), ..Part::default() }], ..Offer::default() };
+        let offers = Offers { ssh: with, ..Offers::default() };
+        assert!(ssh().can_grade(Some(&offers)));
+        assert!(!Answers { without: vec![HINDSIGHT.into()], ..ssh() }.can_grade(Some(&offers)));
+        assert!(!Answers { server: Where::Local, ..ssh() }.can_grade(Some(&offers)), "a server that cannot have it");
     }
 
     #[test]

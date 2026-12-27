@@ -71,6 +71,7 @@ export async function wizardChecks({ check, newApp, admin, decide, device, base,
     await ssh.app.open()
     await ssh.at('server')
     must(await ssh.app.run(`${FIND} return $('setup-server-ssh').checked`), 'over SSH is not the default')
+    await until('what each choice needs', 10_000, () => ssh.app.run(`${FIND} return $('setup-server-ssh-note').textContent.includes('Needs: Linux with systemd')`))
     await ssh.shot('1-server')
     await ssh.click('setup-next')
     await ssh.at('details')
@@ -125,7 +126,7 @@ export async function wizardChecks({ check, newApp, admin, decide, device, base,
     ssh.control('fail-approve', 'the connection to the server was lost')
     await ssh.app.open()
     await ssh.wait('the install running again', (s) => s.screen === 'review' && s.steps.includes('components:start'))
-    same(ssh.lines('calls.jsonl').slice(calls).map((c) => c[1]), ['--dry-run', '--yes'], 'the calls after the relaunch')
+    same(ssh.lines('calls.jsonl').slice(calls).filter((c) => c.includes('--admin-email')).map((c) => c[1]), ['--dry-run', '--yes'], 'the calls after the relaunch')
     ssh.control('hold-components')
     await ssh.at('pair')
     // Had the killed app's setup lived on, it would have finished this step too.
@@ -184,7 +185,7 @@ export async function wizardChecks({ check, newApp, admin, decide, device, base,
     await existing.paired()
     const home = await existing.app.until('the hook off', 30_000, (v) => /your choice/.test(v.hook))
     must(!existsSync(join(existing.app.home, '.claude/learning-hook.json')), 'the hook was installed against the choice')
-    must(existing.lines('calls.jsonl').length === 0, 'setup was called for a server that already runs')
+    must(existing.lines('calls.jsonl').every((c) => c[1] === '--dry-run'), 'setup did something for a server that already runs')
     return `"${s.problem.slice(0, 60)}…"; paired; ${home.hook}`
   })
   await existing.app.close()

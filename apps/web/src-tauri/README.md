@@ -66,19 +66,23 @@ The pages are `apps/web/src/pages/app/Setup.tsx`, shown in the app only. One cho
 - The app contains no installer logic. For a server it installs it calls `learner-setup`
   (`$LEARNER_SETUP_BIN`, else beside the app's executable) with the flags of `./install.sh --help`:
   - `--json --dry-run <flags>`: the review. One JSON object: `{"ok":true,"steps":[{"id","title","detail"}],"notes":[]}`
-    or `{"ok":false,"problem"}`. Both have `"parts":[{"id","name","cost","without"}]`: the optional parts
-    that server can have. The details screen asks for them with only `--server`, and shows each as a
-    switch, on by default; one that is off is passed as `--without-<id>`.
+    or `{"ok":false,"problem"}`. Both also describe that choice of server: `"needs":[text]` (what must be
+    there first), `"base":{"name","cost"}` (always installed; `null` when nothing is),
+    `"parts":[{"id","name","cost","needs","without"}]` (optional) and `"unavailable":[{"id","name","without"}]`.
+    When setup opens, the app asks with only `--server ssh`, `existing` and `local`, and the first two
+    screens show the answers; the app has no list or cost of its own. A part is a switch, on by default;
+    one that is off is passed as `--without-<id>`. Without the part `hindsight`, background grading is off.
   - `--json --yes <flags>`: the install. One JSON object per line: `{"event":"step","id","state":"start|done|failed","message"}`,
     `{"event":"log","line"}`, and last `{"event":"result","ok","serverUrl","problem"}`.
   - `--approve-code CODE <flags>`: approves this app's own code on the server it installed. Exit 0, or
     the reason as the last line on stderr; then the user can try again or approve it in the web app.
 - It always passes `--hook none --uploader no`: the app runs both itself after pairing, with its
-  own device key. For a server that already runs it calls no setup at all.
+  own device key. For a server that already runs it installs nothing.
 - The server can go on this computer too: a Linux machine, or a Mac with Apple silicon (there
   with the optional parts the setup tool offers for a Mac, if any).
 - On a Mac whose bundle carries the helper, "Coaching while you talk" switches its `coach`
   feature on or off, once, when paired. A build without the helper shows the choice disabled.
+  screenpipe is named beside it with its publisher's page; the user installs it.
 
 `bun run e2e:wizard` drives it with `scripts/fake-learner-setup.ts` in the setup tool's place
 (`E2E_SHOTS=DIR` leaves a picture of every screen).
@@ -120,8 +124,8 @@ carry `data-testid`:
 | `setup[data-screen]` | the wizard's screen: `server`, `details`, `machine`, `review`, `pair`; absent when setup is over |
 | `setup-next`, `setup-back`, `setup-cancel` | the buttons; Next is also Install now, Connect and Try again; Cancel only when already paired |
 | `setup-error` | what is missing or wrong on this screen |
-| `setup-server-ssh`, `-existing`, `-local` (and `-note`) | where the server is; the note has the reason when it is disabled |
-| `setup-ssh-host`, `setup-admin-email`, `setup-public-url`, `setup-existing-url`, `setup-device-name` | the answers; `setup-includes` says what an install contains |
+| `setup-server-ssh`, `-existing`, `-local` (and `-note`) | where the server is; the note says what that needs and installs, and where |
+| `setup-ssh-host`, `setup-admin-email`, `setup-public-url`, `setup-existing-url`, `setup-device-name` | the answers |
 | `setup-work[data-state]` | the review: `loading`, `ready`, `blocked` (no plan), `running`, `failed`, `done` |
 | `setup-step[data-step-id][data-state]`, `setup-problem`, `setup-log` | the steps (empty, `start`, `done`, `failed`), why it stopped, the setup's output |
 | `setup-user-code`, `setup-verify-url`, `setup-pairing[data-state]`, `setup-pair` | the pairing; `setup-approve` tries the app's own approval again |
