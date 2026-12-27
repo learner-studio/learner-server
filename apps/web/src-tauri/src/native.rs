@@ -8,6 +8,7 @@
 
 use crate::pairing::{self, Pin};
 use crate::rpc::{normalized, Kind, Reply, Rpc};
+use crate::screenpipe;
 use crate::store::Store;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
@@ -74,6 +75,11 @@ pub fn start(store: Store) {
 /// For the tray, or None when all is well.
 pub fn problem() -> Option<String> {
     NATIVE.problem()
+}
+
+/// What the helper found (`state.screenpipe`); None while it is off or has not looked yet.
+pub fn screenpipe() -> Option<String> {
+    NATIVE.lock().state["screenpipe"].as_str().map(String::from)
 }
 
 /// True once after an export: the chat archive should look now.
@@ -309,6 +315,7 @@ impl Native {
         json!({
             "supported": s.store.is_some(), "features": s.features, "running": s.ready,
             "problem": problem, "message": s.message, "state": s.state,
+            "screenpipe": screenpipe::warning(s.state["screenpipe"].as_str()),
         })
     }
 
@@ -320,7 +327,8 @@ impl Native {
             let p = s.state["problems"].as_array()?.iter().find(|p| p["waiting"] != Value::Bool(true))?;
             Some(format!("{}: {}", p["source"].as_str()?, p["text"].as_str()?))
         };
-        s.problem.clone().or(stopped).or_else(|| text("/coach/problem").map(|p| format!("coaching: {p}"))).or_else(first).or(s.trials_problem.clone())
+        let warning = screenpipe::warning(text("/screenpipe")).map(|w| w.text.to_string());
+        s.problem.clone().or(warning).or(stopped).or_else(|| text("/coach/problem").map(|p| format!("coaching: {p}"))).or_else(first).or(s.trials_problem.clone())
     }
 
     fn add_to_heartbeat(&self, input: &mut Value) {
@@ -436,6 +444,9 @@ echo ended > ended"#,
         assert_eq!(serde_json::from_str::<Value>(&read("result")).unwrap(), json!({"cmd": "trials_result", "sent": ["a", "b"], "parked": []}));
         assert_eq!(native.problem().as_deref(), Some("screenpipe stopped: port 3030 closed"));
         assert!(native.lock().chats_ready);
+        native.lock().state["screenpipe"] = json!("not_installed");
+        assert!(native.problem().unwrap().contains("not installed"));
+        assert_eq!(native.status()["screenpipe"]["button"], "Install screenpipe");
 
         native.command(json!({"cmd": "set", "key": "wristband", "value": true})).unwrap();
         assert!(native.command(json!({"cmd": "quit"})).is_err());
@@ -461,7 +472,7 @@ echo ended > ended"#,
         let me = native.clone();
         spawn(move || me.supervise(&binary, Arc::new(|_| reply(200))));
         until("its state shows", || native.status()["state"]["capture"]["state"] == "stopped");
-        assert!(native.problem().unwrap().starts_with("screenpipe stopped"));
+        assert!(native.problem().unwrap().contains("need screenpipe"));
         let mut beat = json!({"detail": {}});
         native.add_to_heartbeat(&mut beat);
         assert!(beat["detail"]["capture"].is_string(), "{beat}");

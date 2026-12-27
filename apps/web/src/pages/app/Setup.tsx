@@ -104,7 +104,7 @@ function MachineScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
     {a.server !== 'local' && <Switch label={<Optional>Send Claude and Codex sessions to the server</Optional>} description="They go only to your server. Without it: the server cannot see what you learned in them." checked={a.uploader} onCheckedChange={(uploader) => set({ uploader })} />}
     {setup.os === 'macos' && <>
       <Switch label={<Optional>Coaching while you talk</Optional>} description={setup.coachingBlocked ?? 'Times how long you talk without a pause and cues you at 30 and 60 seconds. macOS asks to use the microphone. Without it: no cues. You can turn it off in Settings.'} disabled={Boolean(setup.coachingBlocked)} checked={a.coaching} onCheckedChange={(coaching) => set({ coaching })} />
-      <Item name="screenpipe" tag={a.coaching ? 'Required for coaching' : 'Only for coaching'}>You install it yourself: it is another company's app, with its own terms and account. Get it at <span className="select-all break-all">{SCREENPIPE_PAGE}</span></Item>
+      <Item name="screenpipe" tag={a.coaching ? 'Required for coaching' : 'Only for coaching'}>Needs screenpipe, which you install yourself: it is another company's app, with its own terms and account. Get it at <a className="break-all underline" href={SCREENPIPE_PAGE} target="_blank" rel="noreferrer">{SCREENPIPE_PAGE}</a></Item>
     </>}
   </Place>)
 }
