@@ -4,7 +4,7 @@ The Learning app on its own: a Bun workspace with no dependency on the host it
 was extracted from. `MIGRATION-LOG.md` says what came over and what did not.
 
 One Pikku project, rooted here (`pikku.config.json`): the server, its web app and
-its clients. The desktop app is `apps/app` (Tauri); its macOS helper is `apps/desktop` (Swift), outside the Bun
+its clients. The desktop app is `apps/web/src-tauri` (Tauri); its macOS helper is `apps/desktop` (Swift), outside the Bun
 workspace and Pikku's codegen, with its own rules (`apps/desktop/CLAUDE.md`).
 
 ## Layout

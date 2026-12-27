@@ -2,7 +2,7 @@
 
 # The Learner app's macOS helper
 
-The native half of the one Learner app ([`apps/app`](../app/README.md)) on macOS, in Swift. The app
+The native half of the one Learner app ([`apps/web/src-tauri`](../web/src-tauri/README.md)) on macOS, in Swift. The app
 starts it, supervises it and stops it; it has no window, tray or settings of its own. Run the
 commands below from `apps/desktop`. It:
 
