@@ -247,7 +247,7 @@ export async function applyServer(flags: ServerFlags, release: string): Promise<
   }
 
   const done = await withUndo((signal) => runSteps(serverSteps(flags, release, signal).core, 'apply'), restore)
-  if (done) for (const name of readdirSync(RELEASES)) if (name !== version) rmSync(join(RELEASES, name), { recursive: true }) // about 250 MB each
+  if (done) for (const name of readdirSync(RELEASES)) if (name !== version) rmSync(join(RELEASES, name), { recursive: true }) // about 370 MB each
   return done + await runSteps(serverSteps(flags, release).rest, 'apply') + await runComponents(flags, 'apply', context())
 }
 

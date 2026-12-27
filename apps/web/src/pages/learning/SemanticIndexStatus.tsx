@@ -19,7 +19,7 @@ export function SemanticIndexStatus() {
       {status.isLoading && <p className="m-0 text-sm">Checking index…</p>}
       {s && <>
         <p className="m-0 text-sm">{s.indexedMessages} indexed messages · {s.indexedChunks} chunks · {s.pendingMessages} pending · {s.errorMessages} errors</p>
-        <p className="m-0 text-xs text-ink-soft">{s.bank} · last indexed {s.latestIndexedAt ?? 'never'} · background sync {s.scheduleEnabled ? 'enabled' : 'gated'}</p>
+        <p className="m-0 text-xs text-ink-soft">{s.model} · last indexed {s.latestIndexedAt ?? 'never'} · background sync {s.scheduleEnabled ? 'enabled' : 'gated'}</p>
         {s.limitations.map((item) => <p key={item} className="m-0 text-xs text-ink-soft">{item}</p>)}
       </>}
       {(status.error || start.error) && <Alert tone="danger">{errorText(status.error ?? start.error)} <Button variant="ghost" size="sm" onClick={() => void status.refetch()}>Retry status</Button></Alert>}

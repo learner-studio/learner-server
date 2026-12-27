@@ -48,7 +48,7 @@ function IndexStatus() {
       {status.isLoading && <p className="m-0 text-sm text-ink-soft">Checking index…</p>}
       {s && <>
         <p className="m-0 text-sm">{s.indexedMessages.toLocaleString()} indexed messages · {s.indexedChunks.toLocaleString()} chunks · {s.pendingMessages.toLocaleString()} pending · {s.errorMessages.toLocaleString()} errors</p>
-        <p className="m-0 text-xs text-ink-soft">{s.bank} · last indexed {s.latestIndexedAt ?? 'never'} · background sync {s.scheduleEnabled ? 'enabled' : 'gated'}</p>
+        <p className="m-0 text-xs text-ink-soft">{s.model} · last indexed {s.latestIndexedAt ?? 'never'} · background sync {s.scheduleEnabled ? 'enabled' : 'gated'}</p>
         {s.limitations.map((item) => <p key={item} className="m-0 text-xs text-ink-soft">{item}</p>)}
       </>}
       {(status.error || start.error) && <p className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorText(status.error ?? start.error)}</p>}

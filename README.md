@@ -108,7 +108,8 @@ what differs, and a newer checkout upgrades the server.
 - **The embedding model comes with it**: the server embeds text itself and keeps the
   vectors in its own database. The installer fetches the model's files (130 MB, from
   huggingface.co, each checked against its checksum) then, not at first use; the server
-  downloads nothing afterwards. `--without-embeddings` leaves it out, and with it search
+  downloads nothing afterwards. It takes 130 MB of disk, and 0.2 GB of memory in each of
+  the API and the worker. `--without-embeddings` leaves it out, and with it search
   by meaning and background grading.
 - **Over SSH**, your own configuration and known hosts apply; an unknown host key stops it.
 - **nginx is yours**: for a public URL the server gets ready files in

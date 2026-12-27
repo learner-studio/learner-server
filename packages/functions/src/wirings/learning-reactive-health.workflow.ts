@@ -19,17 +19,16 @@ export const learningReactiveStallCheckWorkflow = pikkuWorkflowFunc({ auth: fals
 
 /**
  * Recovery after a stall (runbook). Dry run (apply false) only measures. With
- * apply it marks content-free vectorless chunks empty (installation-wide), releases
+ * apply it releases
  * concepts whose blocked pass reserved no paid call and arrivals whose routing
  * retries are exhausted, then routes and admits at the configured concurrency.
- * Every step is idempotent: a replay reconciles, releases and routes nothing twice.
+ * Every step is idempotent: a replay releases and routes nothing twice.
  */
 export const learningReactiveRecoveryWorkflow = pikkuWorkflowFunc({ auth: false,
   title: 'Recover stalled reactive grading', input: RecoveryInput, output: RecoveryResult,
   func: async ({}, data, { workflow }) => {
     const userId = data.userId!
     const apply = data.apply ?? false
-    const index = await workflow.do('Reconcile indexed chunks without vectors', 'reconcileLearningIndexVectorsStep', { apply }, { retries: 1, retryDelay: '5s' })
     const plan = await workflow.do('Plan release of blocked concepts', 'planLearningReactiveRecoveryStep', { userId }, { retries: 1, retryDelay: '5s' })
     let release = { released: 0 }
     let holds = { released: 0 }
@@ -39,6 +38,6 @@ export const learningReactiveRecoveryWorkflow = pikkuWorkflowFunc({ auth: false,
       await workflow.do('Route pending indexed messages', 'routeLearningReactiveArrivalsStep', {}, { retries: 2, retryDelay: '5s' })
       await workflow.do('Admit at the configured concurrency', 'dispatchLearningReactiveConceptsStep', {}, { retries: 2, retryDelay: '1s' })
     }
-    return { apply, vectorless: index.vectorless, emptied: index.marked, withContent: index.withContent, plan, released: release.released, releasedHolds: holds.released }
+    return { apply, plan, released: release.released, releasedHolds: holds.released }
   },
 })
