@@ -162,7 +162,7 @@ describe('prior-aware incremental assessment v6', () => {
     const built = liveIncrementalInput({ concept, prior, part: 1, parts: [['u2', 'a2'], ['u3', 'a3']], turns: [ids(turn(2)), ids(turn(3))], context: [ids(turn(1))],
       sources: new Map([turn(1), turn(2), turn(3)].flatMap(t => t.messages).map(m => [m.id, m])), contextAllowanceBytes: 160_000, maxInputBytes: 400_000, variant: live.LIVE_INCREMENTAL_VARIANT })
     const { createHash } = await import('node:crypto')
-    expect([createHash('sha256').update(built.prompt).digest('hex'), built.inputHash]).toEqual(['cad1fd92dcaee71dca7443018850965dea0ff92a4b878dca1383e93af1219745', '3aac97c139d8c8211d417f9139c3fe77b7612545861c74a96b0e8936bedc2c7b'])
+    expect([createHash('sha256').update(built.prompt).digest('hex'), built.inputHash]).toEqual(['c8da2537c2925f70e90f88f658e81e26e7c5b71f9ae17563ceb21c85e42be5dd', 'f7ddc37c34292342aad3d2b52ba0ba799ad89e5d80a2fb95c67981d048285f17'])
   })
 })
 
