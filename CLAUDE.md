@@ -26,7 +26,8 @@ workspace and Pikku's codegen, with its own rules (`apps/desktop/CLAUDE.md`).
 | `vendor/hindsight` | The vector store the semantic index calls, built by `deploy/hindsight/install.sh`; a server install does it (`scripts/components/hindsight.ts`). |
 | `integrations` | Plugins that run inside other hosts (OpenClaw). |
 
-The hook, the uploader and the web app import **only** `@learner/contract` (enforced by
+The hook, the uploader and the web app import **only** `@learner/contract`; the web app may also import
+`@tauri-apps/*`, in `apps/web/src/lib/native.ts` only (enforced by
 `tests/separation.test.ts`). A new RPC a client needs goes into
 `packages/contract/src/rpc.ts`; `contract-coverage.test.ts` checks it exists on
 the server.
@@ -166,7 +167,7 @@ the ahead-of-time compile cannot cross-compile), `learner-setup`, the app, `SHA2
   import it. Build with Pikku constructs (functions, workflows and steps,
   queues, schedules); it is the only runtime (the standalone engine was
   removed 2026-11-13). The hook, the uploader and the web app still import
-  only `@learner/contract` (`tests/separation.test.ts`).
+  only `@learner/contract`, plus `@tauri-apps/*` in `apps/web/src/lib/native.ts` (`tests/separation.test.ts`).
 - The release ships the application plus the Pikku runtime basics, vendored
   in. It does NOT ship the test suite or development tools (the Pikku
   CLI/codegen, the Console, scenario and test tooling); Pikku's tests and
