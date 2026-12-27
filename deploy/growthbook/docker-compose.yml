@@ -21,6 +21,7 @@ services:
       - "127.0.0.1:3201:3100"
     volumes:
       - uploads:/usr/local/src/app/packages/back-end/uploads
+      - /run/learner-growthbook:/run/learner-growthbook:ro   # the socket of learner-growthbook-postgres: Postgres on this machine
 volumes:
   mongo_data:
   uploads:

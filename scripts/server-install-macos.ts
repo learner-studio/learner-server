@@ -19,6 +19,7 @@ import { CACHE, INSTALL_ROOT } from './components/hindsight-macos.js'
 import { notOnMac } from './components/index.js'
 import { agentFile, agentPath, DOMAIN, job, load, LOGS, MARK, put, SERVICE, SERVICE_SCRIPT, startedAt, unload, until } from './components/launchd.js'
 import { brew, formula, NO_POSTGRES, startPostgres } from './components/postgres-macos.js'
+import { habitsSettings, habitsSteps } from './habits.js'
 import { versionIn } from './release.js'
 import { chosen, connects, healthy, migrations, rememberLeftOut, runComponents, sayCosts, type ServerFlags, settings } from './server-install.js'
 import { type Mode, read, runSteps, sh, type Step, withUndo } from './steps.js'
@@ -102,7 +103,7 @@ const agentPort = () => text(agentPath('api')).match(/<key>PORT<\/key><string>(\
 export function serverSteps(flags: ServerFlags, release: string, signal?: AbortSignal): { core: Step[]; rest: Step[] } {
   const version = versionIn(release)
   if (!version) throw new Error(`${release} is not a complete release (no VERSION)`)
-  const wanted = settings(flags, envFile(SETTINGS), homedir())
+  const wanted = { ...settings(flags, envFile(SETTINGS), homedir()), ...habitsSettings(envFile(SETTINGS), envFile(DB_ENV).DATABASE_URL, Boolean(flags.databaseUrlFile)) }
   const port = wanted.LEARNER_PORT!, target = join(RELEASES, version)
   const files = serviceFiles(port, version)
   const databaseUrl = () => envFile(DB_ENV).DATABASE_URL
@@ -179,7 +180,8 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
       },
     },
   )
-  const rest: Step[] = [...rememberLeftOut(flags), {
+  const admin = (sql: string) => asAdmin(async (client) => String(Object.values((await client.query(sql)).rows[0] ?? {})[0] ?? ''))
+  const rest: Step[] = [...rememberLeftOut(flags), ...habitsSteps(wanted.LEARNER_HABITS_DATABASE_URL ?? envFile(SETTINGS).LEARNER_HABITS_DATABASE_URL, release, admin), {
     title: `the admin's key in ${KEY_FILE}`,
     ok: async () => {
       const key = envFile(KEY_FILE).LEARNER_API_KEY

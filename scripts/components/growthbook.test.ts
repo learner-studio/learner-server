@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { SPEAKING_COACH_EXPERIMENT } from '../../packages/functions/src/functions/learning/learner-desktop.function.js'
 import { loadConfig } from '../../packages/functions/src/config.js'
-import { growthbookFiles, growthbookNotes, growthbookSettings, LOOPBACK } from './growthbook.js'
+import { encryptParams, growthbookFiles, growthbookNotes, growthbookSettings, LOOPBACK } from './growthbook.js'
 import { parseEnv } from './host.js'
 
 const LOCAL = { LEARNER_PUBLIC_API_URL: 'http://127.0.0.1:3010', LEARNER_ADMIN_EMAILS: 'owner@example.org,second@example.org' }
@@ -51,5 +52,21 @@ describe("GrowthBook's own files", () => {
     const env = with_(REMOTE), notes = growthbookNotes(env).join('\n')
     expect(notes).toContain('ssh -L 3200:127.0.0.1:3200 -L 3201:127.0.0.1:3201')
     expect(notes).not.toContain(env.LEARNER_GROWTHBOOK_READ_KEY!)
+  })
+})
+
+describe('what GrowthBook is seeded with', () => {
+  test("the connection is encrypted as GrowthBook reads it: OpenSSL's answer for the same salt", () => {
+    expect(encryptParams({ host: '/run/x' }, 'test-key', Buffer.from('0102030405060708', 'hex'))).toBe('U2FsdGVkX18BAgMEBQYHCKfE0QyPy1Mi9mb5dsTcGfuWr/bkKIMye/cRw8pjJtSK')
+  })
+
+  test('everything the experiment refers to is seeded with it', () => {
+    const seed = JSON.parse(readFileSync(join(import.meta.dir, '../../deploy/growthbook/speaking-coach.json'), 'utf8'))
+    const [experiment] = seed.experiments, [source] = seed.datasources, ids = (name: string) => seed[name].map((d: { id: string }) => d.id)
+    expect(experiment.id).toBe(SPEAKING_COACH_EXPERIMENT)
+    expect(source.settings.queries.exposure.map((q: { id: string }) => q.id)).toEqual([experiment.exposureQueryId])
+    expect(ids('factmetrics')).toEqual(expect.arrayContaining([...experiment.goalMetrics, ...experiment.secondaryMetrics]))
+    for (const m of seed.factmetrics) expect(ids('facttables')).toContain(m.numerator.factTableId)
+    for (const d of [experiment, ...seed.facttables, ...seed.metrics, ...seed.factmetrics]) expect(d.datasource).toBe(source.id)
   })
 })
