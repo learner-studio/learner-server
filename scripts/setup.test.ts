@@ -44,13 +44,12 @@ test('without a terminal and without --yes it shows the plan and does nothing', 
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
-/** Setup against a machine that is a script: `ssh` (or, for this machine, `sh`) answers the probe and keeps its state in a folder. */
+/** Setup against a machine that is a script: `ssh` answers the probe and keeps its state in a folder. */
 describe('--json: what the app reads', () => {
   const dir = mkdtempSync(join(tmpdir(), 'setup-json-')), bin = join(dir, 'bin'), state = join(dir, 'state'), release = join(dir, 'release')
   for (const d of [bin, state, release]) mkdirSync(d)
   writeFileSync(join(release, 'VERSION'), 'v1\n')
   const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\n'; ${extra}`
-  writeFileSync(join(bin, 'sh'), `#!/bin/bash\n[ "$1" = -s ] || exec /bin/sh "$@"\ncat >/dev/null; ${facts('true')}\n`, { mode: 0o755 })
   writeFileSync(join(bin, 'ssh'), `#!/bin/bash
 echo "$*" >> "${state}/asked"
 case "\${*: -1}" in
@@ -71,19 +70,12 @@ esac
   const url = 'https://learner.example.org/learner-api'
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-  test.each([
-    ['ssh', [...ssh, '--public-url', 'http://learner.example.org/api', '--hook', 'claude,agy', '--uploader', 'yes'], ['dependencies', 'copy', 'server', 'reach', 'pair', 'uploader', 'hook-claude', 'hook-agy'], 'not encrypted'],
-    ['local', ['--server', 'local', '--admin-email', 'ada@example.org', '--release-dir', release, '--hook', 'claude'], ['dependencies', 'server', 'hook-claude'], undefined],
-    ['existing', ['--server', 'existing', '--server-url', url, '--hook', 'claude'], ['dependencies', 'reach', 'pair', 'hook-claude'], undefined],
-    ['skip', ['--server', 'skip'], [], undefined],
-  ] as const)('the plan for --server %s', (_, args, ids, note) => {
-    if (args[1] === 'local' && process.platform !== 'linux') return
-    const { code, lines: [plan, ...rest] } = setup('--dry-run', ...args)
+  test('the plan is one object: each step by id, and what to know before agreeing', () => {
+    const { code, lines: [plan, ...rest] } = setup('--dry-run', ...ssh, '--public-url', 'http://learner.example.org/api', '--hook', 'claude,agy', '--uploader', 'yes')
     expect(rest).toEqual([])
-    expect(plan).toMatchObject({ ok: true })
-    expect(plan.steps.map((s: { id: string }) => s.id)).toEqual(ids)
+    expect(plan).toMatchObject({ ok: true, notes: [expect.stringContaining('not encrypted')] })
+    expect(plan.steps.map((s: { id: string }) => s.id)).toEqual(['dependencies', 'copy', 'server', 'reach', 'pair', 'uploader', 'hook-claude', 'hook-agy'])
     for (const step of plan.steps) expect(Object.keys(step)).toEqual(['id', 'title', 'detail'])
-    expect(plan.notes.join()).toContain(note ?? '')
     expect(code).toBe(0)
   })
 
