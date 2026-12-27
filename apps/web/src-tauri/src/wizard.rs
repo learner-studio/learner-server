@@ -90,7 +90,7 @@ impl Default for Answers {
             hook_agy: false,
             uploader: true,
             coaching: false,
-            chat_imports: cfg!(target_os = "macos"),
+            chat_imports: false,
             chats: false,
         }
     }
@@ -809,7 +809,6 @@ mod tests {
             admin_email: "admin@example.org".into(),
             public_url: "https://learner.example.org/learner-api".into(),
             device_name: "laptop".into(),
-            chat_imports: false, // on by default on a Mac only: the same answers on every platform
             ..Answers::default()
         }
     }
@@ -856,7 +855,7 @@ mod tests {
 
     #[test]
     fn the_chat_export_has_its_tools_installed_even_when_the_server_already_runs() {
-        let existing = Answers { server: Where::Existing, chat_imports: false, ..ssh() };
+        let existing = Answers { server: Where::Existing, ..ssh() };
         assert!(!existing.installs() && !existing.flags().contains(&"--mac-features".to_string()));
         let imports = Answers { chat_imports: true, ..existing.clone() };
         assert!(imports.installs() && imports.flags().ends_with(&["--mac-features".to_string(), "imports".to_string()]));

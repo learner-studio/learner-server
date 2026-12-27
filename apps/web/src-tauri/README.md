@@ -97,9 +97,9 @@ The pages are `apps/web/src/pages/app/Setup.tsx`, shown in the app only. One cho
 - On a Mac whose bundle carries the helper, "Coaching while you talk" switches its `coach`
   feature on or off, once, when paired. A build without the helper shows the choice disabled.
   screenpipe is named beside it with a link to its publisher's page; the user installs it.
-- Two chat choices, on the same Mac. "Import my ChatGPT and Claude data exports" (on by default) switches
+- Two chat choices, on the same Mac, both off until the person switches one on. "Import my ChatGPT and Claude data exports" switches
   the import above on and passes `--mac-features imports`: Node and ai-vault. "Also fetch new chats every
-  hour with my browser sign-in" (off by default) is the helper's `chats` feature and adds `chats`: ai-vault's
+  hour with my browser sign-in" is the helper's `chats` feature and adds `chats`: ai-vault's
   browser too. Its text says that it signs in as the person with copied cookies kept in `~/.ai-vault`, and that
   automated access is against both providers' consumer terms. Both install also when the server already
   runs, and show the setup tool's own text for each step (`--dry-run --server skip --mac-features imports,chats`;
