@@ -49,7 +49,8 @@ bun run build:release                  # the standalone build: .deploy/standalon
 bun run pikku <command> ...            # any Pikku CLI command, through scripts/pikku.ts (output dir and go inspector pinned); never bunx
 LEARNER_PORT=3019 bun run gate         # api + upload + uploader + queue + hook + kill -9/resume; the dev API holds :3010, and the gate pauses learner-worker while it runs
 DATABASE_URL=postgres://…/<throwaway>_test bun run scenarios   # Pikku scenarios against a server it boots (pikku dev, :3019), then the SIGKILL/SIGTERM crash proof; docs/checks.md "Scenarios"
-bun run e2e:desktop                    # the app in apps/app (Tauri) paired, headless, against a real API + worker on a throwaway docker Postgres, both configurations; checks 1-9 PASS/FAIL
+bun run e2e:desktop                    # the app in apps/app (Tauri) paired, headless, against a real API + worker on a throwaway docker Postgres, both configurations; checks 1-10 PASS/FAIL
+bun run e2e:wizard                     # only check 10: the app's first-run setup wizard, with a stand-in for learner-setup
 
 # install (README "Installing it"): install.sh gets Bun, scripts/setup.ts asks and drives scripts/release.ts,
 # scripts/server-install.ts (compiled into the release as `install server`), and the hook's and uploader's install.ts

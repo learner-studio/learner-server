@@ -1,6 +1,8 @@
 // The Learner app (apps/app, Tauri), paired with a real learner-server through Better Auth's device authorization, and
-// driven headless: `bun run e2e:desktop`. Prints checks 1-9, each PASS or FAIL, and exits 0 only if every one passes.
+// driven headless: `bun run e2e:desktop`. Prints checks 1-10, each PASS or FAIL, and exits 0 only if every one passes.
 //
+//   --wizard                                       only check 10, the first-run setup wizard (e2e-wizard.ts)
+//   E2E_SHOTS=DIR                                  check 10 leaves a picture of every screen there
 //   LEARNER_PORT=3029                              the API's port; nginx, the recorder and tauri-driver take the next ones
 //
 // The server is the real thing, started as the SHIPPED units start it (deploy/systemd/learner-{api,worker}.service:
@@ -23,6 +25,7 @@ import { Client } from 'pg'
 import { createDatabase } from '../packages/core/src/db/handle.js'
 import { createAuth } from '../packages/functions/src/auth.js'
 import { migrate } from './migrate.js'
+import { wizardChecks } from './e2e-wizard.js'
 import { ROOT, killOnInterrupt, launch, launched, sleep, stop, until } from './stack.js'
 
 const DESKTOP = join(ROOT, 'apps/app')
@@ -36,11 +39,13 @@ const WORK = join('/var/tmp/learner-e2e-desktop', `${Date.now()}`)
 const PG = `learner-e2e-desktop-${process.pid}`
 mkdirSync(WORK, { recursive: true })
 
-// ---------------------------------------------------------------- results: checks 1-9, each made of named parts
+// ---------------------------------------------------------------- results: checks 1-10, each made of named parts
 const NAMES: Record<number, string> = {
   1: 'same machine: approve, deny, expire, approve twice', 2: 'remote, through the shipped nginx', 3: 'pairing again',
-  4: 'heartbeat', 5: 'mastery feed', 6: 'transcript upload', 7: 'hook install', 8: 'restart-proof', 9: 'security',
+  4: 'heartbeat', 5: 'mastery feed', 6: 'transcript upload', 7: 'hook install', 8: 'restart-proof', 9: 'security', 10: 'setup wizard',
 }
+const WIZARD_ONLY = process.argv.includes('--wizard')
+const CHECKS = WIZARD_ONLY ? [10] : Object.keys(NAMES).map(Number)
 const parts: { n: number; name: string; ok: boolean; detail: string }[] = []
 const log = (line: string) => { console.log(line); appendFileSync(join(WORK, 'e2e.log'), `${line}\n`) }
 async function check(n: number, name: string, body: () => Promise<string | void>) {
@@ -98,9 +103,9 @@ async function signIn(email: string) {
     await db.close()
   }
 }
-type Person = Awaited<ReturnType<typeof signIn>>
+export type Person = Awaited<ReturnType<typeof signIn>>
 /** What the web app's approve page does: look the code up (which claims it), then approve or deny it. Returns the decision's reply. */
-async function decide(who: Record<string, string>, userCode: string, action: 'approve' | 'deny' = 'approve') {
+export async function decide(who: Record<string, string>, userCode: string, action: 'approve' | 'deny' = 'approve') {
   const claim = await rpc('decidePairing', { userCode, action: 'look-up' }, who)
   return claim.status === 200 ? rpc('decidePairing', { userCode, action }, who) : claim
 }
@@ -137,7 +142,7 @@ const SNAPSHOT = `const $ = (id) => document.getElementById(id); return {
   baseline: $('baseline').textContent, beats: Number($('heartbeat').dataset.count), version: $('heartbeat').dataset.endpointsVersion,
   pairingState: $('heartbeat').dataset.pairingState, moved: $('moved').textContent, uploads: $('uploads').textContent, hook: $('hook').textContent }`
 
-class App {
+export class App {
   readonly home: string
   readonly config: string
   private driver?: ReturnType<typeof spawn>
@@ -178,6 +183,7 @@ class App {
     return this
   }
   view = async () => (await this.wd('POST', `/session/${this.session}/execute/sync`, { script: SNAPSHOT, args: [] })) as View
+  shoot = async (file: string) => writeFileSync(file, Buffer.from(await this.wd('GET', `/session/${this.session}/screenshot`) as string, 'base64'))
   run = (script: string, ...args: unknown[]) => this.wd('POST', `/session/${this.session}/execute/sync`, { script, args })
   async until(what: string, timeoutMs: number, probe: (v: View) => unknown) {
     let last: View | undefined
@@ -383,6 +389,9 @@ async function main() {
   const other = await signIn('someone@e2e.learner.invalid') // signed in, no admin
   nginx = startNginx()
   log(`setup: throwaway postgres ${PG}, API ${BASE}, worker, nginx ${REMOTE} (${((Date.now() - t) / 1000).toFixed(0)} s)`)
+
+  await wizardChecks({ check: (name, body) => check(10, name, body), newApp, admin, decide, device, base: BASE, work: WORK })
+  if (WIZARD_ONLY) return
 
   // Same machine ----------------------------------------------------------
   log('same machine')
@@ -743,12 +752,12 @@ try {
   spawnSync('docker', ['rm', '-f', PG])
 }
 log('\ne2e:desktop')
-for (let n = 1; n <= 9; n++) {
+for (const n of CHECKS) {
   const mine = parts.filter((p) => p.n === n)
   const pass = mine.length > 0 && mine.every((p) => p.ok) && !fatal
   log(`${pass ? 'PASS' : 'FAIL'} ${n}. ${NAMES[n]} (${mine.filter((p) => p.ok).length}/${mine.length})`)
 }
-const ok9 = !fatal && parts.length > 0 && [1, 2, 3, 4, 5, 6, 7, 8, 9].every((n) => parts.some((p) => p.n === n) && parts.filter((p) => p.n === n).every((p) => p.ok))
-if (ok9) rmSync(WORK, { recursive: true, force: true })
+const passed = !fatal && parts.length > 0 && CHECKS.every((n) => parts.some((p) => p.n === n) && parts.filter((p) => p.n === n).every((p) => p.ok))
+if (passed) rmSync(WORK, { recursive: true, force: true })
 else log(`logs: ${WORK}`)
-process.exit(ok9 ? 0 : 1)
+process.exit(passed ? 0 : 1)

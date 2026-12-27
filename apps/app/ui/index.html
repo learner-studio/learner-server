@@ -2,38 +2,130 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Learner Desktop</title>
+  <title>Learner</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <span id="health" data-state="red"></span>
-    <span id="health-reason"></span>
-  </header>
+  <main id="wizard" data-screen="" hidden>
+    <p id="wizard-step"></p>
 
-  <section>
-    <h2>Pairing</h2>
-    <label>Server <input id="server-url" type="url" autocomplete="off"></label>
-    <label>Device id <input id="client-id" autocomplete="off"></label>
-    <button id="pair-start">Pair</button>
-    <p id="pair-status" data-state="idle"></p>
-    <p id="pair-message"></p>
-    <p class="code">Code: <strong id="user-code"></strong> <a id="verify-link" target="_blank" rel="noreferrer"></a></p>
-  </section>
+    <form class="screen" data-screen="server">
+      <h1>Where is your Learner server?</h1>
+      <p>The server keeps your sessions and works out what you have learned. This app connects to it.</p>
+      <label class="choice"><input type="radio" name="server" value="ssh" id="server-ssh">
+        <span><strong>On a Linux machine, over SSH</strong><small>The app installs the server there for you.</small></span></label>
+      <label class="choice"><input type="radio" name="server" value="existing" id="server-existing">
+        <span><strong>It already runs</strong><small>You enter its URL and the app connects.</small></span></label>
+      <label class="choice"><input type="radio" name="server" value="local" id="server-local">
+        <span><strong id="server-local-name">On this computer</strong><small id="server-local-note">The app installs the server here.</small></span></label>
+    </form>
 
-  <section>
-    <h2>Mastery</h2>
-    <p id="baseline"></p>
-    <ul id="notifications"></ul>
-  </section>
+    <form class="screen" data-screen="details">
+      <div data-server="ssh local">
+        <h1>About the server</h1>
+        <p id="install-includes">The install is the whole server: the API, the worker, the web app, Hindsight (search by meaning) and GrowthBook (experiments).</p>
+      </div>
+      <div data-server="ssh">
+        <label>SSH host <input id="ssh-host" autocomplete="off" spellcheck="false" placeholder="me@server.example.org"></label>
+        <p class="hint">As you would type it after <code>ssh</code>. It must connect with your key, without asking for a password.</p>
+      </div>
+      <div data-server="ssh local">
+        <p class="hint">The machine needs systemd, Postgres 17, and root or <code>sudo</code> without a password.</p>
+        <label>Admin email <input id="admin-email" type="email" autocomplete="off" placeholder="you@example.org"></label>
+        <p class="hint">Who owns the server and approves new devices.</p>
+      </div>
+      <div data-server="ssh">
+        <label>API URL <input id="public-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://learner.example.org/learner-api"></label>
+        <p class="hint">Where this app will reach the server. Your own web server there must pass it on; the review shows what the install does not do.</p>
+      </div>
+      <div data-server="ssh local">
+        <label class="check"><input id="grading" type="checkbox"> <span>Grade past sessions in the background<small>Uses the Codex or Claude quota of the server's user. Off: only live feedback.</small></span></label>
+      </div>
+      <div data-server="existing">
+        <h1>Enter your server's URL</h1>
+        <label>API URL <input id="existing-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://learner.example.org/learner-api"></label>
+        <p class="hint">The app checks that a Learner server answers there. Nothing is installed on it.</p>
+      </div>
+    </form>
 
-  <section>
-    <h2>Server link</h2>
-    <p id="heartbeat" data-count="0"></p>
-    <p id="moved"></p>
-    <p id="uploads" data-sent="0"></p>
-    <p id="hook"></p>
-  </section>
+    <form class="screen" data-screen="machine">
+      <h1>What should run on this machine?</h1>
+      <label>Name of this machine <input id="device-name" autocomplete="off" spellcheck="false"></label>
+      <p class="hint">How the server lists it. Lowercase letters, digits and dashes.</p>
+      <fieldset>
+        <legend>Live feedback while you work</legend>
+        <label class="check"><input id="hook-claude" type="checkbox"> <span>In Claude Code</span></label>
+        <label class="check"><input id="hook-agy" type="checkbox"> <span>In Antigravity CLI</span></label>
+      </fieldset>
+      <fieldset data-server="ssh existing">
+        <legend>Your sessions</legend>
+        <label class="check"><input id="uploader" type="checkbox"> <span>Send Claude and Codex sessions to the server<small>The server needs them to see what you learned. They go only to your server.</small></span></label>
+      </fieldset>
+      <fieldset id="coaching-part">
+        <legend>On this Mac</legend>
+        <label class="check"><input id="coaching" type="checkbox"> <span>Coaching while you talk<small id="coaching-note">Uses the microphone.</small></span></label>
+      </fieldset>
+    </form>
+
+    <form class="screen" data-screen="review">
+      <h1 id="review-title">Check, then start</h1>
+      <p id="review-summary"></p>
+      <p id="work-state" data-state="" role="status"></p>
+      <ol id="setup-steps"></ol>
+      <p id="work-problem" class="error" role="alert"></p>
+      <ul id="setup-notes"></ul>
+      <div id="afterwards-part">
+        <h2 id="afterwards-title">Then the app will</h2>
+        <ul id="afterwards"></ul>
+      </div>
+      <details id="log-part"><summary>Details</summary><pre id="setup-log"></pre></details>
+    </form>
+
+    <form class="screen" data-screen="pair">
+      <h1>Pair with the server</h1>
+      <p id="pair-explain"></p>
+      <p class="code">Code: <strong id="user-code"></strong><br><a id="verify-link" target="_blank" rel="noreferrer"></a></p>
+      <p id="approval" data-state="" role="status"></p>
+      <button type="button" id="approve-retry" hidden>Approve again</button>
+      <p id="pair-status" data-state="idle"></p>
+      <p id="pair-message" role="status"></p>
+      <details id="pair-target"><summary>Change the server or name</summary>
+        <label>Server <input id="server-url" type="url" autocomplete="off" spellcheck="false"></label>
+        <label>Name of this machine <input id="client-id" autocomplete="off" spellcheck="false"></label>
+      </details>
+      <button type="button" id="pair-start">Pair again</button>
+    </form>
+
+    <p id="wizard-error" class="error" role="alert"></p>
+    <nav>
+      <button type="button" id="wizard-back">Back</button>
+      <button type="button" id="wizard-cancel">Cancel</button>
+      <button type="button" id="wizard-next" class="primary">Next</button>
+    </nav>
+  </main>
+
+  <main id="home" hidden>
+    <header>
+      <span id="health" data-state="red"></span>
+      <span id="health-reason"></span>
+    </header>
+
+    <section>
+      <h2>Mastery</h2>
+      <p id="baseline"></p>
+      <ul id="notifications"></ul>
+    </section>
+
+    <section>
+      <h2>Server</h2>
+      <p id="paired-with"></p>
+      <p id="heartbeat" data-count="0"></p>
+      <p id="moved"></p>
+      <p id="uploads" data-sent="0"></p>
+      <p id="hook"></p>
+      <button type="button" id="setup-again">Run setup again</button>
+    </section>
+  </main>
   <script src="app.js"></script>
 </body>
 </html>

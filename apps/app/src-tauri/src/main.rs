@@ -9,8 +9,10 @@ mod helpers;
 mod pairing;
 mod rpc;
 mod store;
+mod wizard;
 
 use crate::core::{Core, View};
+use crate::wizard::{Answers, WizardView};
 use std::os::unix::io::AsRawFd;
 use std::sync::Arc;
 use tauri::image::Image;
@@ -25,12 +27,36 @@ fn view(core: State<Arc<Core>>) -> View {
 
 #[tauri::command]
 fn start_pairing(core: State<Arc<Core>>, api_url: String, client_id: String) {
-    core.inbox.lock().unwrap().start = Some((api_url.trim().to_string(), client_id.trim().to_string()));
+    core.request_pairing(api_url.trim(), client_id.trim());
 }
 
 #[tauri::command]
 fn open_notification(core: State<Arc<Core>>, run_id: String) {
     core.inbox.lock().unwrap().open.push(run_id);
+}
+
+#[tauri::command]
+fn wizard_view(core: State<Arc<Core>>) -> WizardView {
+    core.wizard_view()
+}
+
+#[tauri::command]
+fn wizard_next(core: State<Arc<Core>>, answers: Answers) -> Result<(), String> {
+    core.wizard_next(answers)
+}
+
+/// The wizard's buttons that carry no answers.
+#[tauri::command]
+fn wizard_do(core: State<Arc<Core>>, action: &str) -> Result<(), String> {
+    match action {
+        "back" => core.wizard_back(),
+        "run" => core.wizard_run(),
+        "restart" => core.wizard_restart(),
+        "cancel" => core.wizard_cancel(),
+        "plan" => Ok(core.wizard_plan()),
+        "approve" => Ok(core.snapshot().user_code.iter().for_each(|code| core.wizard_approve(code, true))),
+        other => Err(format!("no such action: {other}")),
+    }
 }
 
 fn main() {
@@ -68,7 +94,7 @@ fn main() {
                 let _ = w.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![view, start_pairing, open_notification])
+        .invoke_handler(tauri::generate_handler![view, start_pairing, open_notification, wizard_view, wizard_next, wizard_do])
         .setup(move |app| {
             let green = Image::from_bytes(include_bytes!("../icons/green.png"))?;
             let red = Image::from_bytes(include_bytes!("../icons/red.png"))?;
@@ -90,6 +116,7 @@ fn main() {
                     _ => {}
                 })
                 .build(app)?;
+            core.wizard_resume();
             std::thread::spawn(move || {
                 core.run(move |v| {
                     let text = if v.health == "green" { "Learner: OK".to_string() } else { format!("Learner: {}", v.health_reason) };
