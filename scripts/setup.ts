@@ -413,7 +413,7 @@ async function json(argv: string[]) {
       return print({ ok: true, steps, notes })
     }
     say = (line) => print({ event: 'log', line: line.trim() })
-    sendOutputTo((line) => print({ event: 'log', line }))
+    sendOutputTo((line) => print({ event: 'log', line: Bun.stripANSI(line) })) // Homebrew colours its lines here too
     const states: Partial<Record<State, string>> = { checking: 'start', ok: 'done', done: 'done', failed: 'failed' }
     if (f['approve-code']) await approveFlag(f, false)
     else await runSteps(await plan(f, false), 'apply', (step, state, reason) => {
