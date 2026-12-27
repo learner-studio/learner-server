@@ -27,6 +27,9 @@ if CommandLine.arguments.contains("--drain-outbox") {
 // a recording (never the mic), without saving (VoiceEnrollSelfTest.swift). Run it via `open`.
 if CommandLine.arguments.contains("--voice-enroll-selftest") { runVoiceEnrollSelfTestCLI(CommandLine.arguments) }
 
+// `helper`: run by the one Learner app, over stdin/stdout (Helper.swift).
+if HelperApp.running { runHelper() }
+
 let app = NSApplication.shared
 let delegate = TrayAppManager()
 app.delegate = delegate
