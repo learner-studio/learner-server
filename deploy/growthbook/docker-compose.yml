@@ -1,11 +1,8 @@
-# GrowthBook for one Learner install (docs/specs/server-desktop-pairing.md).
-# Rendered next to its growthbook.env by `bun scripts/install.ts --growthbook`;
-# every secret and both URLs live in that mode-600 file, never here.
+# GrowthBook for one Learner server, installed by scripts/components/growthbook.ts into /etc/learner/growthbook,
+# next to its growthbook.env: every secret and both URLs live in that mode-600 file, never here.
 #
-# Both ports bind to loopback only: a fresh GrowthBook gives its owner account
-# to the first visitor, so it is never exposed without a gate in front.
-# APP_ORIGIN / API_HOST in growthbook.env are the same values the server
-# advertises to learner-desktop (LEARNER_GROWTHBOOK_URL / _API_URL).
+# Both ports bind to loopback only. A fresh GrowthBook gives its owner account to the first visitor; the installer
+# claims it, and still nothing here is exposed without a login gate in front.
 name: learner-growthbook
 services:
   mongo:
@@ -27,3 +24,7 @@ services:
 volumes:
   mongo_data:
   uploads:
+networks:
+  default:
+    driver_opts:
+      com.docker.network.bridge.name: br-learner-gb   # the installer's firewall rule names it (learner-growthbook-guard)

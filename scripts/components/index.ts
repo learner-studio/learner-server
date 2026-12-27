@@ -6,6 +6,7 @@
  * A part that fails leaves the server running and does not stop the parts after it; the install then exits non-zero.
  */
 import type { Step } from '../steps.js'
+import { growthbook } from './growthbook.js'
 import { hindsight } from './hindsight.js'
 
 export interface ComponentContext {
@@ -35,4 +36,4 @@ export interface Component {
   after?: (env: Record<string, string>) => string[]
 }
 
-export const components: readonly Component[] = [hindsight]
+export const components: readonly Component[] = [hindsight, growthbook]

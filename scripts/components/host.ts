@@ -38,6 +38,20 @@ export async function until(what: string, probe: () => boolean | Promise<boolean
 export const psql = (sql: string, database = 'postgres') => read(['runuser', '-u', 'postgres', '--', 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-Atq', '-d', database], { input: sql, cwd: '/' })
 export const sqlOk = (sql: string, database?: string) => { const r = psql(sql, database); if (r.code !== 0) throw new Error(`psql: ${r.err}`); return r.out }
 
+/** Set or replace only `keys` in an env file's text; every other line stays byte for byte. */
+export function mergeEnv(text: string, env: Record<string, string>): string {
+  const lines = text.split('\n')
+  const seen = new Set<string>()
+  const merged = lines.map((line) => {
+    const key = line.match(/^([A-Z0-9_]+)=/)?.[1]
+    if (key && key in env) { seen.add(key); return `${key}=${env[key]}` }
+    return line
+  })
+  const missing = Object.entries(env).filter(([k]) => !seen.has(k)).map(([k, v]) => `${k}=${v}`)
+  const body = merged.join('\n').replace(/\n*$/, '')
+  return `${body}${body ? '\n' : ''}${missing.join('\n')}${missing.length ? '\n' : ''}`
+}
+
 /** A file only root reads, complete from the first moment it has its name. */
 export function writeSecret(path: string, content: string, owner?: { uid: number; gid: number }) {
   writeFileSync(`${path}.tmp`, content, { mode: 0o600 })

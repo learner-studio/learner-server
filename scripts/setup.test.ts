@@ -50,7 +50,7 @@ describe('--json: what the app reads', () => {
   const dir = mkdtempSync(join(tmpdir(), 'setup-json-')), bin = join(dir, 'bin'), state = join(dir, 'state'), release = join(dir, 'release')
   for (const d of [bin, state, release]) mkdirSync(d)
   writeFileSync(join(release, 'VERSION'), 'v1\n')
-  const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\n'; ${extra}`
+  const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\ndocker=1\\n'; ${extra}`
   writeFileSync(join(bin, 'ssh'), `#!/bin/bash
 echo "$*" >> "${state}/asked"
 case "\${*: -1}" in

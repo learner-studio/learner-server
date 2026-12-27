@@ -163,14 +163,18 @@ The server advertises every URL the desktop needs (API, web UI, GrowthBook,
 whether to run the uploader) through `getPairingEndpoints`. Set them up with:
 
 ```bash
-# same machine: the API stays on loopback; add --growthbook for a local GrowthBook on :3200/:3201
-bun scripts/install.ts --out ./install-out [--growthbook] [--apply]
+# same machine: the API stays on loopback
+bun scripts/install.ts --out ./install-out [--apply]
 # remote: the public URL of the API; nginx gets deploy/nginx/learner-api.conf
 bun scripts/install.ts --out ./install-out --api-url https://learner.example.org/learner-api [--apply]
 ```
 
 Then pair the desktop: it shows a short code, and an admin approves it in the
 web app at `<web>/device` (device authorization; no key is ever copied by hand).
+
+`install server` (which `./install.sh` runs) also installs GrowthBook, in Docker on
+loopback (:3200 and :3201), with its owner account already claimed; the owner's
+sign-in is in `/etc/learner/growthbook/owner.env`. `--without-growthbook` skips it.
 
 A remote install publishes no web UI or GrowthBook until you put them behind
 your own login (`LEARNER_WEB_URL`, `LEARNER_GROWTHBOOK_URL`); the spec,
