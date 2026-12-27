@@ -3,8 +3,8 @@ import Foundation
 import ObjCCatch
 import Synchronization
 
-// The app runs a handful of workflows -- the speaking coach, the trial outbox, the chat
-// export, the helper processes and the status probe -- and they all share what is here:
+// The helper runs a handful of workflows -- the speaking coach, the trial relay, the chat
+// export and the status probe -- and they all share what is here:
 // one log format (Log), one retry policy (Backoff), one way to run another program
 // (ChildProcess), one way to run recurring work (Job) and one clock (Scheduler).
 
@@ -135,7 +135,7 @@ enum AppLog {
 }
 
 /// Append-only log files the helpers and child programs write (watcher.log,
-/// vault-export.log, update-check transcripts), each kept to one previous copy.
+/// vault-export.log), each kept to one previous copy.
 enum LogFile {
     /// Moves `path` to `<name>.1.log` once it passes `maxBytes`; true when it rotated.
     @discardableResult
@@ -345,7 +345,7 @@ enum ChildProcess {
 /// one run at a time (asking while it runs queues exactly one rerun), every `period`,
 /// and retries a failure with `backoff`. Its schedule and last outcome are kept in
 /// ~/.ai-aggregator/jobs/<name>.json, so a restart neither skips a backoff nor forgets a
-/// failure. Every run and outcome is logged under its name, and `problem` feeds the tray.
+/// failure. Every run and outcome is logged under its name, and `problem` feeds the state the app shows.
 ///
 /// The body is synchronous and runs on the job's own serial queue, so it may block on a
 /// child process, SQLite or HTTP. Everything mutable sits in one Mutex.
@@ -388,7 +388,7 @@ final class Job: Sendable {
     let name: String
     let log: Log
     let period: TimeInterval
-    /// A failure counts as a problem for the tray once it has lasted this long.
+    /// A failure counts as a problem once it has lasted this long.
     let problemGrace: TimeInterval
     /// Whether runs and ok outcomes are logged (not for every-8-second jobs).
     let quiet: Bool
@@ -404,14 +404,12 @@ final class Job: Sendable {
         var backoff: Backoff
         var running = false
         var rerun = false
-        /// A run has finished since launch (the tray shows "loading…" until then).
-        var finished = false
         /// Numbers each state to save, so saves made outside `live` never land out of order.
         var saveSeq = 0
     }
     private let live: Mutex<Live>
     /// Held while the state file is written. Not `live`: the main thread ticks every job
-    /// each second and reads `snapshot` for the menu, and must never wait on a disk.
+    /// each second and reads `snapshot` for the state, and must never wait on a disk.
     private let saving = Mutex(0)
 
     init(_ name: String, period: TimeInterval, firstRun: TimeInterval = 0, backoff: Backoff,
@@ -445,10 +443,8 @@ final class Job: Sendable {
     }
 
     var snapshot: State { live.withLock { $0.state } }
-    /// A run has finished since launch.
-    var hasRun: Bool { live.withLock { $0.finished } }
 
-    /// What the tray shows: blocked, or failing for longer than `problemGrace`.
+    /// What the app shows: blocked, or failing for longer than `problemGrace`.
     var problem: String? {
         let s = snapshot
         if s.blocked { return s.summary }
@@ -456,7 +452,7 @@ final class Job: Sendable {
         return s.summary
     }
 
-    /// What the tray shows as waiting (yellow): held off by a rate limit, not failing.
+    /// What the app shows as waiting: held off by a rate limit, not failing.
     var waiting: String? {
         let s = snapshot
         guard s.waitingSince != nil, !s.blocked else { return nil }
@@ -548,7 +544,7 @@ final class Job: Sendable {
         }
         if let toSave { save(toSave.state, seq: toSave.seq) }
         let again: Bool = live.withLock { l in
-            defer { l.running = false; l.rerun = false; l.finished = true }
+            defer { l.running = false; l.rerun = false }
             if let ranAt { l.state.lastRun = ranAt }
             return l.rerun
         }
@@ -576,7 +572,7 @@ final class Job: Sendable {
 /// a menu is open). Each registered task runs every `every` seconds; every Job is ticked
 /// each second and decides for itself whether it is due.
 ///
-/// Why not NSBackgroundActivityScheduler for the hourly jobs (Export, Archive): due-ness
+/// Why not NSBackgroundActivityScheduler for the hourly export: due-ness
 /// is the job's persisted nextRun, which a backoff, a rate limit's fixed retry, a block's
 /// recheck or a kick moves at any time. An OS activity would have to be torn down and
 /// rescheduled after every outcome, may defer the work by far more than a 15 min backoff
@@ -588,7 +584,7 @@ enum Scheduler {
     private static var tasks: [Task] = []
     private static var timer: Timer?
 
-    /// Main-thread work on a fixed period (the coach's 1 s tick, the tray refresh).
+    /// Main-thread work on a fixed period (the coach's 1 s tick, the state).
     static func every(_ seconds: TimeInterval, _ name: String, _ run: @escaping @MainActor () -> Void) {
         tasks.append(Task(name: name, every: seconds, last: .distantPast, run: run))
     }

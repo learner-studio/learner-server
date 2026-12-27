@@ -916,7 +916,7 @@ final class VoiceEnrollPanel: NSObject, NSWindowDelegate {
             button.title = "Done!"
             button.bezelColor = .systemGreen
             status.stringValue = "Done: enrolled from \(print.segments) segments, \(Int(print.speechSeconds)) s of speech."
-            message.stringValue = "Your voiceprint is saved. Turn on \"Show 'Am I Talking?' Indicator\" in the 🎙 Voice ID menu to try it."
+            message.stringValue = "Your voiceprint is saved. Turn on the 'Am I talking?' indicator in Learner's settings to try it."
         case .failed(let why):
             button.title = "Close"
             button.bezelColor = nil
@@ -1104,7 +1104,7 @@ final class VoiceIDController {
 
     var indicatorShown: Bool { defaults.bool(forKey: Self.indicatorKey) }
 
-    /// The tray's status line.
+    /// The status line in the state.
     var statusLine: String {
         if !modelPresent { return "Model missing: run scripts/fetch-voice-id.sh" }
         guard let print = voiceprint else { return "Not enrolled" }
@@ -1382,27 +1382,5 @@ final class VoiceIDController {
         log.info("enrollment cancelled")
         engine.cancelEnrollment()
         apply()
-    }
-}
-
-// MARK: - Tray
-
-extension TrayAppManager {
-    func voiceIDMenuItem() -> NSMenuItem {
-        let voice = VoiceIDController.shared
-        let menu = NSMenu()
-        live(to: menu) { _ in "Status: \(voice.statusLine)" }
-        add("Enroll My Voice…", #selector(enrollVoice), to: menu)
-        add("\(voice.indicatorShown ? "✓" : "○") Show 'Am I Talking?' Indicator", #selector(toggleVoiceIndicator), to: menu)
-        let parent = NSMenuItem(title: "🎙 Voice ID", action: nil, keyEquivalent: "")
-        parent.submenu = menu
-        return parent
-    }
-
-    @objc func enrollVoice() { VoiceIDController.shared.showEnrollment() }
-
-    @objc func toggleVoiceIndicator() {
-        let voice = VoiceIDController.shared
-        voice.setIndicator(!voice.indicatorShown)
     }
 }

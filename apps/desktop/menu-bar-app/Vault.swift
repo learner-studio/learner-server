@@ -8,8 +8,8 @@ import CommonCrypto
 
 /// Pulls new ChatGPT and Claude conversations into ~/ai-vault-data with the `ai-vault`
 /// CLI (the "Export" job: 2 min after launch, then hourly), fills in the ChatGPT voice
-/// transcripts ai-vault leaves out (VoiceTranscripts), then kicks the Archive job, which
-/// sends what changed to learner-server.
+/// transcripts ai-vault leaves out (VoiceTranscripts). The app then sends what changed to
+/// learner-server.
 ///
 /// ai-vault exits 0 even when it failed, so each run's output is read:
 ///   expired login            that provider is skipped until Sign In Again (VaultSignIn)
@@ -42,15 +42,13 @@ final class VaultExport: Sendable {
         var rateLimitRetry: TimeInterval = 30 * 60
         var rateLimitMax: TimeInterval = 6 * 3600
         var failureBackoff = Backoff(base: 15 * 60, max: 2 * 3600)
-        /// A failing export reaches the tray once it has failed this long (a rate limit or
+        /// A failing export is a problem once it has failed this long (a rate limit or
         /// one stuck run that the next retry gets past does not).
         var problemGrace: TimeInterval = 3600
         /// Left by a crash of this app (parented to launchd): would race the next export.
         var orphanMarkers = ["ai-vault backup", "learner-watcher.js voice-transcripts"]
         /// nil: no voice step.
         var voice: VoiceTranscripts? = VoiceTranscripts()
-        /// After every run, finished or not: the archive sends what arrived.
-        var afterRun: (@Sendable () -> Void)? = { if !HelperApp.running { Archive.shared.job.kick("after export") } }
     }
 
     /// One provider's backup, read from ai-vault's output.
@@ -92,7 +90,7 @@ final class VaultExport: Sendable {
     }
     private let state: Locked<State>
 
-    /// Main thread, after each run, so the tray refreshes without waiting for its poll.
+    /// Main thread, after each run: the helper tells the app, which sends what arrived.
     var onFinished: (@MainActor () -> Void)? {
         get { state.value.onFinished }
         set { state.withLock { $0.onFinished = newValue } }
@@ -105,9 +103,9 @@ final class VaultExport: Sendable {
                   problemGrace: config.problemGrace, blockedRecheck: config.blockedRecheck) { [weak self] _ in self?.runOnce() ?? .idle }
     }
 
-    // MARK: Status for the menu
+    // MARK: Status
 
-    /// Providers whose ai-vault login expired: the menu offers Sign In Again for each.
+    /// Providers whose ai-vault login expired: the app offers to sign in again.
     var expiredLogins: Set<String> { Set(state.value.expired.keys) }
     var lastRun: Date? { state.value.lastRunAt }
     /// e.g. "claude: ok (3 new), chatgpt: login expired, voice: 2 updated (5 messages)".
@@ -127,7 +125,7 @@ final class VaultExport: Sendable {
         job.kick("signed in to \(provider)")
     }
 
-    /// On quit: an export left running would outlive the app and race the next launch's.
+    /// On quit: an export left running would outlive the helper and race the next one's.
     func stopForQuit() {
         let p: Process? = state.withLock {
             $0.quitting = true
@@ -146,7 +144,6 @@ final class VaultExport: Sendable {
     func runOnce() -> Job.Outcome {
         state.withLock { $0.quitting = false }
         for marker in config.orphanMarkers { ChildProcess.killOrphans(matching: marker, log: log) }
-        defer { config.afterRun?() }
         guard let cli = config.cliPath() else {
             return finish(["ai-vault CLI not found (install it under nvm: npm i -g ai-vault)"],
                           .failed("ai-vault CLI not found"))
@@ -357,7 +354,6 @@ final class VaultSignIn {
     private static var active: [String: VaultSignIn] = [:]
     nonisolated private static let log = Log("SignIn")
 
-    static func isWaiting(_ provider: String) -> Bool { active[provider]?.openedBrowser == true }
 
     static func start(_ provider: String) {
         guard active[provider] == nil, let site = sites[provider] else { return }

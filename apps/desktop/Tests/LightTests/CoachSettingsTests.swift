@@ -51,7 +51,7 @@ import TestSupport
         let s = CoachSettings(defaults: scratchDefaults())
         #expect(s.levels(.warning) == CueLevels(zap: 15, vibe: 0, beep: false))
         #expect(s.levels(.hardStop) == CueLevels(zap: 35, vibe: 0, beep: false))
-        #expect(s.presetName == "Both Shock (Default)")
+        #expect(s.matchingPreset?.name == "Both Shock (Default)")
         #expect(!s.wearableEnabled)
         #expect(s.rewardGoodBehavior && s.alertOnlyDuringCalls)
     }
@@ -66,7 +66,7 @@ import TestSupport
             for phase in CuePhase.allCases { #expect(s.levels(phase).active == p.modalities(phase)) }
         }
         s.setLevel(.beep, 1, for: .warning)
-        #expect(s.presetName == CuePreset.customName)
+        #expect(s.matchingPreset == nil)
     }
 
     @Test func switchingAModalityOffAndOnKeepsItsLevel() {

@@ -6,10 +6,10 @@ import TestSupport
 // scripts/stop-capture.sh and scripts/start-capture.sh, run for real but hermetically.
 //
 // SAFETY: these never touch the real capture stack. Every command that could change
-// system state -- launchctl, pkill, pgrep, curl, osascript, open, nc, sqlite3, bun -- is a
+// system state -- launchctl, pkill, pgrep, curl, osascript, open -- is a
 // recording stub on a PATH searched first, and HOME is a throwaway directory (so
-// $HOME/.bun/bin/bun and the habit database resolve inside the sandbox). Running the
-// scripts for real is HeavyTests/CaptureLiveTests (LEARNER_HEAVY_DESTRUCTIVE=1).
+// $HOME/Library/LaunchAgents resolves inside the sandbox). Nothing
+// runs the scripts for real.
 
 private let repo = toolsRepoRoot()
 private let stopScript = repo + "/scripts/stop-capture.sh"
@@ -18,7 +18,7 @@ private let uid = getuid()
 
 /// Everything either script shells out to that can mutate machine state. A new one added
 /// to a script but not here fails noUnstubbedStateChangingCommand instead of escaping.
-private let stubbed = ["launchctl", "pkill", "pgrep", "curl", "osascript", "open", "nc", "sqlite3", "bun"]
+private let stubbed = ["launchctl", "pkill", "pgrep", "curl", "osascript", "open"]
 
 // /health as screenpipe 2.7.116 reports it before and after Quit.
 private let capturing = #"{"status":"healthy","frame_status":"ok","capture_status":{"status":"recording","active_audio_devices":2}}"#
@@ -31,9 +31,6 @@ struct Jail: Hashable {
     var launchctlLoaded = true
     var screenpipeRunning = false
     var healthOK = false
-    var tunnelUp = false
-    var unsynced = "0"
-    var habitDB = false
     var plists: [String] = []
     var healthBody = ""
 
@@ -55,26 +52,14 @@ struct Jail: Hashable {
             let fm = FileManager.default
             try? fm.createDirectory(atPath: bin, withIntermediateDirectories: true)
             try? fm.createDirectory(atPath: home + "/Library/LaunchAgents", withIntermediateDirectories: true)
-            // stop-capture.sh used to run $HOME/.bun/bin/bun by absolute path: the
-            // sandboxed HOME is what neutralises it.
-            try? fm.createDirectory(atPath: home + "/.bun/bin", withIntermediateDirectories: true)
-            stub(home + "/.bun/bin/bun", "bun", "exit 0")
             let bodies = [
                 "launchctl": "case \"$1\" in print) exit \(launchctlLoaded ? 0 : 1);; esac\nexit 0",
-                // Only screenpipe "runs": matching every pattern made the scripts' wait loop for
-                // the app's own exit spin its full 30 rounds in every run.
                 "pgrep": screenpipeRunning ? "case \"$*\" in *screenpipe*) exit 0;; esac\nexit 1" : "exit 1",
                 "curl": "cat <<'JSON'\n\(healthBody)\nJSON\nexit \(healthOK ? 0 : 1)",
-                "sqlite3": "echo \"\(unsynced)\"\nexit 0",
-                "nc": "exit \(tunnelUp ? 0 : 1)",
                 // The scripts poll with `sleep 1` up to 60 times.
                 "sleep": "exit 0",
             ]
             for name in stubbed + ["sleep"] { stub(bin + "/" + name, name, bodies[name] ?? "exit 0") }
-            if habitDB {
-                try? fm.createDirectory(atPath: home + "/.ai-aggregator", withIntermediateDirectories: true)
-                fm.createFile(atPath: home + "/.ai-aggregator/behavior_experiments.sqlite", contents: Data())
-            }
             for p in plists { fm.createFile(atPath: home + "/Library/LaunchAgents/" + p, contents: Data()) }
             Jail.built[self] = (bin, home)
             return (bin, home)
@@ -100,12 +85,12 @@ private func indexes(_ calls: [String], _ needle: String) -> [Int] {
 }
 
 @Suite("Capture scripts (stubbed)", .tags(.medium, .scripts), .timeLimit(.minutes(1)), .quietLog) struct ScriptsCaptureTests {
-    static let plists = ["com.benpollack.learner-desktop.plist", "screenpipe.plist"]
+    static let plists = ["screenpipe.plist"]
 
     func startJail(launchctlLoaded: Bool = false, screenpipeRunning: Bool = false, healthBody: String = "",
                    plists: [String] = ScriptsCaptureTests.plists) -> Jail {
-        // tunnelUp/healthOK short-circuit the readiness polls.
-        Jail(launchctlLoaded: launchctlLoaded, screenpipeRunning: screenpipeRunning, healthOK: true, tunnelUp: true,
+        // healthOK short-circuits the readiness poll.
+        Jail(launchctlLoaded: launchctlLoaded, screenpipeRunning: screenpipeRunning, healthOK: true,
              plists: plists, healthBody: healthBody)
     }
 
@@ -154,7 +139,6 @@ private func indexes(_ calls: [String], _ needle: String) -> [Int] {
                 guard let r = l.range(of: #"^\s*--[a-z-]+\)"#, options: .regularExpression) else { return nil }
                 return String(l[r]).trimmingCharacters(in: .whitespaces).dropLast().description
             }.filter { $0 != "--help" }
-            #expect(!flags.isEmpty)
             for f in flags { #expect(help.contains(f), "\(s) accepts \(f) but --help does not mention it") }
         }
     }
@@ -166,28 +150,7 @@ private func indexes(_ calls: [String], _ needle: String) -> [Int] {
         }
     }
 
-    // MARK: Stop ordering
-
-    @Test func stopBootsOutTheAppThenScreenpipe() {
-        let calls = Jail().run(stopScript).calls
-        #expect(calls.filter { $0.hasPrefix("launchctl bootout") } ==
-                ["launchctl bootout gui/\(uid)/com.benpollack.learner-desktop", "launchctl bootout gui/\(uid)/screenpipe"])
-    }
-
-    @Test func stopWaitsForTheAppToExitBeforeKillingLeftovers() throws {
-        // bootout returns before the app's clean shutdown, which still sends queued rows.
-        let calls = Jail().run(stopScript).calls
-        let waited = try #require(indexes(calls, "pgrep -f MacOS/learner-desktop").first)
-        let killed = try #require(indexes(calls, "pkill -f learner-watcher.js").first)
-        #expect(waited < killed)
-    }
-
-    @Test func stopKillsHelpersACrashedAppLeftBehind() throws {
-        let calls = Jail().run(stopScript).calls
-        let app = try #require(indexes(calls, "bootout gui/\(uid)/com.benpollack.learner-desktop").first)
-        let k = try #require(indexes(calls, "learner-watcher.js").first, "never cleaned up a leftover watcher")
-        #expect(app < k)
-    }
+    // MARK: Stop
 
     @Test func persistDisablesExactlyWhatItBootsOut() {
         #expect(Jail().run(stopScript).calls.filter { $0.hasPrefix("launchctl disable") }.isEmpty)
@@ -195,19 +158,6 @@ private func indexes(_ calls: [String], _ needle: String) -> [Int] {
         let booted = Set(calls.filter { $0.hasPrefix("launchctl bootout") }.map { $0.split(separator: "/").last! })
         let disabled = Set(calls.filter { $0.hasPrefix("launchctl disable") }.map { $0.split(separator: "/").last! })
         #expect(!booted.isEmpty && booted == disabled)
-    }
-
-    @Test func keepScreenpipeSkipsTheWholeScreenpipeTeardown() {
-        let calls = Jail().run(stopScript, "--keep-screenpipe").calls
-        #expect(indexes(calls, "screenpipe").isEmpty)
-        #expect(!indexes(calls, "learner-desktop").isEmpty)
-    }
-
-    @Test func stopNeverRunsADatabaseFlushOfItsOwn() {
-        // The app sends its own queued rows over HTTPS when it quits.
-        let r = Jail(unsynced: "7", habitDB: true).run(stopScript)
-        #expect(r.calls.filter { $0.hasPrefix("bun") }.isEmpty)
-        #expect(r.output.contains("queued to send: 7"))
     }
 
     // MARK: screenpipe teardown (no SIGTERM handler: pause over the API first)
@@ -244,35 +194,14 @@ private func indexes(_ calls: [String], _ needle: String) -> [Int] {
         #expect(indexes(calls, "pkill -TERM").isEmpty && indexes(calls, "osascript").isEmpty)
     }
 
-    // MARK: Start ordering (the exact reverse)
+    // MARK: Start (the exact reverse)
 
-    @Test func startsScreenpipeThenTheAppThenChecksTheServer() throws {
-        let calls = startJail().run(startScript).calls
-        let order = calls.filter { $0.hasPrefix("launchctl bootstrap") }
-            .map { $0.split(separator: "/").last!.replacingOccurrences(of: ".plist", with: "") }
-        #expect(order == ["screenpipe", "com.benpollack.learner-desktop"])
-        let app = try #require(indexes(calls, "bootstrap gui/\(uid)").last)
-        let probe = try #require(indexes(calls, "learner-api/api/health").first, "never checked learner-server")
-        #expect(app < probe)
-    }
-
-    @Test func enablesEachJobBeforeBootstrappingIt() throws {
+    @Test func enablesTheJobBeforeBootstrappingIt() throws {
         // stop-capture.sh --persist leaves jobs disabled; bootstrap then silently refuses.
         let calls = startJail().run(startScript).calls
-        for label in ["learner-desktop", "screenpipe"] {
-            let enable = try #require(calls.indices.first { calls[$0].hasPrefix("launchctl enable") && calls[$0].contains(label) })
-            let boot = try #require(calls.indices.first { calls[$0].hasPrefix("launchctl bootstrap") && calls[$0].contains(label) })
-            #expect(enable < boot, "\(label): enable must precede bootstrap")
-        }
-    }
-
-    @Test func kickstartsALoadedJobInsteadOfBootstrapping() {
-        #expect(startJail(launchctlLoaded: true).run(startScript).calls.contains { $0.hasPrefix("launchctl kickstart -k") })
-    }
-
-    @Test func noScreenpipeStartsOnlyTheRest() {
-        let calls = startJail().run(startScript, "--no-screenpipe").calls
-        #expect(indexes(calls, "screenpipe").isEmpty && !indexes(calls, "learner-desktop").isEmpty)
+        let enable = try #require(indexes(calls, "launchctl enable gui/\(uid)/screenpipe").first)
+        let boot = try #require(indexes(calls, "launchctl bootstrap gui/\(uid)").first)
+        #expect(enable < boot)
     }
 
     @Test func reopensARunningScreenpipeAndResumesPausedCaptureOverTheAPI() throws {
@@ -284,9 +213,9 @@ private func indexes(_ calls: [String], _ needle: String) -> [Int] {
         #expect(indexes(startJail(screenpipeRunning: true, healthBody: capturing).run(startScript).calls, "/audio/start").isEmpty)
     }
 
-    @Test func aMissingPlistWarnsAndFallsBack() {
+    @Test func aMissingPlistFallsBackToOpeningTheApp() {
         let r = startJail(plists: []).run(startScript)
-        #expect(r.status == 0 && r.output.contains("missing plist"))
+        #expect(r.status == 0)
         #expect(r.calls.contains { $0.hasPrefix("open ") }, "screenpipe should fall back to `open -g -a screenpipe.app`")
     }
 

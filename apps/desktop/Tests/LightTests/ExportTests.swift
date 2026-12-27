@@ -78,22 +78,22 @@ enum AiVaultOutput {
         #expect(waits == expected)
     }
 
-    @Test func aMissingCLIFailsAndSaysSoAndStillKicksTheArchive() {
+    @Test func aMissingCLIFailsAndSaysSoAndStillTellsTheApp() {
         let dir = TempDir("export")
         let job = JobName("export")
-        let kicked = Locked(0)
+        let told = Locked(0)
         var c = VaultExport.Config()
         c.jobName = job.name
         c.cliPath = { nil }
         c.orphanMarkers = []
         c.voice = nil
         c.loginsPath = dir.file("logins.json")
-        c.afterRun = { kicked.withLock { $0 += 1 } }
         let export = VaultExport(config: c)
+        export.onFinished = { told.withLock { $0 += 1 } }
         #expect(describe(export.runOnce()) == "failed: ai-vault CLI not found")
         #expect(export.lastSummary.contains("ai-vault CLI not found"))
         #expect(export.lastRun != nil)
-        #expect(kicked.value == 1)
+        #expect(waitFor(5) { told.value == 1 })
     }
 
     @Test func expiredLoginsSurviveARestart() {
@@ -103,11 +103,10 @@ enum AiVaultOutput {
         var c = VaultExport.Config()
         c.jobName = job.name
         c.loginsPath = dir.file("logins.json")
-        // Signing in kicks a run: keep it away from the real ai-vault, archive and server.
+        // Signing in kicks a run: keep it away from the real ai-vault.
         c.cliPath = { nil }
         c.orphanMarkers = []
         c.voice = nil
-        c.afterRun = nil
         let export = VaultExport(config: c)
         #expect(export.expiredLogins == ["chatgpt"])
         export.signedIn("chatgpt")

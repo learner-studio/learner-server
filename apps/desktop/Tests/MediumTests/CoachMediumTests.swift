@@ -9,7 +9,7 @@ import TestSupport
     /// usage, and nothing reaches CoreBluetooth (which would also get an unsigned binary
     /// killed by TCC). One launch: light's PavlokTests checks every malformed form against
     /// the same parser, and each launch here that slipped past the check would go on to
-    /// scan for (or ask the running app to fire) the owner's wristband.
+    /// scan for the owner's wristband.
     @Test func testFireRejectsBadArgumentsBeforeTouchingBluetooth() throws {
         let app = appBinary
         #expect(FileManager.default.isExecutableFile(atPath: app), "not built: \(app)")
