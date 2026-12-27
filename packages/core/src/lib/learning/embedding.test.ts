@@ -19,9 +19,9 @@ test('tokenizes as the model does: lowercased, accents stripped, punctuation and
   expect(countTokens('')).toBe(2)
 })
 
-test('embeds in order: instruction in front, cut at the model limit, between [CLS] and [SEP], L2-normalised', async () => {
+test('embeds in order: cut at the model limit, between [CLS] and [SEP], L2-normalised', async () => {
   const seen: number[][] = []
-  const vectors = await embedWith((ids) => { seen.push(ids); return new Float32Array(EMBEDDING_DIMENSIONS).fill(ids.length) }, ['hello', 'world '.repeat(600)], 'hello, ')
+  const vectors = await embedWith((ids) => { seen.push(ids); return new Float32Array(EMBEDDING_DIMENSIONS).fill(ids.length) }, ['hello, hello', 'world '.repeat(600)])
   expect(seen[0]).toEqual([101, id('hello'), id(','), id('hello'), 102])
   expect(seen[1]!.length).toBe(EMBEDDING_MAX_TOKENS)
   expect([seen[1]![0], seen[1]!.at(-1)]).toEqual([101, 102])
