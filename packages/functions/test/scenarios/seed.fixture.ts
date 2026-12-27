@@ -5,7 +5,7 @@
  * fake CLI's paid calls. A run its scenario reads through an owner's RPC belongs to that virtual user (the operators
  * exist once the plain run has signed them in); the rest are synthetic. The runner gives it the server's environment.
  *
- *   bun seed.fixture.ts seed assessment|drift|stall                        -> `seeded <JSON>`, the case (Seeded)
+ *   bun seed.fixture.ts seed assessment|drift|profile|stall                      -> `seeded <JSON>`, the case (Seeded)
  *   bun seed.fixture.ts clean stall                                        -> the stall owners' rows removed
  *   bun seed.fixture.ts check <check> '<Seeded>' <calls> <new worker log>  -> exit 1 with what differs
  */
@@ -18,6 +18,7 @@ import { metaDbQuery as q } from '@learner/core/lib/db-metadata/_shared.js'
 import { addWeeks, selectDriftPanel } from '@learner/core/lib/learning/grader-drift-panel.js'
 import { ASSESSMENT_MODEL, buildConceptAssessmentInput } from '@learner/core/lib/learning/learning-concept-assessment.js'
 import { attemptFilesKey } from '@learner/core/lib/learning/llm-attempt-lease.js'
+import { PROFILE_SESSION, profileCoalescer } from '@learner/core/lib/learning/learning-learner-profile.js'
 import { conceptFromGraphs } from '@learner/core/services/learning-concept-assessment.js'
 import { attemptDirectory } from '@learner/llm/lib/cli/durable-cli-call.js'
 import { purgeDriftFixtures, seedDriftReading } from '../fixtures/drift-seed.js'
@@ -82,6 +83,24 @@ if (mode === 'seed') {
       const week = addWeeks('2000-01-03', Math.floor(Math.random() * 5000))
       const key = `drift:${user}:0:${week}`
       return { runs: { grading: (await workflowService.startWorkflow('learningDriftPanelWorkflow', { week }, { type: 'internal' }, rpc)).runId }, fake: { name: user, answer }, key, wrapperPid: join(attemptFiles(key), 'call-1', 'wrapper.pid') }
+    }
+    if (name === 'profile') {
+      // The operator's profile lane from empty, one graded concept with a difficulty of this case's own (so its inputs,
+      // and the call they key, are new), marked due and admitted as a settled reactive pass does.
+      const userId = await userOf('operator')
+      for (const t of ['learning_learner_profiles', 'learning_learner_profile_calls', 'learning_learner_profile_admission', 'learning_learner_profile_notifications']) await q(`DELETE FROM ${t} WHERE user_id=$1`, [userId])
+      const concept = (await services.learningCurriculumStore.listGraphs()).flatMap((g) => g.concepts)[0]!
+      const runId = randomUUID()
+      const assessment = { understandingPercent: 40, confidence: 'medium', gaps: [{ kind: 'observed_difficulty', description: `Synthetic difficulty ${runId}`, sourceId: `m-${runId}`, quote: 'Synthetic' }] }
+      await q(`INSERT INTO learning_concept_assessment_runs(run_id,user_id,request_id,concept_id,node_version,input_hash,snapshot) VALUES($1,$2,$1,$3,'scenario-seed',$1,'{}')`, [runId, userId, concept.id])
+      await q(`INSERT INTO learning_concept_assessment_cache(user_id,concept_id,node_version,input_hash,run_id,assessment) VALUES($1,$2,'scenario-seed',$3,$3,$4::text::jsonb)
+        ON CONFLICT(user_id,concept_id) DO UPDATE SET run_id=EXCLUDED.run_id,input_hash=EXCLUDED.input_hash,assessment=EXCLUDED.assessment,assessed_at=now()`, [userId, concept.id, runId, JSON.stringify(assessment)])
+      await profileCoalescer.markArchiveDirty(userId, PROFILE_SESSION, runId)
+      await rpc.invoke('dispatchLearningLearnerProfileStep', {})
+      const started = (await q<{ run_id: string | null }>('SELECT run_id FROM learning_learner_profile_admission WHERE user_id=$1', [userId])).rows[0]?.run_id
+      if (!started) throw new Error('the profile lane did not admit the operator')
+      const answer = JSON.stringify({ sentences: [{ text: 'A synthetic difficulty was observed.', cites: [`m-${runId}`] }] })
+      return { runs: { grading: started, profileUser: userId }, fake: { name: runId, answer } }
     }
     // Each owner's check is its own run (input.userId owns it): otherOperator switched on 8 h ago with a concept waiting
     // 7 h and no settled pass, the operator idle. The runner removes these rows after (`clean`).
@@ -170,6 +189,14 @@ const checks: Record<string, () => Promise<void>> = {
   },
   // A drift regrade: the live child's result adopted (one call), or the killed call run again (free), once at most.
   regrade: async () => deepStrictEqual(calls, 1),
+  // A profile: one call (adopted or handed over), one receipt, one revision, the lane idle again.
+  profile: async () => {
+    const user = [seeded.runs.profileUser!]
+    deepStrictEqual(calls, 1)
+    deepStrictEqual((await q(`SELECT receipt->>'status' AS status FROM learning_learner_profile_calls WHERE user_id=$1`, user)).rows, [{ status: 'accepted' }])
+    deepStrictEqual((await q('SELECT revision FROM learning_learner_profiles WHERE user_id=$1', user)).rows, [{ revision: 1 }])
+    deepStrictEqual((await q('SELECT requested_generation=captured_generation AS settled, dispatch_id, attempts FROM learning_learner_profile_admission WHERE user_id=$1', user)).rows, [{ settled: true, dispatch_id: null, attempts: 0 }])
+  },
   'regrade-rerun': async () => between(2, 3),
 }
 try {

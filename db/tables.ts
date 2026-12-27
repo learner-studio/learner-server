@@ -1001,6 +1001,53 @@ export const tables = defineTables({
       createdAt: { type: 'timestamptz', required: true, default: { now: true } },
     },
   },
+  learningLearnerProfileAdmission: {
+    columns: {
+      userId: { type: 'text', required: true },
+      sessionId: { type: 'uuid', required: true },
+      requestedGeneration: { type: 'bigint', required: true, default: 0 },
+      capturedGeneration: { type: 'bigint', required: true, default: 0 },
+      dispatchId: { type: 'uuid' },
+      runId: { type: 'uuid' },
+      activeSlot: { type: 'integer', unique: true },
+      attempts: { type: 'integer', required: true, default: 0 },
+      lastNotifiedAt: { type: 'timestamptz', required: true, default: { now: true } },
+      lastFinishedAt: { type: 'timestamptz' },
+      lastRunId: { type: 'uuid' },
+      lastFailure: { type: 'text' },
+    },
+    primaryKey: { columns: ['userId', 'sessionId'], name: 'learning_learner_profile_admission_pkey' },
+  },
+  learningLearnerProfileCalls: {
+    columns: {
+      userId: { type: 'text', required: true },
+      inputsSha256: { type: 'text', required: true },
+      reservedAt: { type: 'timestamptz', required: true, default: { now: true } },
+      receipt: { type: 'json' },
+      completedAt: { type: 'timestamptz' },
+    },
+    primaryKey: { columns: ['userId', 'inputsSha256'], name: 'learning_learner_profile_calls_pkey' },
+  },
+  learningLearnerProfileNotifications: {
+    columns: {
+      invocationId: { primaryKey: true, type: 'uuid', required: true },
+      userId: { type: 'text', required: true },
+      sessionId: { type: 'uuid', required: true },
+      createdAt: { type: 'timestamptz', required: true, default: { now: true } },
+    },
+  },
+  // declareOnly: evidence_ids text[] has no declared type
+  learningLearnerProfiles: {
+    declareOnly: true,
+    columns: {
+      userId: {},
+      revision: {},
+      profile: {},
+      evidenceIds: {},
+      inputsSha256: {},
+      createdAt: {},
+    },
+  },
   // declareOnly: injection_rate smallint, probe_rate smallint, probe_hops smallint, probe_concept_hops smallint, guidance_concept_ids text[] has no declared type
   learningLiveFeedbackTurns: {
     declareOnly: true,

@@ -1,0 +1,101 @@
+# The Learner server on a Mac (ALL-278, scripts/server-install-macos.ts). There is no Mac on the dev box: this runner is
+# where the installer is proven, as a user would run it. Not a required check.
+name: server-mac
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/server-mac.yml', 'scripts/server-install-macos.ts']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      LEARNER_RELEASE_VERSION: one
+      FLAGS: --admin-email owner@example.invalid --port 3120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - name: Build the release, and from it a newer version and one that does not start
+        run: |
+          bun scripts/release.ts bun-darwin-arm64 | tail -3; R="$PWD/.deploy/release/bun-darwin-arm64"; cat "$R/VERSION"
+          for v in two broken; do cp -R "$R" "$RUNNER_TEMP/$v"; echo "$v" > "$RUNNER_TEMP/$v/VERSION"; done
+          mv "$RUNNER_TEMP/broken/learner" "$RUNNER_TEMP/broken/real"
+          printf '#!/bin/sh\n[ "$1" = db ] && exec "$(dirname "$0")/real" "$@"\nexit 1\n' > "$RUNNER_TEMP/broken/learner"; chmod +x "$RUNNER_TEMP/broken/learner"
+          { echo "ONE=$R"; echo "TWO=$RUNNER_TEMP/two"; echo "BROKEN=$RUNNER_TEMP/broken"; echo "APP=$HOME/Library/Application Support/Learner"; } >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/lib.sh" <<'LIB'
+          rpc() { curl -fsS "http://127.0.0.1:3120/rpc/$1" -H 'content-type: application/json' -H "x-api-key: $(sed -n 's/^LEARNER_API_KEY=//p' "$APP/agent-key.env")" -d "{\"data\":$2}"; }
+          state() { jq -r ".$2" "$APP/runtime/$1.json"; }
+          wait_for() { for _ in $(seq "$1"); do eval "$2" && return 0; sleep 1; done; echo "timed out: $2"; tail -30 "$HOME/Library/Logs/Learner/worker.log"; return 1; }
+          LIB
+      - name: Refusals and the plan, nothing changed
+        run: |
+          ! sudo "$ONE/install" server $FLAGS || exit 1
+          sudo mv /opt/homebrew/bin/brew /opt/homebrew/bin/brew.away
+          ! "$ONE/install" server $FLAGS || exit 1
+          sudo mv /opt/homebrew/bin/brew.away /opt/homebrew/bin/brew
+          "$ONE/install" server $FLAGS --dry-run | tee plan; grep -q 'install it with Homebrew' plan
+          ! "$ONE/install" server $FLAGS --check || exit 1
+          test ! -e "$APP"
+      - name: Install
+        run: |
+          time "$ONE/install" server $FLAGS
+          "$ONE/install" server $FLAGS --check
+          "$ONE/install" server $FLAGS | tee again; grep -q 'nothing to change' again; grep -q 'Hindsight is not installed' again
+          curl -fsS http://127.0.0.1:3120/api/health; echo
+          curl -fsS http://127.0.0.1:3120/learner | grep -q 'id="root"'
+          stat -f '%Lp %N' "$APP"/*.env "$APP"; test "$(stat -f %Lp "$APP"/*.env | sort -u)" = 600
+          ls -la "$APP" ~/Library/Logs/Learner; plutil -lint ~/Library/LaunchAgents/app.learner.server.*.plist
+      - name: Upgrade, and an upgrade that fails goes back
+        run: |
+          . "$RUNNER_TEMP/lib.sh"
+          "$TWO/install" server $FLAGS; test "$(state api revision)$(state learning-worker revision)" = twotwo
+          ! "$BROKEN/install" server $FLAGS || exit 1
+          "$TWO/install" server $FLAGS --check; test "$(state learning-worker revision)" = two; ls "$APP/releases"
+      - name: kill -9 in the middle of a step, then the run completes once on a new worker
+        run: |
+          . "$RUNNER_TEMP/lib.sh"; WORKER="gui/$(id -u)/app.learner.server.worker"; LOG="$HOME/Library/Logs/Learner/worker.log"
+          cp "$APP/learner.env" saved.env; echo 'LEARNER_FAULT_PAUSE_AFTER_STEP_RPC=learningWorkerIdentityStep:600000' >> "$APP/learner.env"
+          OLD=$(state learning-worker pid); launchctl kickstart -k "$WORKER"; wait_for 90 '[ "$(state learning-worker pid)" != "$OLD" ]'
+          RUN=$(rpc startLearningWorkerProbe '{"delay":"5s"}' | jq -r .runId); wait_for 60 'grep -q workflow-step-pause "$LOG"'
+          cat saved.env > "$APP/learner.env"; rm saved.env
+          PID=$(state learning-worker pid); kill -9 "$PID"; echo "killed worker $PID in run $RUN"
+          wait_for 240 'P=$(rpc getLearningWorkerProbe "{\"runId\":\"$RUN\"}"); [ "$(jq -r .status <<<"$P")" = completed ]'
+          echo "$P"; test "$(jq -r .output.before.pid <<<"$P")" != "$PID"
+          "$(brew --prefix postgresql@17)/bin/psql" -d learner -Atc "select s.step_name, count(h.succeeded_at) from workflow_step s left join workflow_step_history h using (workflow_step_id) where s.workflow_run_id = '$RUN' group by 1" | tee steps
+          test -s steps; ! grep -qv '|1$' steps || exit 1
+      - name: A frozen server (the nearest thing to sleep here) goes on where it was
+        run: |
+          . "$RUNNER_TEMP/lib.sh"; API=$(state api pid); PID=$(state learning-worker pid)
+          RUN=$(rpc startLearningWorkerProbe '{"delay":"5s"}' | jq -r .runId); sleep 1; kill -STOP "$API" "$PID"; sleep 90; kill -CONT "$API" "$PID"
+          wait_for 240 'P=$(rpc getLearningWorkerProbe "{\"runId\":\"$RUN\"}"); [ "$(jq -r .status <<<"$P")" = completed ]'; echo "$P"
+      - name: A model call outlives its killed worker, and what a job starts as model calls are outlives launchd stopping the job
+        run: |
+          bun test packages/llm/src/lib/cli/durable-cli-call.test.ts
+          cat > "$RUNNER_TEMP/job.ts" <<'TS'
+          import { spawn } from 'node:child_process'
+          const child = spawn('/bin/sleep', ['300'], { detached: true, stdio: 'ignore' }); child.unref()
+          await Bun.write(process.env.OUT!, String(child.pid)); await Bun.sleep(300_000)
+          TS
+          cat > "$RUNNER_TEMP/job.plist" <<PLIST
+          <plist version="1.0"><dict><key>Label</key><string>app.learner.probe</string><key>RunAtLoad</key><true/>
+          <key>ProgramArguments</key><array><string>$(command -v bun)</string><string>$RUNNER_TEMP/job.ts</string></array>
+          <key>EnvironmentVariables</key><dict><key>OUT</key><string>$RUNNER_TEMP/child.pid</string></dict></dict></plist>
+          PLIST
+          launchctl bootstrap "gui/$(id -u)" "$RUNNER_TEMP/job.plist"; for _ in $(seq 20); do test -s "$RUNNER_TEMP/child.pid" && break; sleep 1; done
+          launchctl bootout "gui/$(id -u)/app.learner.probe"; sleep 5; ! launchctl print "gui/$(id -u)/app.learner.probe" 2>/dev/null || exit 1
+          ps -o pid=,ppid=,command= -p "$(cat "$RUNNER_TEMP/child.pid")"; kill "$(cat "$RUNNER_TEMP/child.pid")"
+      - name: Logs
+        if: failure()
+        run: tail -n 60 ~/Library/Logs/Learner/*.log; launchctl print "gui/$(id -u)/app.learner.server.worker" | grep -E 'state|runs|exit'

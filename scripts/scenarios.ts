@@ -85,7 +85,7 @@ const fixture = (args: string[]) => {
   const out = proc.stdout.toString()
   return { ok: proc.exitCode === 0, out: /^seeded (.*)$/m.exec(out)?.[1] ?? out.slice(out.lastIndexOf('failed ')).slice(-3000), err: proc.stderr.toString().slice(-2000) }
 }
-const seed = (kind: 'assessment' | 'drift' | 'stall'): Seeded => {
+const seed = (kind: 'assessment' | 'drift' | 'profile' | 'stall'): Seeded => {
   const r = fixture(['seed', kind])
   if (!r.ok) throw new Error(`seeding ${kind} failed: ${r.out}\n${r.err}`)
   return JSON.parse(r.out)
@@ -94,7 +94,7 @@ const seed = (kind: 'assessment' | 'drift' | 'stall'): Seeded => {
  * A grading case: its run seeded and started, the worker on a fake `codex` answering after `sleepMs` (300 ms on the
  * replacing worker), held once the fake has been called `heldAt` times; then seed.fixture.ts's `check`.
  */
-const graded = (kind: 'assessment' | 'drift', check: string, o: { sleepMs: number; heldAt?: number; group?: 'before' | 'after'; metered?: boolean }) => (): Hold => {
+const graded = (kind: 'assessment' | 'drift' | 'profile', check: string, o: { sleepMs: number; heldAt?: number; group?: 'before' | 'after'; metered?: boolean }) => (): Hold => {
   const s = seed(kind)
   const fake = (ms: number) => fakeCli(WORK, s.fake!.name, s.fake!.answer, ms, o.metered ? { LEARNER_METERED_BACKENDS: 'codex' } : {})
   return { env: fake(o.sleepMs).env, after: fake(300).env, runs: s.runs, held: () => fake(0).calls() >= (o.heldAt ?? 1),
@@ -119,6 +119,8 @@ const CRASHES: Crash[] = [
   // A drift regrade killed with the worker (its CLI child lives on: adopted) or with the CLI child too (run again).
   { tag: 'crash-regrade', victim: 'worker', hold: graded('drift', 'regrade', { sleepMs: 2_500 }) },
   { tag: 'crash-regrade-group', victim: 'worker', hold: graded('drift', 'regrade-rerun', { sleepMs: 6_000, group: 'before' }) },
+  // A learner profile's one model call killed with the worker: adopted or handed over, one revision published.
+  { tag: 'crash-profile', victim: 'worker', hold: graded('profile', 'profile', { sleepMs: 2_500 }) },
   // Replicate grading: the main call adopted after a SIGKILL, the replicate handed over on a SIGTERM, a control-group
   // stop (the CLI child too) runs the free call again, and a metered backend's killed call is never repeated.
   { tag: 'crash-grading', victim: 'worker', signals: ['SIGKILL'], hold: graded('assessment', 'adopt', { sleepMs: 2_500 }) },
