@@ -404,6 +404,8 @@ pub struct WizardView {
     answers: Answers,
     os: &'static str,
     helper_blocked: Option<&'static str>,
+    /// The release candidate: one choice of server, and the choices that read real data off (channel.rs).
+    candidate: bool,
     installed: bool,
     left_out: Vec<String>,
     offers: Option<Offers>,
@@ -428,6 +430,9 @@ pub fn setup_bin() -> Result<PathBuf, String> {
 /// `learner-setup args`, dying with this app. Its parent-death signal follows the thread that
 /// spawns it, so that thread must stay until the child has exited.
 fn setup(args: &[&str], flags: &[String]) -> Result<Command, String> {
+    if channel::is_candidate() {
+        return Err(channel::EXISTING_SERVER_ONLY.into());
+    }
     let mut cmd = Command::new(setup_bin()?);
     cmd.args(args).args(flags).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     platform::die_with_parent(&mut cmd);
@@ -489,9 +494,12 @@ fn plan(answers: &Answers) -> (Plan, Option<Vec<String>>) {
 impl Core {
     pub fn wizard_view(&self) -> WizardView {
         let s = self.wizard.0.lock().unwrap();
+        let candidate = channel::is_candidate();
         WizardView {
             screen: s.saved.screen,
-            answers: s.saved.answers.clone(),
+            // Its only choice of server is chosen from the start.
+            answers: Answers { server: if candidate { Where::Existing } else { s.saved.answers.server }, ..s.saved.answers.clone() },
+            candidate,
             os: std::env::consts::OS,
             helper_blocked: if channel::is_candidate() { Some(channel::TEST_DATA_ONLY) } else { (!native::available()).then_some(NO_HELPER) },
             installed: s.saved.installed,
@@ -538,6 +546,9 @@ impl Core {
         answers.chats &= native::available();
         answers.chat_imports &= cfg!(target_os = "macos");
         if channel::is_candidate() {
+            if answers.server != Where::Existing {
+                return Err(channel::EXISTING_SERVER_ONLY.into());
+            }
             (answers.uploader, answers.chat_imports) = (false, false);
         }
         let mut s = self.wizard.0.lock().unwrap();
@@ -828,7 +839,15 @@ mod tests {
         let mut s = core.wizard.0.lock().unwrap();
         core.wizard_save(&mut s, |v| v.screen = Screen::Machine).unwrap();
         drop(s);
-        core.wizard_next(Answers { uploader: true, coaching: true, chats: true, chat_imports: true, ..ssh() }).unwrap();
+        // It installs no server, here or over SSH, and never runs the setup tool.
+        let asked = Answers { uploader: true, coaching: true, chats: true, chat_imports: true, ..ssh() };
+        for server in [Where::Ssh, Where::Local] {
+            assert_eq!(core.wizard_next(Answers { server, ..asked.clone() }), Err(crate::channel::EXISTING_SERVER_ONLY.into()));
+        }
+        assert_eq!(setup(&["--json", "--yes"], &[]).err(), Some(crate::channel::EXISTING_SERVER_ONLY.into()));
+        assert_eq!(imports::chat_imports_set(true), Err(crate::channel::TEST_DATA_ONLY.into()));
+        assert!(core.wizard_view().candidate && core.wizard_view().answers.server == Where::Existing);
+        core.wizard_next(Answers { server: Where::Existing, existing_url: "https://rc.example.test".into(), ..asked }).unwrap();
         let view = core.wizard_view();
         let a = &view.answers;
         assert!(!a.uploader && !a.coaching && !a.chats && !a.chat_imports, "every choice shows off");

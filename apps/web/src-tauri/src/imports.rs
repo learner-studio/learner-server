@@ -205,6 +205,9 @@ pub fn chat_imports_status() -> Value {
 
 #[tauri::command]
 pub fn chat_imports_set(on: bool) -> Result<(), String> {
+    if on && crate::channel::is_candidate() {
+        return Err(crate::channel::TEST_DATA_ONLY.into());
+    }
     set(on)
 }
 

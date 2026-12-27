@@ -46,11 +46,12 @@ function ServerScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
     <p className="m-0 text-sm text-ink-soft">The server keeps your sessions and works out what you have learned. This app connects to it.</p>
     {!setup.offers && <Hint>Looking at what each choice needs…</Hint>}
     {choices.map((c) => {
-      const offer = setup.offers?.[c.value]
+      const offer = setup.offers?.[c.value], refused = setup.candidate && c.value !== 'existing'
       return (
         <label key={c.value} className="flex cursor-pointer items-start gap-3 rounded-xl border border-glass-border bg-glass p-3 has-checked:border-accent">
-          <input type="radio" name="server" className="mt-1" checked={a.server === c.value} onChange={() => set({ server: c.value })} data-testid={`setup-server-${c.value}`} />
+          <input type="radio" name="server" className="mt-1" disabled={refused} checked={a.server === c.value} onChange={() => set({ server: c.value })} data-testid={`setup-server-${c.value}`} />
           <span className="text-sm"><strong className="block">{c.title}</strong><span className="flex flex-col gap-1 text-xs text-ink-soft" data-testid={`setup-server-${c.value}-note`}>
+            {refused && <Fact>The release candidate pairs with a server that already exists.</Fact>}
             {offer && offer.needs.length > 0 && <Fact><strong>Needs:</strong> {offer.needs.join('; ')}.</Fact>}
             {offer?.base && <Fact><strong>Installs {c.at}:</strong> {offer.base.name} ({offer.base.cost}).</Fact>}
             {offer?.parts.map((p) => <Fact key={p.id}><strong>Optional there:</strong> {p.name} ({p.cost}).</Fact>)}
@@ -98,17 +99,19 @@ function DetailsScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
 const Tools = ({ steps }: { readonly steps: Setup['chatTools'] }) => <>{steps.map((t) => <Fact key={t.id}><strong>Installs {t.title}:</strong> {t.detail}.</Fact>)}</>
 
 function MachineScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
+  // The release candidate's line, in place of what a choice would do: it is off and stays off.
+  const testOnly = setup.candidate ? setup.helperBlocked ?? undefined : undefined
   return (<Place where={`On ${thisMachine(setup)}`}>
     <Field label="Name of this machine"><Input value={a.deviceName} spellCheck={false} autoComplete="off" onChange={(e) => set({ deviceName: e.target.value })} data-testid="setup-device-name" /></Field>
     <Hint>How the server lists it. Lowercase letters, digits and dashes.</Hint>
     <Switch label={<Optional>Live feedback in Claude Code</Optional>} description="Adds a hook to Claude Code. Without it: no feedback while you work there." checked={a.hookClaude} onCheckedChange={(hookClaude) => set({ hookClaude })} />
     <Switch label={<Optional>Live feedback in Antigravity CLI</Optional>} description="Adds a hook to Antigravity CLI. Without it: no feedback while you work there." checked={a.hookAgy} onCheckedChange={(hookAgy) => set({ hookAgy })} />
-    {a.server !== 'local' && <Switch label={<Optional>Send Claude and Codex sessions to the server</Optional>} description="They go only to your server. Without it: the server cannot see what you learned in them." checked={a.uploader} onCheckedChange={(uploader) => set({ uploader })} />}
+    {a.server !== 'local' && <Switch label={<Optional>Send Claude and Codex sessions to the server</Optional>} description={testOnly ?? 'They go only to your server. Without it: the server cannot see what you learned in them.'} disabled={setup.candidate} checked={a.uploader && !setup.candidate} onCheckedChange={(uploader) => set({ uploader })} />}
     {setup.os === 'macos' && <>
       <Switch label={<Optional>Coaching while you talk</Optional>} description={setup.helperBlocked ?? 'Times how long you talk without a pause and cues you at 30 and 60 seconds. macOS asks to use the microphone. Without it: no cues. You can turn it off in Settings.'} disabled={Boolean(setup.helperBlocked)} checked={a.coaching} onCheckedChange={(coaching) => set({ coaching })} />
       <Item name="screenpipe" tag={a.coaching ? 'Required for coaching' : 'Only for coaching'}>Needs screenpipe, which you install yourself: it is another company's app, with its own terms and account. Get it at <a className="break-all underline" href={SCREENPIPE_PAGE} target="_blank" rel="noreferrer">{SCREENPIPE_PAGE}</a></Item>
-      <Switch label={<Optional>{IMPORT.label}</Optional>} checked={a.chatImports} onCheckedChange={(chatImports) => set({ chatImports })}
-        description={<><Fact>{IMPORT.description} Without it: the server cannot see what you learned in those chats.</Fact>
+      <Switch label={<Optional>{IMPORT.label}</Optional>} disabled={setup.candidate} checked={a.chatImports && !setup.candidate} onCheckedChange={(chatImports) => set({ chatImports })}
+        description={testOnly ?? <><Fact>{IMPORT.description} Without it: the server cannot see what you learned in those chats.</Fact>
           <Fact>How to request the export: {EXPORT_HELP.map(([name, page]) => <a key={name} className="mr-2 underline" href={page} target="_blank" rel="noreferrer">{name}</a>)}</Fact>
           <Tools steps={setup.chatTools.filter((t) => t.id !== 'chat-browser')} /></>} />
       <Switch label={<Optional>{FEATURES.chats.label}</Optional>} disabled={Boolean(setup.helperBlocked)} checked={a.chats} onCheckedChange={(chats) => set({ chats })}

@@ -29,6 +29,8 @@ thread_local!(pub static AS_CANDIDATE: std::cell::Cell<bool> = const { std::cell
 /// The release candidate stays on blank data: by itself it reads and sends nothing of the
 /// person's (sessions, chats, exports, the microphone, screenpipe). A chat that chose `rc`
 /// and what a test sends to its server are another matter.
+/// It installs no server and touches none: `learner-setup` is never run by it (wizard.rs).
+pub const EXISTING_SERVER_ONLY: &str = "The release candidate pairs with a server that already exists.";
 pub const TEST_DATA_ONLY: &str = "The release candidate takes test data only: it sends nothing from this machine by itself.";
 
 /// The key-store service: `learner-server` for the app, `learner-server-rc` for the candidate.
