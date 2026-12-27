@@ -1,13 +1,10 @@
 import { createHash } from 'node:crypto'
-import { spawn } from 'node:child_process'
 import { z } from 'zod'
 import { LearningIndexStatus } from '@learner/contract/learning/learning-index-status.js'
 import type { ExposureObservation } from './learning-exposure-schemas.js'
-import { helperScript } from '../repo-root.js'
-import { hindsightHfHome, hindsightPython } from './hindsight-database.js'
+import { embeddingTokenizerSha256, tokenize } from './embedding.js'
 
 export const LEARNING_SEMANTIC_BANK = 'learning-live-archive-v1'
-export const LEARNING_BGE_TOKENIZER = `${hindsightHfHome()}/hub/models--BAAI--bge-small-en-v1.5/snapshots/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/tokenizer.json`
 export const semanticHash = (text: string) => createHash('sha256').update(text).digest('hex')
 /**
  * The text Hindsight keeps for a retained document. Since 0.9.2 it strips control characters and
@@ -65,37 +62,37 @@ export function canonicalSemanticMessage(observation: ExposureObservation, rawVe
 export const SemanticTokenization = z.object({ tokenizerSha256: z.string(), chunks: z.array(z.object({
   startOffset: z.number().int().nonnegative(), endOffset: z.number().int().positive(), tokenCount: z.number().int().max(480),
 })) })
-export async function tokenizeSemanticTexts(texts: string[], config: { python?: string; tokenizerPath?: string } = {}) {
-  const child = spawn(config.python ?? hindsightPython(),
-    [helperScript('packages/core/src/lib/learning/learning-semantic-index-tokenize.py'), config.tokenizerPath ?? LEARNING_BGE_TOKENIZER],
-    { stdio: ['pipe', 'pipe', 'pipe'], timeout: 60000, killSignal: 'SIGKILL', env: { PATH: '/usr/bin:/bin', TOKENIZERS_PARALLELISM: 'false', OMP_NUM_THREADS: '8',
-      OPENBLAS_NUM_THREADS: '8', MKL_NUM_THREADS: '8', HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1' } })
-  const output = await new Promise<string>((resolve, reject) => {
-    const stdout: Buffer[] = []; const stderr: Buffer[] = []
-    child.stdout.on('data', data => stdout.push(Buffer.from(data)))
-    child.stderr.on('data', data => stderr.push(Buffer.from(data)))
-    child.on('error', reject)
-    child.on('close', code => code === 0 ? resolve(Buffer.concat(stdout).toString())
-      : reject(new Error(`Offline tokenizer failed (${code}): ${Buffer.concat(stderr).toString().slice(0, 1000)}`)))
-    child.stdin.on('error', reject)
-    child.stdin.end(JSON.stringify({ texts }))
-  })
-  const parsed = z.array(SemanticTokenization).parse(JSON.parse(output))
-  if (parsed.length !== texts.length) throw new Error('Tokenizer omitted source messages')
-  for (const [index, message] of parsed.entries()) {
-    const text = texts[index]!
-    let offset = 0
-    for (const chunk of message.chunks) {
-      if (chunk.startOffset !== offset || chunk.endOffset <= offset || chunk.endOffset > text.length) throw new Error('Tokenizer source coverage mismatch')
-      offset = chunk.endOffset
+/** A chunk's ceiling in tokens, [CLS] and [SEP] included. */
+const SEMANTIC_CHUNK_TOKENS = 480
+/** A chunk's ceiling in characters (code points), whatever its token count. */
+const SEMANTIC_CHUNK_CHARS = 2500
+/**
+ * Cuts each text into consecutive chunks that cover it exactly: at most SEMANTIC_CHUNK_CHARS characters, then cut
+ * back to the start of a token until the slice, tokenized on its own, is within SEMANTIC_CHUNK_TOKENS (a slice is
+ * re-tokenized because a cut can change the word pieces around it). Offsets are UTF-16 code units into the text.
+ */
+export function tokenizeSemanticTexts(texts: string[]): z.infer<typeof SemanticTokenization>[] {
+  const tokenizerSha256 = embeddingTokenizerSha256()
+  return texts.map((text) => {
+    const chunks: z.infer<typeof SemanticTokenization>['chunks'] = []
+    for (let start = 0; start < text.length;) {
+      let end = start
+      for (let chars = 0; end < text.length && chars < SEMANTIC_CHUNK_CHARS; chars++) end += text.codePointAt(end)! > 0xffff ? 2 : 1
+      let { offsets } = tokenize(text.slice(start, end))
+      while (offsets.length + 2 > SEMANTIC_CHUNK_TOKENS) {
+        // The start of the last token that still leaves the chunk under the ceiling.
+        const boundary = offsets.slice(0, SEMANTIC_CHUNK_TOKENS - 2).findLast(offset => offset > 0)
+        if (boundary === undefined) throw new Error('No safe tokenizer boundary')
+        end = start + boundary
+        offsets = tokenize(text.slice(start, end)).offsets
+      }
+      chunks.push({ startOffset: start, endOffset: end, tokenCount: offsets.length + 2 })
+      start = end
     }
-    if (offset !== text.length) throw new Error('Tokenizer dropped source text')
-  }
-  return parsed
+    return { tokenizerSha256, chunks }
+  })
 }
-export async function tokenizeSemanticText(text: string, config: { python?: string; tokenizerPath?: string } = {}) {
-  return (await tokenizeSemanticTexts([text], config))[0]!
-}
+export const tokenizeSemanticText = (text: string) => tokenizeSemanticTexts([text])[0]!
 
 export const LearningSemanticSource = z.object({
   messageId: z.string(), observationId: z.string(), logicalMessageKey: z.string(), rawVersionId: z.string(),
