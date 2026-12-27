@@ -1,6 +1,6 @@
 /**
  * The parts of a server install beside the server itself. Each is one file here and one line in `components`.
- * scripts/server-install.ts runs the list, in order, once the server is healthy: for an install, `--check` and
+ * scripts/server-install.ts and server-install-macos.ts run the list, in order, once the server is healthy: for an install, `--check` and
  * `--dry-run` alike (steps.ts). scripts/release.ts ships what the parts name.
  *
  * A part that fails leaves the server running and does not stop the parts after it; the install then exits non-zero.
@@ -8,9 +8,10 @@
 import type { Step } from '../steps.js'
 import { growthbook } from './growthbook.js'
 import { hindsight } from './hindsight.js'
+import { hindsightMac } from './hindsight-macos.js'
 
 export interface ComponentContext {
-  /** The installed release (/opt/learner/<version>); what a component `ships` is in it, at its path in the repository. */
+  /** The installed release (/opt/learner/<version>, on a Mac Application Support/Learner/releases/<version>); what a component `ships` is in it, at its path in the repository. */
   release: string
   /** /etc/learner/learner.env as the server reads it, the components' own `settings` included. */
   env: Record<string, string>
@@ -25,7 +26,7 @@ export interface Component {
   without: string
   /** What must be there for it, in one phrase to follow "Needs"; `problems` checks it. */
   needs: string
-  /** A file that is there once it is installed, and that anyone may see: its systemd unit. */
+  /** A file that is there once it is installed, and that anyone may see: its systemd unit, or its launchd agent. */
   trace: string
   /** Files and directories of the repository it installs from. */
   ships?: readonly string[]
@@ -42,12 +43,22 @@ export interface Component {
   after?: (env: Record<string, string>) => string[]
 }
 
-export const components: readonly Component[] = [hindsight, growthbook]
+/** A server on Linux, on this machine or over SSH. */
+export const linuxComponents: readonly Component[] = [hindsight, growthbook]
+/** A server on this Mac, and what it cannot have there. */
+export const macComponents: readonly Component[] = [hindsightMac]
+/** What a server on this machine is made of. */
+export const components = process.platform === 'darwin' ? macComponents : linuxComponents
 export const partId = (c: Component) => c.name.toLowerCase()
+export const notOnMac = linuxComponents.filter((c) => !macComponents.some((m) => partId(m) === partId(c)))
+/** What a release brings along: it may be built on another system than the one it is for. */
+export const shipped = [...new Set([...linuxComponents, ...macComponents].flatMap((c) => c.ships ?? []))]
+/** Every part's id, wherever the server goes: a Mac installs Linux servers too, over SSH. */
+export const partIds = linuxComponents.map(partId)
 /** The `--without-<id>` and `--with-<id>` flags, for parseArgs. */
-export const partOptions = Object.fromEntries(components.flatMap((c) => [`without-${partId(c)}`, `with-${partId(c)}`]).map((name) => [name, { type: 'boolean' }])) as Record<`without-${string}` | `with-${string}`, { type: 'boolean' }>
+export const partOptions = Object.fromEntries(partIds.flatMap((id) => [`without-${id}`, `with-${id}`]).map((name) => [name, { type: 'boolean' }])) as Record<`without-${string}` | `with-${string}`, { type: 'boolean' }>
 /** The ids left out: by a flag, or `before` (LEFT_OUT on the server) unless a flag asks for the part now. */
-export const leftOut = (flags: Record<string, unknown>, before: readonly string[] = []) => components.map(partId).filter((id) => {
+export const leftOut = (flags: Record<string, unknown>, before: readonly string[] = []) => partIds.filter((id) => {
   if (flags[`without-${id}`] && flags[`with-${id}`]) throw new Error(`--with-${id} and --without-${id} exclude each other`)
   return flags[`without-${id}`] || (before.includes(id) && !flags[`with-${id}`])
 })

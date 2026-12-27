@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { DOCKER_ELSEWHERE, dockerDetail, dockerPackages, installDocker } from './components/docker.js'
 import { ETC, LEFT_OUT, SETTINGS, envFile, portFree, text, words } from './components/host.js'
-import { components, leftOut, partId, partOptions } from './components/index.js'
+import { leftOut, linuxComponents, macComponents, notOnMac, partId, partIds, partOptions } from './components/index.js'
 import { MAC_FEATURES, macToolSteps, macToolsHere } from './mac-tools.js'
 import { buildRelease, releaseDir, sourceVersion, versionIn, type Target } from './release.js'
 import { asLines, describe, read, run, runSteps, sendOutputTo, sh, type Mode, type State, type Step } from './steps.js'
@@ -70,7 +70,7 @@ export const OPTIONS = {
 type Flags = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>['values'] & Partial<Record<`with-${string}` | `without-${string}`, boolean>>
 
 /** The optional parts this setup can put on that server. */
-const offered = (f: Flags, platform: NodeJS.Platform = process.platform) => (f.server === 'ssh' || (f.server === 'local' && platform !== 'darwin') ? components : [])
+const offered = (f: Flags, platform: NodeJS.Platform = process.platform) => (f.server === 'local' && platform === 'darwin' ? macComponents : f.server === 'ssh' || f.server === 'local' ? linuxComponents : [])
 /** Background grading (`--schedules on`) and the parts it does not work without, by id: Hindsight's vectors find its evidence. */
 const GRADING = { requires: ['hindsight'] }
 const canGrade = (f: Flags, platform?: NodeJS.Platform) => GRADING.requires.every((id) => offered(f, platform).some((c) => partId(c) === id) && !leftOut(f).includes(id))
@@ -88,7 +88,7 @@ export function conflict(f: Flags, platform: NodeJS.Platform = process.platform)
     ?? (macFeatures(f).some((name) => !MAC_FEATURES.includes(name)) ? `--mac-features takes ${MAC_FEATURES.join(', ')} or none` : undefined)
     ?? (macFeatures(f).length && platform !== 'darwin' ? '--mac-features is for a Mac' : undefined)
     ?? (f.server === 'local' && platform === 'darwin' && (f['run-as'] || f['gate-key']) ? '--run-as and --gate-key are for a server on Linux: on a Mac it runs as you, without nginx' : undefined)
-    ?? (f.schedules === 'on' && (f.server === 'local' || f.server === 'ssh') && !canGrade(f, platform) ? `background grading needs Hindsight, which finds its evidence: ${leftOut(f).includes('hindsight') ? 'keep Hindsight (--with-hindsight, not --without-hindsight), or turn grading off (--schedules off)' : 'this server cannot have it yet, so turn grading off (--schedules off)'}` : undefined)
+    ?? (f.schedules === 'on' && (f.server === 'local' || f.server === 'ssh') && !canGrade(f, platform) ? `background grading needs Hindsight, which finds its evidence: keep Hindsight (--with-hindsight, not --without-hindsight), or turn grading off (--schedules off)` : undefined)
     ?? (f.server === 'ssh' && !f['ssh-host'] ? '--server ssh needs --ssh-host' : undefined)
     ?? (f['approve-code'] !== undefined && !/^[A-Za-z0-9][A-Za-z0-9-]{3,31}$/.test(f['approve-code']) ? '--approve-code takes the code that the client shows' : undefined)
     ?? (f['approve-code'] && f.server !== 'local' && f.server !== 'ssh' ? '--approve-code is for a server that this setup installed (--server local or ssh): elsewhere the server\'s admin approves the code in its web app' : undefined)
@@ -157,14 +157,14 @@ function thisMac(): Machine {
   if (process.arch !== 'arm64') fail('this Mac cannot have the server: it is built for Apple silicon')
   if (userInfo().uid === 0) fail('run it as yourself, without sudo: on a Mac the server belongs to one user')
   const installed = existsSync(PLACES.releases) ? readdirSync(PLACES.releases).filter((name) => versionIn(join(PLACES.releases, name))) : []
-  return { name: 'this Mac', on: (cmd) => cmd, facts: { arch: process.arch, installed: installed.join(' '), leftout: text(LEFT_OUT), parts: components.filter((c) => existsSync(c.trace)).map(partId).join(' ') }, root: [], ...PLACES }
+  return { name: 'this Mac', on: (cmd) => cmd, facts: { arch: process.arch, installed: installed.join(' '), leftout: text(LEFT_OUT), parts: macComponents.filter((c) => existsSync(c.trace)).map(partId).join(' ') }, root: [], ...PLACES }
 }
 const PROBE = `echo "os=$(uname -s)"; echo "arch=$(uname -m)"; echo "uid=$(id -u)"; echo "home=$HOME"
 [ -d /run/systemd/system ] && echo systemd=1; sudo -n true 2>/dev/null && echo sudo=free; command -v sudo >/dev/null && echo hassudo=1
 has() { for d in "$1"/*; do [ -f "$d/VERSION" ] && printf '%s ' "$(basename "$d")"; done; }
 echo "installed=$(has /opt/learner)"; echo "staged=$(has "$HOME/.cache/learner")"; [ -e /opt/learner/current ] && echo current=1
 [ -S /run/postgresql/.s.PGSQL.5432 ] && echo postgres=1
-echo "parts=$(${components.map((c) => `[ -e ${c.trace} ] && printf '${partId(c)} '`).join('; ')})"
+echo "parts=$(${linuxComponents.map((c) => `[ -e ${c.trace} ] && printf '${partId(c)} '`).join('; ')})"
 echo "leftout=$(cat /etc/learner/left-out 2>/dev/null | tr '\\n' ' ')"; command -v docker >/dev/null && echo docker=1; (. /etc/os-release && echo "distro=$ID" && echo "release=$VERSION_ID")
 [ -f /etc/systemd/system/learner-api.service ] && case "$(head -n 1 /etc/systemd/system/learner-api.service)" in "# Written by the Learner installer"*) ;; *) echo foreign=1;; esac; true`
 
@@ -220,7 +220,7 @@ async function serverSteps(f: Flags, m: Machine): Promise<PlanStep[]> {
   const from = await source(f, mac ? 'bun-darwin-arm64' : m.facts.arch === 'aarch64' ? 'bun-linux-arm64' : 'bun-linux-x64')
   const has = (where: 'installed' | 'staged') => (m.facts[where] ?? '').split(' ').includes(from.version)
   const there = () => (f.server === 'local' ? from.dir : `${m.facts.home}/.cache/learner/${from.version}`)
-  const args = [...SERVER_FLAGS.flatMap((name) => (f[name] ? [`--${name}`, f[name]] : [])), ...(f['gate-key'] ? ['--gate-key'] : []), ...leftOut(f).map((id) => `--without-${id}`), ...components.map((c) => `with-${partId(c)}` as const).filter((name) => f[name]).map((name) => `--${name}`)]
+  const args = [...SERVER_FLAGS.flatMap((name) => (f[name] ? [`--${name}`, f[name]] : [])), ...(f['gate-key'] ? ['--gate-key'] : []), ...leftOut(f).map((id) => `--without-${id}`), ...partIds.map((id) => `with-${id}` as const).filter((name) => f[name]).map((name) => `--${name}`)]
   const installed = () => `${m.releases}/${from.version}/install`
   const steps: PlanStep[] = []
   if (from.get) steps.push({
@@ -246,10 +246,11 @@ async function serverSteps(f: Flags, m: Machine): Promise<PlanStep[]> {
     ok: () => Boolean(m.facts.docker),
     run: async () => { await sh(m.on([...m.root, ...installDocker(docker)], true)); m.facts.docker = '1' },
   })
+  const chosen = offered(f).filter((c) => !leftOut(f).includes(partId(c))).map((c) => `; ${c.name} (${c.cost})`).join('')
   steps.push({
     id: 'server', title: `install the server on ${m.name}`, detail: mac
-      ? `as you, without sudo: Postgres 17 with Homebrew (about 80 MB) unless this Mac runs it already, database \`learner\`, settings, keys and the release in ${ETC}, and the launchd agents app.learner.server.api and app.learner.server.worker, which start at each login. Left out on a Mac: ${components.map((c) => c.name).join(', ')}`
-      : `as root: database \`learner\`, /etc/learner, /opt/learner, units learner-api and learner-worker, the admin's key${components.filter((c) => !leftOut(f).includes(partId(c))).map((c) => `; ${c.name} (${c.cost})`).join('')}`,
+      ? `as you, without sudo: Postgres 17 with Homebrew (about 80 MB) unless this Mac runs it already, database \`learner\`, settings, keys and the release in ${ETC}, and launchd agents (app.learner.server.*) that start at each login${chosen}${notOnMac.map((c) => `. ${c.name} cannot be installed on a Mac; missing without it: ${c.without}`).join('')}`
+      : `as root: database \`learner\`, /etc/learner, /opt/learner, units learner-api and learner-worker, the admin's key${chosen}`,
     ok: () => {
       if (!has('installed')) return false
       const cmd = m.on([...m.root, installed(), 'server', ...args, '--check'], true)
@@ -452,7 +453,7 @@ function choices(f: Flags | undefined) {
   return {
     needs, base, grading: GRADING,
     parts: parts.map((c) => ({ id: partId(c), name: c.name, cost: c.cost, needs: c.needs, without: c.without, state: stateOf(partId(c)) })),
-    unavailable: base ? components.filter((c) => !parts.includes(c)).map((c) => ({ id: partId(c), name: c.name, without: c.without })) : [],
+    unavailable: base ? linuxComponents.filter((c) => !parts.some((p) => partId(p) === partId(c))).map((c) => ({ id: partId(c), name: c.name, without: c.without })) : [],
   }
 }
 

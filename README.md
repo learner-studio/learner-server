@@ -100,10 +100,11 @@ what differs, and a newer checkout upgrades the server.
   package is reported with the command that installs it, not installed for you. It
   runs the standalone build from `/opt/learner`, with settings in `/etc/learner`.
 - **The server on a Mac** (`--server local`, Apple silicon) runs as you, without sudo, while you are
-  logged in: two launchd agents, with everything they have in `~/Library/Application Support/Learner`.
-  Postgres 17 comes from Homebrew if the Mac has none. Hindsight is left out there.
-- **Hindsight comes with it on Linux**: the local vector store behind the semantic index,
-  as the unit `learner-hindsight` on 127.0.0.1:18925. The installer builds its
+  logged in: launchd agents, with everything they have in `~/Library/Application Support/Learner`.
+  Postgres 17 comes from Homebrew if the Mac has none. Hindsight is set up there too, on the same
+  port: its installer fetches uv, and compiles pgvector if that Postgres has none.
+- **Hindsight comes with it**: the local vector store behind the semantic index,
+  on Linux as the unit `learner-hindsight` on 127.0.0.1:18925. The installer builds its
   runtime on the server with [uv](https://docs.astral.sh/uv/) and fetches its
   130 MB embedding model then, not at first use; it runs offline afterwards. It
   takes 2.1 GB of disk and 0.6 GB of memory, needs 3 GB free to build, and keeps
