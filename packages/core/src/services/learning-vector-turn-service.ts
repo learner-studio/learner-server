@@ -1,7 +1,4 @@
-import { Pool } from 'pg'
-import { helperScript } from '../lib/repo-root.js'
-import { hindsightDatabaseUrl, hindsightHfHome, hindsightPython } from '../lib/learning/hindsight-database.js'
-import { spawn } from 'node:child_process'
+import { EMBEDDING_MODEL, embedPassages } from '../lib/learning/embedding.js'
 import { sql, type Kysely } from 'kysely'
 import type { DB } from '../db/db.types.js'
 import type { LearningConceptAssessmentService } from './learning-concept-assessment.js'
@@ -13,7 +10,7 @@ import { GRADUAL_ASSESSMENT_REVISION } from '../lib/learning/learning-gradual-as
 import { coldChainPrior, coldPassResult, mergeIncrementalAssessment } from '../lib/learning/learning-incremental-assessment.js'
 import { LIVE_INCREMENTAL_VARIANT, isCurrentAssessmentRevision } from '../lib/learning/learning-live-incremental-variant.js'
 import { VectorTurnConfig, reconstructVectorTurns, selectVectorTurns, selectUnseenVectorTurns, coldVectorParts, extendVectorCoverage, publishedVectorCoverage, partitionVectorTurns, assertVectorPromptBudget, vectorRunMetadata, type VectorConfig, type VectorMessage, type VectorTurn, type VectorUserIdentity } from '../lib/learning/learning-vector-turns.js'
-import { metaDbQuery } from '../lib/db-metadata/_shared.js'
+import { metaDbQuery, metaDbWithClient, type MetaPgQueryFn } from '../lib/db-metadata/_shared.js'
 import { remainingVectorBatches, nativeTurnAnchors, type NativeLinkRow } from '../lib/learning/learning-vector-turns.js'
 import { LIVE_COLD_SLICES } from '../lib/learning/learning-vector-turn-schemas.js'
 import { SOURCE_COLUMNS, vectorPartInput, type SourceRef } from '../lib/learning/learning-vector-part-input.js'
@@ -56,19 +53,11 @@ export class LearningVectorTurnService {
     const row=await this.row(runId,userId)
     if(JSON.stringify(row.config)!==JSON.stringify(config) && assessmentHash(VectorTurnConfig.parse(row.config))!==assessmentHash(config)) throw new Error('Run ID reused with different configuration')
   }
-  async embeddings(texts:string[]):Promise<number[][]> {
-    const child=spawn(hindsightPython(),[helperScript('scripts/hindsight/learning-vector-query-embeddings.py')],{
-      env:{...process.env,HF_HOME:hindsightHfHome(),HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',OMP_NUM_THREADS:'8',MKL_NUM_THREADS:'8',TOKENIZERS_PARALLELISM:'false'},stdio:['pipe','pipe','pipe']})
-    let output='';let error=''
-    child.stdout.on('data',c=>{output+=c});child.stderr.on('data',c=>{error+=c})
-    const timer=setTimeout(()=>child.kill('SIGKILL'),180000)
-    child.stdin.end(JSON.stringify(texts))
-    try { await new Promise<void>((resolve,reject)=>{child.on('error',reject);child.on('close',code=>code===0?resolve():reject(new Error(`Local query embedding failed: ${error.slice(-500)}`)))}) }
-    finally { clearTimeout(timer) }
-    const result=JSON.parse(output) as number[][]
-    if(result.length!==texts.length || result.some(v=>v.length!==384||v.some(n=>!Number.isFinite(n)))) throw new Error('Query embedding shape mismatch')
-    return result
-  }
+  /**
+   * Concept text and topic labels as plain BGE vectors, the form the stored chunks have. Not `embedQueries`: the
+   * threshold and the topic-merge cosine were tuned without BGE's query instruction, which shifts every score.
+   */
+  embeddings(texts:string[]):Promise<number[][]> { return embedPassages(texts) }
   async prepare(runId:string) {
     const row=await this.row(runId)
     if(row.snapshot) {
@@ -171,30 +160,24 @@ export class LearningVectorTurnService {
     if(row.config.incremental||row.config.selection!=='relevant')
       for(const route of [...await textRoutes(metaDbQuery,concepts.map(c=>({id:c.conceptId,title:c.title}))),...await tagRoutes(metaDbQuery,row.user_id,conceptIds)])
         if(messages.has(route.message_id)) routed.set(route.concept_id,[...(routed.get(route.concept_id)??[]),route.message_id])
-    // This connection is used solely for a fixed SELECT against the dedicated bank.
-    // Native Hindsight uses peer-authenticated Unix sockets. Reuse the existing
-    // app role, granted SELECT only on our canonical-bank integration view.
-    if(process.env.LEARNING_VECTOR_TURNS_READ_VIEW_ENABLED!=='true') throw new Error('Native read-only integration view is not enabled')
-    const connection=new URL(hindsightDatabaseUrl())
-    const pool=new Pool({connectionString:connection.toString(),max:1,options:'-c default_transaction_read_only=on -c search_path=public'})
     const selections:Selection[]=[]
     let unverifiedChunkIds:string[]=[]
-    try {
-      await pool.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
-      const indexed=(await pool.query<{document_id:string}>(`SELECT DISTINCT document_id FROM public.learner_learning_vectors`)).rows
-      const searchable=new Set(indexed.map(item=>item.document_id))
+    // One snapshot for the coverage read and every concept's scoring.
+    await metaDbWithClient(async client=>{
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
+      try {
+      const indexed=(await client.query<{chunk_id:string}>('SELECT chunk_id FROM learning_semantic_vectors WHERE model=$1',[EMBEDDING_MODEL])).rows
+      const searchable=new Set(indexed.map(item=>item.chunk_id))
       // A few vectorless chunks are recorded and excluded (they cannot score against any concept anyway); only a
       // bank-wide gap refuses. Until 2026-11-11 one such chunk anywhere refused every concept's pass.
       unverifiedChunkIds=partitionUnverifiedChunks(frozen.chunks,searchable).unverified
       for(const [index,concept] of concepts.entries()) {
         // MATERIALIZED scoring prevents ANN top-K truncation. No rank/limit in all mode.
-        const hits=(await pool.query<{document_id:string;score:number}>(`WITH scored AS MATERIALIZED (
-          SELECT document_id,1-(embedding <=> $1::vector) AS score FROM public.learner_learning_vectors)
-          SELECT document_id,MAX(score) AS score FROM scored WHERE score >= $2 GROUP BY document_id`,[JSON.stringify(vectors[index]),row.config.threshold])).rows
-        const eligible=[...new Map(hits.filter(h=>chunkMap.has(h.document_id)).map(h=>[h.document_id,h])).values()]
-        const matchingIds=new Set([...eligible.map(h=>chunkMap.get(h.document_id)!),...(routed.get(concept.conceptId)??[])])
+        const hits=await scoreSemanticVectors((text,params)=>client.query(text,params),vectors[index]!,row.config.threshold)
+        const eligible=hits.filter(h=>chunkMap.has(h.chunk_id))
+        const matchingIds=new Set([...eligible.map(h=>chunkMap.get(h.chunk_id)!),...(routed.get(concept.conceptId)??[])])
         const scores=new Map<string,number>()
-        for(const hit of eligible) {const id=chunkMap.get(hit.document_id)!;scores.set(id,Math.max(scores.get(id)??-Infinity,hit.score))}
+        for(const hit of eligible) {const id=chunkMap.get(hit.chunk_id)!;scores.set(id,Math.max(scores.get(id)??-Infinity,hit.score))}
         // Incremental passes chain from the published estimate, so only its unseen turns are graded;
         // with nothing unseen there are no parts and no model call.
         const covered=coverage.get(concept.conceptId)??new Set<string>()
@@ -212,8 +195,8 @@ export class LearningVectorTurnService {
             // Matching turns the estimate already reflects: the v6 prompt's read-only context, never evidence.
             context:turns.filter(t=>t.linkage==='explicit'&&t.messageIds.some(id=>matchingIds.has(id))&&!selected.some(s=>s.id===t.id))}:{})})
       }
-      await pool.query('COMMIT')
-    } finally {await pool.end()}
+      } finally {await client.query('COMMIT')}
+    })
     const work=selections.map(s=>s.parts.map((_,part)=>({conceptId:s.concept.conceptId,part})))
     // Round-robin parts preserve per-concept chronology and cap simultaneous model calls.
     const batches:Snapshot['batches']=[]
@@ -401,6 +384,16 @@ export class LearningVectorTurnService {
     const liveIds=new Set(live.map(item=>item.conceptId))
     return {experimentId:row.runId,assessments:[...assessments.filter(item=>!liveIds.has(item.conceptId)),...live]}
   }
+}
+
+/**
+ * Every stored chunk vector whose cosine to `vector` reaches `threshold`. Scoring is materialised and has no order or
+ * limit, so an approximate index can never truncate the result to its top K.
+ */
+export async function scoreSemanticVectors(query:MetaPgQueryFn,vector:number[],threshold:number) {
+  return (await query<{chunk_id:string;score:number}>(`WITH scored AS MATERIALIZED (
+    SELECT chunk_id,1-(embedding <=> $1::vector) AS score FROM learning_semantic_vectors WHERE model=$3)
+    SELECT chunk_id,score FROM scored WHERE score >= $2`,[JSON.stringify(vector),threshold,EMBEDDING_MODEL])).rows
 }
 
 /** More vectorless indexed chunks than this is an incomplete bank, not a stray content-free chunk. */

@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
-import { hindsightDatabaseUrl } from './hindsight-database.js'
-import { Pool } from 'pg'
+import { EMBEDDING_DIMENSIONS, EMBEDDING_MODEL } from './embedding.js'
 import { z } from 'zod'
 import { metaDbQuery as q, metaDbQuery as defaultQuery, type MetaPgQueryFn } from '../db-metadata/_shared.js'
 import { createLearningCoalescer } from './learning-archive-coordinator.js'
@@ -97,24 +96,19 @@ export async function readmitReactiveTargets(userId:string,requestId:string,curr
   return {concepts:scope.length,targetsCreated}
 }
 
-type Hit={document_id:string;concept_id:string;score:number}
-/** The read-only Hindsight view routing needs, injectable so tests can stand in for the bank. */
+type Hit={chunk_id:string;concept_id:string;score:number}
+/** The stored chunk vectors routing reads, injectable so tests can stand in for them. */
 export type ReactiveVectorView={
   present(chunkIds:readonly string[]):Promise<Set<string>>
   hits(concepts:Array<{id:string;vector:number[]}>,chunkIds:readonly string[],threshold:number):Promise<Hit[]>
 }
-function hindsightReactiveView():ReactiveVectorView {
-  const withPool=async<T>(fn:(pool:Pool)=>Promise<T>)=>{
-    if(process.env.LEARNING_VECTOR_TURNS_READ_VIEW_ENABLED!=='true') throw new Error('Vector integration read view disabled')
-    const pool=new Pool({connectionString:new URL(hindsightDatabaseUrl()).toString(),max:1,options:'-c default_transaction_read_only=on'})
-    try {return await fn(pool)} finally {await pool.end()}
-  }
+export function reactiveVectorView(query:MetaPgQueryFn):ReactiveVectorView {
   return {
-    present:ids=>ids.length?withPool(async pool=>new Set((await pool.query<{document_id:string}>('SELECT DISTINCT document_id FROM public.learner_learning_vectors WHERE document_id=ANY($1::text[])',[[...ids]])).rows.map(x=>x.document_id))):Promise.resolve(new Set()),
-    hits:(concepts,ids,threshold)=>ids.length?withPool(async pool=>(await pool.query<Hit>(`WITH concepts AS (SELECT id,vector::text::vector AS embedding FROM jsonb_to_recordset($1::text::jsonb) AS c(id text,vector jsonb))
-      SELECT v.document_id,c.id AS concept_id,MAX(1-(v.embedding <=> c.embedding)) AS score
-      FROM public.learner_learning_vectors v CROSS JOIN concepts c WHERE v.document_id=ANY($2::text[])
-      AND 1-(v.embedding <=> c.embedding)>=$3 GROUP BY v.document_id,c.id`,[JSON.stringify(concepts),[...ids],threshold])).rows):Promise.resolve([]),
+    present:async ids=>new Set(ids.length?(await query<{chunk_id:string}>('SELECT chunk_id FROM learning_semantic_vectors WHERE chunk_id=ANY($1::text[]) AND model=$2',[[...ids],EMBEDDING_MODEL])).rows.map(x=>x.chunk_id):[]),
+    hits:async(concepts,ids,threshold)=>ids.length?(await query<Hit>(`WITH concepts AS (SELECT id,vector::text::vector AS embedding FROM jsonb_to_recordset($1::text::jsonb) AS c(id text,vector jsonb))
+      SELECT v.chunk_id,c.id AS concept_id,1-(v.embedding <=> c.embedding) AS score
+      FROM learning_semantic_vectors v CROSS JOIN concepts c WHERE v.chunk_id=ANY($2::text[]) AND v.model=$4
+      AND 1-(v.embedding <=> c.embedding)>=$3`,[JSON.stringify(concepts),[...ids],threshold,EMBEDDING_MODEL])).rows:[],
   }
 }
 
@@ -140,7 +134,7 @@ type RouteDeps={query?:MetaPgQueryFn;view?:ReactiveVectorView;userId?:string}
  */
 export async function routeReactive(vectors:LearningVectorTurnService,curricula:LearningCurriculumStore,deps:RouteDeps={}) {
   const q=deps.query??defaultQuery
-  const view=deps.view??hindsightReactiveView()
+  const view=deps.view??reactiveVectorView(q)
   const settings=(await q<Settings>('SELECT * FROM learning_reactive_settings WHERE enabled AND ($1::text IS NULL OR user_id=$1) ORDER BY user_id',[deps.userId??null])).rows
   let messages=0,concepts=0,held=0,exhausted=0
   for(const setting of settings) {
@@ -155,7 +149,7 @@ export async function routeReactive(vectors:LearningVectorTurnService,curricula:
     const allIds=new Set(graphs.flatMap(g=>g.concepts.map(c=>c.id)))
     if(setting.config.conceptIds?.some(id=>!allIds.has(id))) throw new Error('Configured reactive concept no longer exists')
     const catalog=[...new Set(setting.config.conceptIds??allIds)].map(id=>conceptFromGraphs(graphs,id))
-    const embeddingRevision=assessmentHash({catalog,model:'BAAI/bge-small-en-v1.5:384'})
+    const embeddingRevision=assessmentHash({catalog,model:`${EMBEDDING_MODEL}:${EMBEDDING_DIMENSIONS}`})
     let encoded=(await q<{concepts:Array<{id:string;vector:number[]}>}>('SELECT concepts FROM learning_reactive_embeddings WHERE revision=$1',[embeddingRevision])).rows[0]?.concepts
     if(!encoded) {
       const values=await vectors.embeddings(catalog.map(c=>`${c.title}\n${c.description}`))
@@ -189,7 +183,7 @@ export async function routeReactive(vectors:LearningVectorTurnService,curricula:
         held++;if(hold && hold.next_attempt_at===null) exhausted++
         continue
       }
-      const matches=[...new Set([...hits.filter(h=>owners.get(h.document_id)===message.message_id).map(h=>h.concept_id),...titled.filter(t=>t.message_id===message.message_id).map(t=>t.concept_id)])]
+      const matches=[...new Set([...hits.filter(h=>owners.get(h.chunk_id)===message.message_id).map(h=>h.concept_id),...titled.filter(t=>t.message_id===message.message_id).map(t=>t.concept_id)])]
       for(const conceptId of matches) {
         const sessionId=reactiveIdentity(setting.user_id,conceptId)
         await q('INSERT INTO learning_reactive_targets(user_id,session_id,concept_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[setting.user_id,sessionId,conceptId])
