@@ -4,6 +4,8 @@ import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
 import { LearnerShell } from './components/shell'
+import { inApp } from './lib/setup'
+import { SetupGate } from './pages/app/Setup'
 import LearnerHomePage from './pages/Home'
 import LearnerOsmosisPage from './pages/Osmosis'
 import LearnerProgressPage from './pages/Progress'
@@ -15,7 +17,7 @@ const page = (load: () => Promise<{ default: () => React.JSX.Element }>) => asyn
 const router = createBrowserRouter([
   { path: '/', element: <Navigate to="/learner" replace /> },
   {
-    path: '/learner', element: <LearnerShell />,
+    path: '/learner', element: inApp ? <SetupGate><LearnerShell /></SetupGate> : <LearnerShell />,
     children: [
       { index: true, element: <LearnerHomePage /> },
       { path: 'osmosis', lazy: page(() => import('./pages/learning/LearningPage')) },
