@@ -209,7 +209,7 @@ async function source(f: Flags, target: Target): Promise<Source> {
   }
   if (COMPILED) {
     const { fetchRelease, RELEASE_VERSION } = await import('./fetch-release.js')
-    const from: Source = { version: RELEASE_VERSION, dir: '', get: { title: 'download the server', detail: `release ${RELEASE_VERSION} for ${target.slice(4)}, about 130 MB, checked against its published checksum`, run: async () => { from.dir = await fetchRelease(target) } } }
+    const from: Source = { version: RELEASE_VERSION, dir: '', get: { title: 'download the server', detail: `release ${RELEASE_VERSION} for ${target.slice(4)}, about 160 MB, checked against its published checksum`, run: async () => { from.dir = await fetchRelease(target) } } }
     return from
   }
   const version = sourceVersion(), dir = releaseDir(target)
@@ -237,7 +237,7 @@ async function serverSteps(f: Flags, m: Machine): Promise<PlanStep[]> {
     run: async () => { await from.get!.run() },
   })
   if (f.server === 'ssh') steps.push({
-    id: 'copy', title: `copy it to ${m.name}`, detail: `into ~/.cache/learner there, about 130 MB, removed after the install`,
+    id: 'copy', title: `copy it to ${m.name}`, detail: `into ~/.cache/learner there, about 160 MB, removed after the install`,
     ok: () => has('installed') || has('staged'),
     run: async () => {
       const [to, tmp] = [shellQuote(there()), shellQuote(`${there()}.tmp`)]
@@ -447,7 +447,7 @@ function basis(f: Flags | undefined): { needs: string[]; base: { name: string; c
   const name = 'API, worker and web app', linux = ['Linux with systemd, on x86_64 or aarch64', 'root, or sudo without a password', 'Postgres 17 with pgvector']
   if (f?.server === 'existing') return { needs: ['its URL'], base: null }
   if (f?.server === 'local' && MAC) return { needs: ['Apple silicon', 'Homebrew, or a Postgres 17 that runs'], base: { name: `${name}, with Postgres 17 from Homebrew if there is none`, cost: 'about 120 MB to download, and 80 MB more for Postgres' } }
-  const base = { name, cost: 'about 130 MB to download and 280 MB of disk' }
+  const base = { name, cost: 'about 160 MB to download and 350 MB of disk' }
   if (f?.server === 'local') return { needs: linux, base }
   if (f?.server === 'ssh') return { needs: ['SSH access with your own key', ...linux, 'a URL where this machine reaches the server, for its feedback and sessions'], base }
   return { needs: [], base: null }
