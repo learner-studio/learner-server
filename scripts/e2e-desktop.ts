@@ -379,7 +379,7 @@ async function main() {
   log(`setup: built ${BIN} (${((Date.now() - t) / 1000).toFixed(0)} s)`)
 
   t = Date.now()
-  docker('run', '-d', '--rm', '--name', PG, '-e', 'POSTGRES_USER=learner', '-e', 'POSTGRES_PASSWORD=learner', '-e', 'POSTGRES_DB=learner_e2e', '-p', '127.0.0.1::5432', 'postgres:17')
+  docker('run', '-d', '--rm', '--name', PG, '-e', 'POSTGRES_USER=learner', '-e', 'POSTGRES_PASSWORD=learner', '-e', 'POSTGRES_DB=learner_e2e', '-p', '127.0.0.1::5432', 'pgvector/pgvector:pg17')
   const dbUrl = `postgres://learner:learner@127.0.0.1:${docker('port', PG, '5432').split('\n')[0]!.split(':').at(-1)}/learner_e2e`
   await until('postgres', 60_000, () => spawnSync('docker', ['exec', PG, 'psql', '-h', '127.0.0.1', '-U', 'learner', '-d', 'learner_e2e', '-c', 'select 1']).status === 0)
   await migrate(dbUrl)

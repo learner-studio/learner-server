@@ -1381,6 +1381,16 @@ export const tables = defineTables({
       { columns: ['messageId', 'ordinal'], name: 'learning_semantic_index_chunks_message_id_ordinal_key' },
     ],
   },
+  // declareOnly: embedding vector(384) has no declared type
+  learningSemanticVectors: {
+    declareOnly: true,
+    columns: {
+      chunkId: {},
+      embedding: {},
+      model: {},
+      embeddedAt: {},
+    },
+  },
   learningSemanticIndexRuns: {
     columns: {
       runId: { primaryKey: true, type: 'uuid', required: true },
