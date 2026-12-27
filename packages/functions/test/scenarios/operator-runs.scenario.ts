@@ -1,6 +1,6 @@
 /**
  * An operator's background runs, started over the API and read back over it. Replaces the in-process owner tests
- * (lossless-archive-owner, reactive-recovery-owner and run-owner's probe case): what those read off the run row (its
+ * (lossless-archive-owner and reactive-recovery-owner; run-owner's probe case is worker-crash.scenario.ts): what those read off the run row (its
  * wire type and owner) protects who may read the run afterwards, so that is what is asserted here.
  */
 import { pikkuFeature, pikkuScenario } from '#pikku/scenarios'
@@ -9,15 +9,10 @@ const NEEDS = 'needs the operator and otherOperator virtual users: run it with `
 
 export const sharedRunsScenario = pikkuScenario({
   title: 'A run with no owner is any operator\'s',
-  description: 'The worker probe (no owner) and the lossless archive sweep are read by every admin; a repeated recovery request answers its first run.',
+  description: 'The lossless archive sweep is read by every admin (the worker probe: worker-crash.scenario.ts); a repeated recovery request answers its first run.',
   tags: ['runs'],
   func: async (_services, _data, { scenario, virtualUsers }) => {
     if (!virtualUsers?.operator || !virtualUsers.otherOperator) throw new Error(`sharedRunsScenario ${NEEDS}`)
-    // The omitted delay is the 5 s one: the probe sleeps, then completes.
-    const probe = await scenario.do('starts a worker probe', 'startLearningWorkerProbe', {}, { virtualUser: virtualUsers.operator })
-    await scenario.expectEventually('another operator sees the probe complete', 'getLearningWorkerProbe', { runId: probe.runId },
-      (r) => r.status === 'completed', { virtualUser: virtualUsers.otherOperator, within: '2m' })
-
     const archive = await scenario.do('starts a lossless archive backfill', 'startLearningLosslessArchiveSweep', {}, { virtualUser: virtualUsers.operator })
     await scenario.expectEventually('another operator sees the backfill finish', 'getLearningLosslessArchiveSweep', { runId: archive.runId },
       (r) => r.status === 'completed', { virtualUser: virtualUsers.otherOperator, within: '2m' })
@@ -26,7 +21,7 @@ export const sharedRunsScenario = pikkuScenario({
     const first = await scenario.do('asks for a reactive grading recovery', 'recoverLearningReactiveGrading', { requestId: request.id }, { virtualUser: virtualUsers.operator })
     const again = await scenario.do('asks again with the same request id', 'recoverLearningReactiveGrading', { requestId: request.id }, { virtualUser: virtualUsers.operator })
     await scenario.then('the repeat answers the first run instead of starting a second', 'answersTheSameRun', { first, again })
-    return { probe: probe.runId, archive: archive.runId, recovery: first.workflowRunId }
+    return { archive: archive.runId, recovery: first.workflowRunId }
   },
 })
 
