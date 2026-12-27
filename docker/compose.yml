@@ -7,8 +7,8 @@
 #   open http://127.0.0.1:3048
 #   docker compose -f docker/compose.yml down -v                                    stop, delete all data
 #
-# Off, because they need outside services or keys: schedules, LLM-backed assessment, GrowthBook, Hindsight,
-# Langfuse, Google sign-in.
+# Off, because they need outside services or keys: schedules, LLM-backed assessment, GrowthBook, the semantic index
+# (the image has no embedding model), Langfuse, Google sign-in.
 name: learner-test
 
 x-learner: &learner
