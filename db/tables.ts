@@ -1371,9 +1371,7 @@ export const tables = defineTables({
       tokenCount: { type: 'integer', required: true, max: 480 },
       tokenizerSha256: { type: 'text', required: true },
       contentSha256: { type: 'text', required: true },
-      operationId: { type: 'uuid' },
-      status: { type: 'text', required: true, default: 'pending', enum: ['pending', 'submitted', 'indexed', 'empty', 'error'] },
-      attempts: { type: 'integer', required: true, default: 0 },
+      status: { type: 'text', required: true, default: 'pending', enum: ['pending', 'indexed', 'empty', 'error'] },
       error: { type: 'text' },
       indexedAt: { type: 'timestamptz' },
     },
@@ -1410,17 +1408,6 @@ export const tables = defineTables({
       messageId: { type: 'text', required: true, references: 'learningSemanticIndexMessages.messageId', onDelete: 'noAction' },
     },
     primaryKey: { columns: ['runId', 'messageId'], name: 'learning_semantic_index_members_pkey' },
-  },
-  learningSemanticIndexOperations: {
-    columns: {
-      operationId: { primaryKey: true, type: 'uuid', required: true },
-      chunkIds: { type: 'json', required: true },
-      status: { type: 'text', required: true, default: 'pending' },
-      attempts: { type: 'integer', required: true, default: 0 },
-      error: { type: 'text' },
-      createdAt: { type: 'timestamptz', required: true, default: { now: true } },
-      updatedAt: { type: 'timestamptz', required: true, default: { now: true } },
-    },
   },
   learningSimCalls: {
     columns: {

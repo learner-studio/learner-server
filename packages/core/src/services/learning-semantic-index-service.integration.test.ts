@@ -33,7 +33,7 @@ describe.skipIf(!migrated)('semantic index in Learner\'s own database', () => {
     if (failNext) { failNext = false; throw new Error('model call killed') }
     return texts.map(fakeEmbedding)
   }
-  const service = async () => new LearningSemanticIndexService(await getKysely(), { enabled: true }, { embedPassages: embed, embedQueries: embed })
+  const service = async () => new LearningSemanticIndexService(await getKysely(), { enabled: true }, { embedPassages: embed })
   const turn = async (conversationId: string, message: string, response: string) => {
     const kysely = await getKysely()
     await archivePlaygroundTurn(new LearningLosslessArchiveService(kysely), new LearningExposureService(kysely),

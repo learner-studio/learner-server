@@ -5,7 +5,7 @@
  * fake CLI's paid calls. A run its scenario reads through an owner's RPC belongs to that virtual user (the operators
  * exist once the plain run has signed them in); the rest are synthetic. The runner gives it the server's environment.
  *
- *   bun seed.fixture.ts seed assessment|drift|episode|profile|stability|stall    -> `seeded <JSON>`, the case (Seeded)
+ *   bun seed.fixture.ts seed assessment|drift|episode|index|profile|stability|stall    -> `seeded <JSON>`, the case (Seeded)
  *   bun seed.fixture.ts clean stall                                        -> the stall owners' rows removed
  *   bun seed.fixture.ts check <check> '<Seeded>' <calls> <new worker log>  -> exit 1 with what differs
  */
@@ -22,6 +22,7 @@ import { PROFILE_SESSION, profileCoalescer } from '@learner/core/lib/learning/le
 import { DEFAULT_OUTCOME_EVALUATOR_CONFIG, parseOutcomeSteeringJudgment } from '@learner/core/lib/learning/outcome-steering.js'
 import { conceptFromGraphs } from '@learner/core/services/learning-concept-assessment.js'
 import { attemptDirectory } from '@learner/llm/lib/cli/durable-cli-call.js'
+import { archivePlaygroundTurn } from '@learner/core/lib/learning/learning-playground-archive.js'
 import { admitClosedConversations, buildEpisode, episodeCoalescer, selectSteeringPanel } from '@learner/core/lib/learning/learning-episodes.js'
 import { purgeDriftFixtures, seedDriftReading } from '../fixtures/drift-seed.js'
 import { seedConversation, steeringAnswer } from '../fixtures/episode-seed.js'
@@ -86,6 +87,13 @@ if (mode === 'seed') {
       const week = addWeeks('2000-01-03', Math.floor(Math.random() * 5000))
       const key = `drift:${user}:0:${week}`
       return { runs: { grading: (await workflowService.startWorkflow('learningDriftPanelWorkflow', { week }, { type: 'internal' }, rpc)).runId }, fake: { name: user, answer }, key, wrapperPid: join(attemptFiles(key), 'call-1', 'wrapper.pid') }
+    }
+    if (name === 'index') {
+      // One conversation of two turns in the archive, and the index run that embeds its four messages, started as startLearningIndex starts it.
+      const conversationId = randomUUID(), userId = `scenario-index-${conversationId}`
+      for (const n of [1, 2]) await archivePlaygroundTurn(services.learningLosslessArchiveService!, services.learningExposureService, { requestId: randomUUID(), conversationId, userId,
+        provider: 'codex', message: `Scenario question ${n} about tide tables.`, response: `Scenario answer ${n} about tide tables.`, receivedAt: new Date().toISOString() })
+      return { runs: { index: (await workflowService.startWorkflow('learningSemanticIndexWorkflow', {}, { type: 'internal' }, rpc)).runId, conversation: conversationId } }
     }
     if (name === 'episode') {
       // One closed two-exchange conversation, admitted for the operator (who reads its pass) as the index workflow's last
@@ -196,6 +204,10 @@ const generations = async () => {
 }
 
 const checks: Record<string, () => Promise<void>> = {
+  // The embed step ran again on the new worker: every chunk of the seeded conversation is indexed and has exactly one vector.
+  index: async () => deepStrictEqual((await q(`SELECT c.status,(SELECT count(*)::int FROM learning_semantic_vectors v WHERE v.chunk_id=c.chunk_id) AS vectors
+    FROM learning_semantic_index_chunks c JOIN learning_semantic_index_messages m USING(message_id) WHERE m.conversation_id=$1`, [seeded.runs.conversation])).rows,
+    Array.from({ length: 4 }, () => ({ status: 'indexed', vectors: 1 }))),
   // SIGKILL to the worker mid main call: the new worker adopts the detached call. Main (once) + replicate 2.
   adopt: async () => {
     deepStrictEqual(await outcome(), { ...graded, reclaims: ['takeover assessment'] })
