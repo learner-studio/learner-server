@@ -1,7 +1,6 @@
-// learner-desktop for Linux (Tauri), paired with a real learner-server through Better Auth's device authorization, and
+// The Learner app (apps/app, Tauri), paired with a real learner-server through Better Auth's device authorization, and
 // driven headless: `bun run e2e:desktop`. Prints checks 1-9, each PASS or FAIL, and exits 0 only if every one passes.
 //
-//   LEARNER_DESKTOP_DIR=/path/to/learner-desktop   (default: the ALL-229 worktree) whose linux/ app is built here
 //   LEARNER_PORT=3029                              the API's port; nginx, the recorder and tauri-driver take the next ones
 //
 // The server is the real thing, started as the SHIPPED units start it (deploy/systemd/learner-{api,worker}.service:
@@ -11,7 +10,7 @@
 // server's own secret instead of through Google. The remote configuration runs the SHIPPED
 // deploy/nginx/learner-api.conf in a throwaway nginx.
 // Every assertion goes through the server's API or the app's UI (WebDriver through tauri-driver, under Xvfb, with a
-// throwaway D-Bus session and Secret Service: linux/scripts/headless.sh); seeding goes through createTestDevice and
+// throwaway D-Bus session and Secret Service: apps/app/scripts/headless.sh); seeding goes through createTestDevice and
 // seedMasteryGain. The app's own `learner-desktop key <id>` reads a device key back, to call the API as that device.
 // No key, token or code is printed.
 import { spawn, spawnSync } from 'node:child_process'
@@ -26,10 +25,10 @@ import { createAuth } from '../packages/functions/src/auth.js'
 import { migrate } from './migrate.js'
 import { ROOT, killOnInterrupt, launch, launched, sleep, stop, until } from './stack.js'
 
-const DESKTOP = process.env.LEARNER_DESKTOP_DIR ?? '/root/learner-desktop/.claude/worktrees/all-229-linux-tauri'
-const TAURI = join(DESKTOP, 'linux/src-tauri')
+const DESKTOP = join(ROOT, 'apps/app')
+const TAURI = join(DESKTOP, 'src-tauri')
 const BIN = join(TAURI, 'target/release/learner-desktop')
-const HEADLESS = join(DESKTOP, 'linux/scripts/headless.sh')
+const HEADLESS = join(DESKTOP, 'scripts/headless.sh')
 const PORT = Number(process.env.LEARNER_PORT ?? 3029)
 const [NGINX_PORT, RECORDER_PORT, DRIVER_PORT, NATIVE_PORT] = [PORT + 1, PORT + 2, PORT + 3, PORT + 4]
 const BASE = `http://127.0.0.1:${PORT}`

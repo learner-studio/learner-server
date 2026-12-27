@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Learner Desktop</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <span id="health" data-state="red"></span>
+    <span id="health-reason"></span>
+  </header>
+
+  <section>
+    <h2>Pairing</h2>
+    <label>Server <input id="server-url" type="url" autocomplete="off"></label>
+    <label>Device id <input id="client-id" autocomplete="off"></label>
+    <button id="pair-start">Pair</button>
+    <p id="pair-status" data-state="idle"></p>
+    <p id="pair-message"></p>
+    <p class="code">Code: <strong id="user-code"></strong> <a id="verify-link" target="_blank" rel="noreferrer"></a></p>
+  </section>
+
+  <section>
+    <h2>Mastery</h2>
+    <p id="baseline"></p>
+    <ul id="notifications"></ul>
+  </section>
+
+  <section>
+    <h2>Server link</h2>
+    <p id="heartbeat" data-count="0"></p>
+    <p id="moved"></p>
+    <p id="uploads" data-sent="0"></p>
+    <p id="hook"></p>
+  </section>
+  <script src="app.js"></script>
+</body>
+</html>
