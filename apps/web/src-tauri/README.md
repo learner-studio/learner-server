@@ -68,7 +68,7 @@ The pages are `apps/web/src/pages/app/Setup.tsx`, shown in the app only. One cho
   - `--json --dry-run <flags>`: the review. One JSON object: `{"ok":true,"steps":[{"id","title","detail"}],"notes":[]}`
     or `{"ok":false,"problem"}`. Both have `"parts":[{"id","name","cost","without"}]`: the optional parts
     that server can have. The details screen asks for them with only `--server`, and shows each as a
-    switch, on by default; one that is off is passed as `--without-<id>`.
+    switch, on by default; one that is off is passed as `--without-<id>`, and with `--json` the others count as asked for.
   - `--json --yes <flags>`: the install. One JSON object per line: `{"event":"step","id","state":"start|done|failed","message"}`,
     `{"event":"log","line"}`, and last `{"event":"result","ok","serverUrl","problem"}`.
   - `--approve-code CODE <flags>`: approves this app's own code on the server it installed. Exit 0, or
