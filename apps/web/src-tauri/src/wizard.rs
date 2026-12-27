@@ -613,7 +613,7 @@ mod tests {
 
     #[test]
     fn the_coaching_choice_is_applied_once_when_paired() {
-        std::env::set_var("LEARNER_NATIVE_BIN", "/bin/true");
+        std::env::set_var("LEARNER_NATIVE_BIN", "/bin/sh"); // any program there is: only the choice is tested
         let dir = tempfile::tempdir().unwrap();
         let store = crate::store::Store::at(dir.path().into());
         native::start(store.clone());
