@@ -1463,6 +1463,17 @@ export const tables = defineTables({
     },
     primaryKey: { columns: ['runId', 'learnerId', 'session', 'seq', 'role'], name: 'learning_sim_messages_pkey' },
   },
+  learningTopicCandidates: {
+    columns: {
+      userId: { type: 'text', required: true },
+      label: { type: 'text', required: true },
+      labels: { type: 'json', required: true },
+      mentions: { type: 'integer', required: true },
+      lastSeenAt: { type: 'timestamptz', required: true },
+      updatedAt: { type: 'timestamptz', required: true, default: { now: true } },
+    },
+    primaryKey: { columns: ['userId', 'label'], name: 'learning_topic_candidates_pkey' },
+  },
   learningTranscriptArchiveCheckpoints: {
     columns: {
       sourcePath: { primaryKey: true, type: 'text', required: true },

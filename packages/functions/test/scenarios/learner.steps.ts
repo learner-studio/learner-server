@@ -163,6 +163,38 @@ export const endedAs = pikkuScenarioStep<{ run: RunState; status: string; output
   },
 })
 
+const TOPIC = 'Scenario tide tables'
+type Topics = { candidates: { label: string; mentions: number }[] }
+
+/** A turn that matches no concept and names the one topic the scenarios use; what its candidate must then count. */
+export const namesAnUncataloguedTopic = pikkuScenarioStep<{}, { label: string; mentions: number }>({
+  name: 'namesAnUncataloguedTopic',
+  description: 'submits a turn about a topic outside the catalog, naming it as uncatalogued',
+  template: 'a turn names a topic outside the catalog',
+  virtualUser: true,
+  default: async (_services, _data, { virtualUser }) => {
+    const before = (await virtualUser.invoke('listLearningTopicCandidates', {}) as Topics).candidates.find((c) => c.label === TOPIC)?.mentions ?? 0
+    const { catalogVersion } = await virtualUser.invoke('getLearningFeedbackCatalog', {})
+    const ids = { sessionId: `scenario-topic-${crypto.randomUUID()}`, turnId: crypto.randomUUID() }
+    await virtualUser.invoke('beginLearningFeedbackTurn', { ...ids, message: 'Please help me read tide tables for this passage.', foundationFirst: true })
+    await virtualUser.invoke('submitLearningTurnFeedback', { ...ids, catalogVersion, matches: [], taughtConceptIds: [], uncatalogued: [{ label: TOPIC, quote: 'tide tables' }] } as never)
+    return { label: TOPIC, mentions: before + 1 }
+  },
+})
+
+/** The learner's candidates are that one topic, once, counting every turn that named it. */
+export const seesTheTopicAsOneCandidate = pikkuScenarioStep<{ topic: { label: string; mentions: number } }, { mentions: number }>({
+  name: 'seesTheTopicAsOneCandidate',
+  description: 'the topic becomes exactly one curriculum candidate counting each turn that named it',
+  template: 'the topic is one candidate',
+  virtualUser: true,
+  default: async (_services, { topic }, { virtualUser }) => {
+    const seen = (await virtualUser.invoke('listLearningTopicCandidates', {}) as Topics).candidates
+    if (same(seen.map((c) => [c.label, c.mentions]), [[topic.label, topic.mentions]])) return { mentions: topic.mentions }
+    throw new Error(`candidates ${JSON.stringify(seen)}, expected ${JSON.stringify(topic)}`)
+  },
+})
+
 /** One live turn of the virtual user's own, as their coding agent's hook begins it. */
 export const hasALiveTurn = pikkuScenarioStep<{ message: string }, { sessionId: string; turnId: string }>({
   name: 'hasALiveTurn',

@@ -4,6 +4,7 @@ import { scheduledLearningArchiveAdmission } from '../functions/learning/learnin
 import { scheduledLearningDriftPanel } from '../functions/learning/learning-drift-panel.function.js'
 import { recoverLearningReactiveConsolidation } from '../functions/learning/learning-reactive-consolidation.function.js'
 import { scheduledLearningReactiveStallCheck } from '../functions/learning/learning-reactive-health.function.js'
+import { scheduledLearningUncataloguedTopics } from '../functions/learning/learning-uncatalogued-topics.function.js'
 import { sweepTestDevices } from '../functions/learning/test-devices.function.js'
 import { scheduledLearningExposureDrain } from '../functions/scheduled/learning-exposure.scheduled.js'
 import { scheduledLearningFeedbackTraces } from '../functions/scheduled/learning-feedback-traces.scheduled.js'
@@ -21,3 +22,4 @@ wireScheduler({ name: 'learning-canonical-semantic-index', schedule: '*/2 * * * 
 wireScheduler({ name: 'telemetry-outbox-recovery', schedule: '* * * * *', func: scheduledTelemetryOutboxRecovery })
 wireScheduler({ name: 'learner-test-device-sweep', schedule: '*/5 * * * *', func: sweepTestDevices })
 wireScheduler({ name: 'learning-drift-panel', schedule: '0 4 * * *', func: scheduledLearningDriftPanel })
+wireScheduler({ name: 'learning-uncatalogued-topics', schedule: '0 5 * * *', func: scheduledLearningUncataloguedTopics })

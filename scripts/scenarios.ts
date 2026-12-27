@@ -111,6 +111,8 @@ const CRASHES: Crash[] = [
     const ranOn = Number(/→ \{"before":\{"pid":(\d+)/.exec(out)?.[1])
     return Number.isInteger(ranOn) && !killed.has(ranOn) ? undefined : `the probe reports pid ${ranOn}, a killed worker's`
   }) },
+  // The candidates were replaced and the step not recorded: it runs again and leaves the same one row.
+  { tag: 'crash-topics', victim: 'worker', hold: pausedAfter('writeLearningTopicCandidatesStep') },
   // The purge's first step paused with its deletes committed and unrecorded: the new worker runs it again and removes nothing more.
   { tag: 'crash-purge', victim: 'worker', hold: pausedAfter('purgeUserLiveDataStep') },
   // The run ends compensated only if the new worker ran the handler step the killed one held unrecorded.
