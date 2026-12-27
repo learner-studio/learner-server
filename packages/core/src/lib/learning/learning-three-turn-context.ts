@@ -4,9 +4,6 @@ export const THREE_TURN_CONTEXT_STRATEGY = 'three-turn-retrospective-v1' as cons
 export const THREE_TURN_EXPERIMENT_LABEL = 'three-turn input luna medium vs luna high vs luna extra high' as const
 export const ONE_PAIR_CONTEXT_STRATEGY = 'one-pair-target-response-v1' as const
 export const ONE_PAIR_EXPERIMENT_LABEL = 'one-pair input luna medium matched to three-pair luna medium' as const
-export const SEED_V1_CONTEXT_STRATEGY = 'seed-v1-operator-pairs-v1' as const
-export const SEED_V1_EXPERIMENT_LABEL = 'seed V1 ours vs custom Hindsight Luna high' as const
-export const SEED_V1_EFFECTIVE_CONTEXT_TOKENS = 258_400 as const
 export const THREE_TURN_MAX_BATCH_TOKENS = 400_000 as const
 export const THREE_TURN_ACTIVE_CONTEXT_TOKENS = 272_000 as const
 export const THREE_TURN_NATIVE_SCHEMA_RESERVE_TOKENS = 40_000 as const
@@ -28,11 +25,6 @@ export type ThreeTurnSequence = {
 export type OnePairSequence = {
   strategy: typeof ONE_PAIR_CONTEXT_STRATEGY
   sourceStrategy: typeof THREE_TURN_CONTEXT_STRATEGY
-  messages: [ThreeTurnSequenceMessage, ThreeTurnSequenceMessage]
-}
-
-export type SeedV1PairSequence = {
-  strategy: typeof SEED_V1_CONTEXT_STRATEGY
   messages: [ThreeTurnSequenceMessage, ThreeTurnSequenceMessage]
 }
 
@@ -140,19 +132,6 @@ export function assertThreeTurnSequence(sequence: ThreeTurnSequence): void {
     }
   }
   if (sequence.messages[2]?.authorship !== 'human') throw new Error('Central learner message must have verified human authorship')
-}
-
-export function assertSeedV1PairSequence(sequence: SeedV1PairSequence): void {
-  if (sequence.strategy !== SEED_V1_CONTEXT_STRATEGY || sequence.messages.length !== 2) {
-    throw new Error('Seed V1 context requires exactly one two-message exchange')
-  }
-  const [learner, response] = sequence.messages
-  if (!learner || !response || learner.role !== 'user' || learner.authorship !== 'human' || response.role !== 'assistant') {
-    throw new Error('Seed V1 pair requires a verified human user target followed by an assistant response')
-  }
-  if (learner.provider !== response.provider || learner.threadId !== response.threadId) {
-    throw new Error('Seed V1 pair cannot cross a provider or native thread boundary')
-  }
 }
 
 /** Derive the matched context ablation from a frozen three-exchange window.
