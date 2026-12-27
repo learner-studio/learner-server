@@ -6,10 +6,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { channels } from '../release/channel.ts'
-import { checkBuild, commitFile, need, workflowName } from './build.ts'
+import { checkBuild, commitFile, need, signedImage, workflowName } from './build.ts'
 import { leaks } from './privacy.ts'
 import { checkDataFolder, checkKeyService, hookFile, installedCommit, options, plan } from './rc-refresh.ts'
-import { options as releaseOptions } from './release.ts'
+import { checkTag, options as releaseOptions, withChecksum } from './release.ts'
 import { order, pickIdentity, programs, rights } from './sign.ts'
 
 const folder = mkdtempSync(join(tmpdir(), 'learner-mac-test-'))
@@ -119,11 +119,36 @@ describe('the app from GitHub', () => {
   })
 
   test('is signed from one run, as the release unless --rc says otherwise', () => {
-    expect(releaseOptions(['123'])).toEqual({ id: '123', channel: 'release', dryRun: false })
-    expect(releaseOptions(['123', '--rc', '--dry-run'])).toEqual({ id: '123', channel: 'rc', dryRun: true })
+    expect(releaseOptions(['123'])).toEqual({ id: '123', channel: 'release', dryRun: false, publish: false })
+    expect(releaseOptions(['123', '--rc', '--dry-run'])).toEqual({ id: '123', channel: 'rc', dryRun: true, publish: false })
+    expect(releaseOptions(['123', '--publish']).publish).toBe(true)
+    for (const other of ['--rc', '--dry-run']) expect(() => releaseOptions(['123', '--publish', other])).toThrow('Only a signed release')
     expect(() => releaseOptions(['--rc'])).toThrow('number of one run')
     expect(() => releaseOptions(['123', '456'])).toThrow('number of one run')
     expect(() => releaseOptions(['123', '--notes'])).toThrow('--notes')
+  })
+
+  test('is published only on the commit of the Release’s tag, under the name SHA256SUMS then lists once', () => {
+    const [built, other] = ['a'.repeat(40), 'b'.repeat(40)]
+    expect(() => checkTag('v1.0.1', built, built)).not.toThrow()
+    expect(() => checkTag('v1.0.1', other, built)).toThrow('v1.0.1 is on bbbbbbb, but the app was built from aaaaaaa')
+
+    // A release's manifest says so, or says nothing; a candidate's is refused.
+    const place = mkdtempSync(join(folder, 'release-'))
+    writeFileSync(join(place, 'app.zip'), 'synthetic app')
+    const manifest = { commit: built, version: '1.0.1', file: 'app.zip', sha256: createHash('sha256').update('synthetic app').digest('hex'), channel: 'release' }
+    writeFileSync(join(place, 'manifest.json'), JSON.stringify(manifest))
+    expect(checkBuild({ headSha: built, conclusion: 'success', workflowName: 'release' }, place, 'release', 'release')).toEqual(manifest)
+
+    const image = 'Learner-1.0.1-arm64.dmg'
+    expect(signedImage('release', '1.0.1', built)).toBe(`.deploy/mac/${image}`)
+    expect(signedImage('rc', '1.0.1', built)).toBe('.deploy/mac/Learner-RC-1.0.1-aaaaaaa.dmg')
+    const sums = `${'1'.repeat(64)}  learner-server-linux-x64.tar.gz\n${'2'.repeat(64)}  Learner-1.0.1-arm64.deb\n`
+    const added = withChecksum(sums, image, '3'.repeat(64))
+    expect(added).toBe(`${sums}${'3'.repeat(64)}  ${image}\n`)
+    // A second signing replaces the line; the other files keep theirs, also from a file with no last line break.
+    expect(withChecksum(added, image, '4'.repeat(64))).toBe(`${sums}${'4'.repeat(64)}  ${image}\n`)
+    expect(withChecksum(added.trimEnd().replace(`  ${image}`, ` *${image}`), image, '4'.repeat(64))).toBe(`${sums}${'4'.repeat(64)}  ${image}\n`)
   })
 })
 
