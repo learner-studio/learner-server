@@ -41,6 +41,9 @@ export async function until(what: string, probe: () => boolean | Promise<boolean
 export const psql = (sql: string, database = 'postgres') => read(['runuser', '-u', 'postgres', '--', 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-Atq', '-d', database], { input: sql, cwd: '/' })
 export const sqlOk = (sql: string, database?: string) => { const r = psql(sql, database); if (r.code !== 0) throw new Error(`psql: ${r.err}`); return r.out }
 
+/** Is this LEARNER_HABITS_DATABASE_URL the one the installer made (habits.ts)? */
+export const ownHabits = (url = '') => /^postgres:\/\/learner_habits:[0-9a-f]+@127\.0\.0\.1:5432\/habits$/.test(url)
+
 /** Set or replace only `keys` in an env file's text; every other line stays byte for byte. */
 export function mergeEnv(text: string, env: Record<string, string>): string {
   const lines = text.split('\n')

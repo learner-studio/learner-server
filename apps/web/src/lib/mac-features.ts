@@ -1,5 +1,8 @@
 import { invoke } from './native'
 
+/** The publisher's own page: Learner never installs screenpipe. */
+export const SCREENPIPE_PAGE = 'https://screenpipe.com/how-to-install'
+
 export const FEATURES = {
   coach: { label: 'Coach my talk time', description: 'Uses the microphone, and Bluetooth for a Pavlok wristband.' },
   capture: { label: 'Keep screenpipe recording', description: 'Watches it and restarts lost audio devices.' },

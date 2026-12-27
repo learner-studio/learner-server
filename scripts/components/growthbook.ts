@@ -9,14 +9,14 @@
  * Ports bound to loopback are not enough: before Docker 28 (Debian 13 has 26) a neighbour on the network can route
  * straight to a container's own address. A firewall rule of ours, on the bridge the compose file names, closes that.
  *
- * What it owns: the unit learner-growthbook-guard (that rule), /etc/learner/growthbook (compose file, growthbook.env, owner.env: the owner's sign-in), its keys in
+ * What it owns: the units learner-growthbook-guard (that rule) and learner-growthbook-postgres (its way to the `habits` database), /etc/learner/growthbook (compose file, growthbook.env, owner.env: the owner's sign-in), its keys in
  * learner.env, and the compose project `learner-growthbook`. No secret is printed or put in an argument list.
  */
-import { randomBytes } from 'node:crypto'
+import { createCipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { read, sh, withUndo } from '../steps.js'
-import { active, alone, envFile, ETC, MARK, mergeEnv, parseEnv, portFree, systemctl, text, unitPath, writeSecret } from './host.js'
+import { active, alone, envFile, ETC, MARK, mergeEnv, ownHabits, parseEnv, portFree, sqlOk, systemctl, text, unitPath, writeSecret } from './host.js'
 import { DOCKER_ELSEWHERE, dockerDetail, installDocker, packagesHere } from './docker.js'
 import type { Component } from './index.js'
 
@@ -46,6 +46,38 @@ ExecStop=/bin/sh -c 'iptables -t mangle -D ${RULE}'
 [Install]
 WantedBy=multi-user.target
 `
+/**
+ * GrowthBook reads the `habits` database as a role that can only read habit_events. Its container cannot reach a Postgres
+ * that listens on loopback, and nothing about that Postgres is changed for it: this socket, in a directory the compose
+ * file mounts, leads to 127.0.0.1:5432, where the role's password is asked for as from any local program.
+ */
+export const READER = 'learner_habits_reader'
+const PROXY = 'learner-growthbook-postgres', PROXY_DIR = '/run/learner-growthbook'
+const PROXY_UNITS = {
+  [unitPath(PROXY).replace(/service$/, 'socket')]: `${MARK}
+[Unit]
+Description=Postgres on this machine, for GrowthBook's container
+Before=docker.service
+
+[Socket]
+ListenStream=${PROXY_DIR}/.s.PGSQL.5432
+
+[Install]
+WantedBy=sockets.target
+`,
+  [unitPath(PROXY)]: `${MARK}
+[Unit]
+Description=Postgres on this machine, for GrowthBook's container
+Requires=${PROXY}.socket
+After=${PROXY}.socket
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:5432
+DynamicUser=yes
+`,
+}
+/** What the Speaking Coach needs in GrowthBook, as its own documents by collection; getSpeakingCoachDesign reads the experiment. */
+const SEED = 'deploy/growthbook/speaking-coach.json'
 const COMPANY = 'Learner'
 const NEEDS_BYTES = 6e9
 
@@ -78,6 +110,7 @@ export function growthbookFiles(server: Env, was: { gb: string; owner: string },
       MONGO_INITDB_ROOT_USERNAME: 'root', MONGO_INITDB_ROOT_PASSWORD: mongo, MONGODB_URI: `mongodb://root:${mongo}@${mongoHost}/growthbook?authSource=admin`,
       JWT_SECRET: gb.JWT_SECRET ?? secret(), ENCRYPTION_KEY: gb.ENCRYPTION_KEY ?? secret(),
       SECRET_API_KEY: server.LEARNER_GROWTHBOOK_READ_KEY ?? '', SECRET_API_KEY_ROLE: 'readonly',
+      HABITS_READER_PASSWORD: gb.HABITS_READER_PASSWORD ?? secret(),
     }),
     owner: mergeEnv(was.owner, {
       GROWTHBOOK_OWNER_EMAIL: owner.GROWTHBOOK_OWNER_EMAIL ?? (server.LEARNER_ADMIN_EMAILS ?? '').split(',')[0]!, GROWTHBOOK_OWNER_PASSWORD: owner.GROWTHBOOK_OWNER_PASSWORD ?? secret(),
@@ -113,6 +146,42 @@ export async function claim(reset: string) {
     if (!(await claimed())) await post('/organization', { company: COMPANY }, ((await login.json()) as { token: string }).token)
   }
   writeSecret(OWNER_ENV, mergeEnv(text(OWNER_ENV), { GROWTHBOOK_OWNER_CLAIMED: 'true' }))
+}
+
+/** GrowthBook's own encryption of a data source's connection (crypto-js AES with a passphrase, which is OpenSSL's `enc -aes-256-cbc -md md5`). */
+export function encryptParams(params: object, passphrase: string, salt = randomBytes(8)): string {
+  let key = Buffer.alloc(0)
+  for (let block = Buffer.alloc(0); key.length < 48; key = Buffer.concat([key, block])) block = createHash('md5').update(Buffer.concat([block, Buffer.from(passphrase), salt])).digest()
+  const cipher = createCipheriv('aes-256-cbc', key.subarray(0, 32), key.subarray(32, 48))
+  return Buffer.concat([Buffer.from('Salted__'), salt, cipher.update(JSON.stringify(params)), cipher.final()]).toString('base64')
+}
+/** JavaScript that makes `docs` of the seed: [collection, document] pairs for an `organization`. `habitsHost`: where GrowthBook finds the `habits` database. */
+export function seedDocs(release: string, habitsHost: string): string {
+  const { ENCRYPTION_KEY, HABITS_READER_PASSWORD } = envFile(GB_ENV)
+  const params = encryptParams({ host: habitsHost, port: 5432, user: READER, password: HABITS_READER_PASSWORD, database: 'habits', defaultSchema: 'public', ssl: false }, ENCRYPTION_KEY!)
+  return `const seed = ${readFileSync(join(release, SEED), 'utf8')}, params = ${JSON.stringify(params)}, phaseSeed = ${JSON.stringify(randomUUID())}, now = new Date(), dates = { dateCreated: now, dateUpdated: now }
+for (const d of seed.datasources) d.params = params
+for (const t of seed.facttables) t.columns = t.columns.map((c) => ({ ...c, ...dates }))
+for (const e of seed.experiments) { e.uid = phaseSeed.replaceAll('-', ''); e.phases = e.phases.map((p) => ({ ...p, dateStarted: now, seed: phaseSeed })) }
+// The experiment last: where it is, so is what it refers to.
+const docs = ['datasources', 'facttables', 'metrics', 'factmetrics', 'experiments'].flatMap((name) => seed[name].map((doc) => [name, { ...doc, ...dates, organization }]))
+`
+}
+/** Runs in the MongoDB container, which has its password in its environment. A document that is there stays as it is. */
+const seedScript = (release: string) => `db.getSiblingDB('admin').auth(process.env.MONGO_INITDB_ROOT_USERNAME, process.env.MONGO_INITDB_ROOT_PASSWORD)
+const gb = db.getSiblingDB('growthbook'), organization = gb.organizations.findOne().id
+${seedDocs(release, PROXY_DIR)}
+for (const [name, doc] of docs) gb[name].updateOne({ organization, id: doc.id }, { $setOnInsert: doc }, { upsert: true })
+`
+export async function seeded(release: string, readKey: string | undefined) {
+  const id = (JSON.parse(readFileSync(join(release, SEED), 'utf8')) as { experiments: { id: string }[] }).experiments[0]!.id
+  return (await call(`/api/v1/experiments/${id}`, { headers: { authorization: `Bearer ${readKey}` } })).ok
+}
+/** The role GrowthBook reads the habit events with. */
+export function makeReader(sqlOk: (sql: string, database?: string) => string) {
+  if (!sqlOk(`SELECT 1 FROM pg_roles WHERE rolname = '${READER}'`)) sqlOk(`CREATE ROLE ${READER}`)
+  sqlOk(`ALTER ROLE ${READER} LOGIN PASSWORD '${envFile(GB_ENV).HABITS_READER_PASSWORD}'; ALTER ROLE ${READER} SET default_transaction_read_only = on`)
+  sqlOk(`GRANT SELECT ON habit_events TO ${READER}`, 'habits')
 }
 
 const compose = (...args: string[]) => ['docker', 'compose', '-p', PROJECT, '-f', COMPOSE, ...args]
@@ -167,7 +236,20 @@ const steps: Component['steps'] = ({ release, env }) => {
       await systemctl('enable', '--quiet', GUARD)
       await systemctl('restart', GUARD)
     },
-  }, {
+  }, ...(ownHabits(env.LEARNER_HABITS_DATABASE_URL) ? [{
+    title: `the role ${READER}, which GrowthBook reads the habit events with, through the socket of ${PROXY}`,
+    ok: () => Object.entries(PROXY_UNITS).every(([path, content]) => text(path) === content) && read(['psql', '-X', '-Atqc', 'SELECT 1 FROM habit_events LIMIT 0'], {
+      cwd: '/', env: { PGHOST: PROXY_DIR, PGUSER: READER, PGDATABASE: 'habits', PGPASSWORD: envFile(GB_ENV).HABITS_READER_PASSWORD },
+    }).code === 0,
+    run: async () => {
+      makeReader(sqlOk)
+      for (const [path, content] of Object.entries(PROXY_UNITS)) writeFileSync(path, content, { mode: 0o644 })
+      await systemctl('daemon-reload')
+      await systemctl('enable', '--quiet', `${PROXY}.socket`)
+      await systemctl('stop', PROXY, `${PROXY}.socket`)
+      await systemctl('start', `${PROXY}.socket`)
+    },
+  }] : []), {
     title: `GrowthBook and its MongoDB, as Docker containers on ${LOOPBACK.app} (app) and :3201 (API), the owner account claimed`,
     ok: async () => text(COMPOSE) === shipped() && current() && ours(env.LEARNER_GROWTHBOOK_READ_KEY),
     run: async () => {
@@ -186,6 +268,13 @@ const steps: Component['steps'] = ({ release, env }) => {
         await sh(alone(...compose('stop')))
         return 'GrowthBook is stopped, so nobody can claim it; the Learner server runs without it. Running this again goes on from there.'
       })
+    },
+  }, {
+    title: 'the Speaking Coach experiment in GrowthBook, with its metrics and the `habits` data source',
+    ok: () => seeded(release, env.LEARNER_GROWTHBOOK_READ_KEY),
+    run: () => {
+      const r = read(compose('exec', '-T', 'mongo', 'mongosh', '--quiet', '--file', '/dev/stdin'), { input: seedScript(release) })
+      if (r.code !== 0) throw new Error(`its MongoDB did not take it: ${r.err || r.out}`)
     },
   }]
 }

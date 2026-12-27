@@ -182,8 +182,9 @@ sign-in is in `/etc/learner/growthbook/owner.env`. A Mac runs the same GrowthBoo
 (launchd agents, `growthbook/owner.env` in `~/Library/Application Support/Learner`). Where Docker is missing, the plan
 installs it first (Debian 13, Ubuntu 22.04 and later: the distribution's packages).
 `--without-growthbook` skips both, on later runs too, until `--with-growthbook` (it removes
-nothing that is installed). The new GrowthBook is empty: the Speaking Coach
-experiment is not in it, so `getSpeakingCoachDesign` answers 503 there.
+nothing that is installed). A new GrowthBook has the Speaking Coach experiment
+(`deploy/growthbook/speaking-coach.json`), which reads the `habits` database that the
+installer makes beside `learner` (`db/habits`) for the desktop app's habit events.
 
 A remote install publishes no web UI or GrowthBook until you put them behind
 your own login (`LEARNER_WEB_URL`, `LEARNER_GROWTHBOOK_URL`); the spec,

@@ -11,10 +11,11 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statfsSync, statSync, symli
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { read, sh, type Step, withUndo } from '../steps.js'
-import { answers, claim, growthbook, growthbookFiles, growthbookSettings, isOurs, LOOPBACK, ours } from './growthbook.js'
-import { ETC, envFile, portFree, text, writeSecret } from './host.js'
+import { answers, claim, growthbook, growthbookFiles, growthbookSettings, isOurs, LOOPBACK, makeReader, ours, READER, seedDocs, seeded } from './growthbook.js'
+import { ETC, envFile, ownHabits, portFree, text, writeSecret } from './host.js'
 import type { Component } from './index.js'
 import { type Agent, agentFile, agentPath, buildOnce, built, fetchInto, job, load, MARK, put, startedAt, unload, until } from './launchd.js'
+import { psql, sqlOk } from './postgres-macos.js'
 import { PYTHON_PIN, pythonEnv } from './python-macos.js'
 
 const HOME = join(ETC, 'growthbook'), GB_ENV = join(HOME, 'growthbook.env'), OWNER_ENV = join(HOME, 'owner.env')
@@ -46,6 +47,14 @@ const FIRST_USER = `const { MongoClient } = require('mongodb'), url = new URL(pr
 const ask = async (to, command) => { const client = new MongoClient(to, { serverSelectionTimeoutMS: 10000 }); try { await client.db('admin').command(command) } finally { await client.close() } }
 ask(url.href, { ping: 1 }).catch((error) => { if (error.code !== 18) throw error; return ask('mongodb://' + url.host, { createUser: url.username, pwd: url.password, roles: ['root'] }) })
   .catch((error) => { console.error(error.message); process.exit(1) })`
+
+/** The same driver writes the seed: the MongoDB download has no shell. A document that is there stays as it is. */
+const seedScript = (release: string) => `const { MongoClient } = require('mongodb'), client = new MongoClient(process.env.MONGODB_URI)
+;(async () => {
+  const gb = client.db('growthbook'), organization = (await gb.collection('organizations').findOne()).id
+  ${seedDocs(release, '127.0.0.1')}
+  for (const [name, doc] of docs) await gb.collection(name).updateOne({ organization, id: doc.id }, { $setOnInsert: doc }, { upsert: true })
+})().catch((error) => { console.error(error.message); process.exitCode = 1 }).finally(() => client.close())`
 
 const BUILD = join(HOME, `build-${createHash('sha256').update([PYTHON_PIN, ...LAYERS, ...FETCHED.map((f) => f.sha256), GUARD].join()).digest('hex').slice(0, 12)}`)
 const node = join(BUILD, 'node/bin/node'), pkg = (name: string) => join(BUILD, 'app/packages', name)
@@ -79,7 +88,7 @@ export const growthbookMac: Component = {
   cost: '2.5 GB of disk, 2 GB of memory while it runs, and a download of 0.6 GB (GrowthBook, Node, MongoDB, Python)',
   without: growthbook.without,
   needs: `macOS 14, and ${DISK} GB of free disk while it is installed`, trace: agentPath('growthbook-api'),
-  settings: growthbookSettings,
+  ships: growthbook.ships!, settings: growthbookSettings,
 
   async problems() {
     const skip = 'or pass --without-growthbook', found: string[] = []
@@ -95,7 +104,7 @@ export const growthbookMac: Component = {
     return found
   },
 
-  steps({ env }): Step[] {
+  steps({ release, env }): Step[] {
     const wanted = () => growthbookFiles(env, { gb: text(GB_ENV), owner: text(OWNER_ENV) }, MONGO)
     const readKey = env.LEARNER_GROWTHBOOK_READ_KEY
     return [{
@@ -111,7 +120,11 @@ export const growthbookMac: Component = {
       title: `GrowthBook ${VERSION} with its own Node, MongoDB and Python, in ${HOME}`,
       ok: () => built(BUILD),
       run: build,
-    }, {
+    }, ...(ownHabits(env.LEARNER_HABITS_DATABASE_URL) ? [{
+      title: `the role ${READER}, which GrowthBook reads the habit events with`,
+      ok: () => psql('SELECT 1 FROM habit_events LIMIT 0', { url: `postgres://${READER}:${envFile(GB_ENV).HABITS_READER_PASSWORD}@127.0.0.1:5432/habits` }).code === 0,
+      run: () => makeReader(sqlOk),
+    }] : []), {
       title: `GrowthBook on ${LOOPBACK.app} (app) and :3201 (API), now and at each login, the owner account claimed`,
       ok: async () => NAMES.every((name) => text(agentPath(name)) === plist(name) && startedAt(name) >= Math.floor(Math.max(...[agentPath(name), ...(AGENTS[name].files.length ? [GB_ENV] : [])].map((path) => statSync(path).mtimeMs)) / 1000))
         && await ours(readKey) && app(),
@@ -134,6 +147,13 @@ export const growthbookMac: Component = {
         for (const name of [...NAMES].reverse()) { await unload(name); rmSync(agentPath(name), { force: true }) } // or launchd starts them at the next login
         return 'GrowthBook is stopped, so nobody can claim it; the Learner server runs without it. Running this again goes on from there.'
       }),
+    }, {
+      title: 'the Speaking Coach experiment in GrowthBook, with its metrics and the `habits` data source',
+      ok: () => seeded(release, readKey),
+      run: () => {
+        const r = read([node, '-'], { cwd: pkg('back-end'), env: { MONGODB_URI: envFile(GB_ENV).MONGODB_URI! }, input: seedScript(release) })
+        if (r.code !== 0) throw new Error(`its MongoDB did not take it: ${r.err || r.out}`)
+      },
     }]
   },
 

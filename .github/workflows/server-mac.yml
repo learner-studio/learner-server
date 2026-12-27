@@ -62,9 +62,7 @@ jobs:
       - name: The server reads GrowthBook, also after its database was killed
         run: |
           . "$RUNNER_TEMP/lib.sh"; lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(3200|3201|27117) ' | tee gb; test "$(grep -c '127.0.0.1:' gb)" = 3; test "$(wc -l < gb)" -eq 3
-          # A new GrowthBook has no Speaking Coach experiment: 404 is its answer to the server's key, 401 would be a refused key.
-          reads() { curl -sS http://127.0.0.1:3120/rpc/getSpeakingCoachDesign -H 'content-type: application/json' -H "x-api-key: $(sed -n 's/^LEARNER_API_KEY=//p' "$APP/agent-key.env")" -d '{"data":{}}'; }
-          reads | tee design; echo; grep -q 'GrowthBook experiments/.*HTTP 404' design
+          rpc getSpeakingCoachDesign '{}' | jq -e '(.variations | length) > 1' # read with the server's own key
           DB=$(launchctl print "gui/$(id -u)/app.learner.server.growthbook-mongo" | sed -n 's/^\tpid = //p'); kill -9 "$DB"
           wait_for 120 '"$RELEASE/install" server $FLAGS --check > check'; grep GrowthBook check
           du -sh "$APP/growthbook"/*; ps -axo rss=,command= | grep -E 'growthbook|next-server' | grep -v grep | cut -c1-150
