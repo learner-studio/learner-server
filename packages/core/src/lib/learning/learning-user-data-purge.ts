@@ -21,7 +21,8 @@ export type UserDataPurge = {
 export const USER_KEYED_TABLES = { liveTurns: 'learning_live_feedback_turns', feedbackTraces: 'learning_feedback_traces',
   // An episode's artifact takes its steering judgments, their quotes and its stability-panel item with it (cascade).
   episodes: 'learning_episode_artifacts', episodeAdmissions: 'learning_episode_admission', episodeNotifications: 'learning_episode_notifications',
-  topicCandidates: 'learning_topic_candidates' } as const
+  topicCandidates: 'learning_topic_candidates',
+  profiles: 'learning_learner_profiles', profileCalls: 'learning_learner_profile_calls', profileAdmissions: 'learning_learner_profile_admission', profileNotifications: 'learning_learner_profile_notifications' } as const
 
 /** Open a purge of the user's data. An open purge of the same user is reused, so a retried request resumes it. */
 export async function freezeUserDataPurge(userId: string, requestedBy: string): Promise<string> {
