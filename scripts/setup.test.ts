@@ -140,6 +140,12 @@ describe('server install: settings and units', () => {
     expect(() => settings({}, {}, '/root')).toThrow('--admin-email')
   })
 
+  test('a component left out adds no settings', () => {
+    const flags = { adminEmail: 'ada@example.org' }
+    expect(settings(flags, {}, '/root')).toHaveProperty('LEARNER_HINDSIGHT_DATABASE_URL')
+    expect(settings({ ...flags, without: ['hindsight'] }, {}, '/root')).not.toHaveProperty('LEARNER_HINDSIGHT_DATABASE_URL')
+  })
+
   test('both units run the one binary as the chosen user, on loopback, and name no secret', () => {
     const o = { user: 'ada', home: '/home/ada', port: '3019', version: 'abc' }
     const api = unitFile('learner-api', o), worker = unitFile('learner-worker', o)

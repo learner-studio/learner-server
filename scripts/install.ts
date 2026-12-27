@@ -179,7 +179,7 @@ async function serverCommand(command: string, args: string[]) {
   const mode = values.check ? 'check' : values['dry-run'] ? 'dry-run' : 'apply'
   const pending = mode === 'apply' ? await applyServer(flags, RELEASE) : await inspectServer(flags, RELEASE, mode)
   if (mode === 'check') process.exitCode = pending ? 1 : 0
-  else if (mode === 'apply') console.log(`${pending ? 'server installed' : 'nothing to change'}\n${afterServer().map((line) => `  * ${line}`).join('\n')}`)
+  else if (mode === 'apply') console.log(`${pending ? 'server installed' : 'nothing to change'}\n${afterServer(flags).map((line) => `  * ${line}`).join('\n')}`)
 }
 
 if (import.meta.main && process.argv[2] && !process.argv[2].startsWith('--')) {
