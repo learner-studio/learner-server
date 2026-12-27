@@ -115,7 +115,8 @@ what differs, and a newer checkout upgrades the server.
 - **nginx is yours**: for a public URL the server gets ready files in
   `/etc/learner/nginx`, and the installer says where to include them. The web app
   has no sign-in of its own, so publish it only behind yours (`--gate-key`).
-- **Background grading is off** unless you pass `--schedules on`: it spends your model quota.
+- **Background grading is off** unless you pass `--schedules on`: it spends your model quota,
+  and needs Hindsight. Setup refuses it on a server without.
 - **Not there yet**: a server on a Mac over SSH, and wiring the hook into Codex.
 
 The Learner app is a download from the releases page. Its setup wizard runs this same installer
@@ -176,7 +177,11 @@ web app at `<web>/device` (device authorization; no key is ever copied by hand).
 
 `install server` (which `./install.sh` runs) also installs GrowthBook, in Docker on
 loopback (:3200 and :3201), with its owner account already claimed; the owner's
-sign-in is in `/etc/learner/growthbook/owner.env`. `--without-growthbook` skips it.
+sign-in is in `/etc/learner/growthbook/owner.env`. Where Docker is missing, the plan
+installs it first (Debian 13, Ubuntu 22.04 and later: the distribution's packages).
+`--without-growthbook` skips both, on later runs too, until `--with-growthbook` (it removes
+nothing that is installed). The new GrowthBook is empty: the Speaking Coach
+experiment is not in it, so `getSpeakingCoachDesign` answers 503 there.
 
 A remote install publishes no web UI or GrowthBook until you put them behind
 your own login (`LEARNER_WEB_URL`, `LEARNER_GROWTHBOOK_URL`); the spec,

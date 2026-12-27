@@ -49,6 +49,12 @@ export const partId = (c: Component) => c.name.toLowerCase()
 export const notOnMac = linuxComponents.filter((c) => !macComponents.some((m) => partId(m) === partId(c)))
 /** What a release brings along: it may be built on another system than the one it is for. */
 export const shipped = [...new Set([...linuxComponents, ...macComponents].flatMap((c) => c.ships ?? []))]
-/** The `--without-<id>` flags, for parseArgs, and the ids they name. */
-export const withoutOptions = Object.fromEntries(linuxComponents.map((c) => [`without-${partId(c)}`, { type: 'boolean' }])) as Record<`without-${string}`, { type: 'boolean' }>
-export const leftOut = (flags: Record<string, unknown>) => linuxComponents.map(partId).filter((id) => flags[`without-${id}`])
+/** Every part's id, wherever the server goes: a Mac installs Linux servers too, over SSH. */
+export const partIds = linuxComponents.map(partId)
+/** The `--without-<id>` and `--with-<id>` flags, for parseArgs. */
+export const partOptions = Object.fromEntries(partIds.flatMap((id) => [`without-${id}`, `with-${id}`]).map((name) => [name, { type: 'boolean' }])) as Record<`without-${string}` | `with-${string}`, { type: 'boolean' }>
+/** The ids left out: by a flag, or `before` (LEFT_OUT on the server) unless a flag asks for the part now. */
+export const leftOut = (flags: Record<string, unknown>, before: readonly string[] = []) => partIds.filter((id) => {
+  if (flags[`without-${id}`] && flags[`with-${id}`]) throw new Error(`--with-${id} and --without-${id} exclude each other`)
+  return flags[`without-${id}`] || (before.includes(id) && !flags[`with-${id}`])
+})

@@ -14,7 +14,7 @@ import { chownSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, re
 import { dirname, join } from 'node:path'
 import { createLearnerClient, RpcError, type RpcName } from '@learner/contract'
 import { Client } from 'pg'
-import { active, alone, envFile, ETC, MARK, mergeEnv, parseEnv, portFree, psql, SETTINGS, sqlOk, startedAt, systemctl, text, unitPath, until, writeSecret } from './components/host.js'
+import { active, alone, envFile, ETC, LEFT_OUT, MARK, mergeEnv, parseEnv, portFree, psql, SETTINGS, sqlOk, startedAt, systemctl, text, unitPath, until, writeSecret } from './components/host.js'
 import { components, partId } from './components/index.js'
 import { render } from './install.js'
 import { versionIn } from './release.js'
@@ -136,6 +136,16 @@ export async function serverProblems(flags: Pick<ServerFlags, 'databaseUrlFile' 
   return problems
 }
 
+/** So that a later run without flags leaves out the same parts. */
+export function rememberLeftOut(flags: ServerFlags): Step[] {
+  const without = (flags.without ?? []).map((id) => `${id}\n`).join('')
+  return without || existsSync(LEFT_OUT) ? [{
+    title: `left out, now and on later runs: ${flags.without?.join(', ') || 'nothing'} (${LEFT_OUT})`,
+    ok: () => text(LEFT_OUT) === without,
+    run: () => { if (without) writeFileSync(LEFT_OUT, without, { mode: 0o644 }); else rmSync(LEFT_OUT) },
+  }] : []
+}
+
 /** The steps, in order: `core` ends with a healthy server, `rest` needs one. `release` is the directory to install from. */
 export function serverSteps(flags: ServerFlags, release: string, signal?: AbortSignal): { core: Step[]; rest: Step[] } {
   const version = versionIn(release)
@@ -216,6 +226,7 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
     },
   ]
   const rest: Step[] = [
+    ...rememberLeftOut(flags),
     {
       title: `the admin's key in ${KEY_FILE}, readable by ${owner.name}`,
       ok: async () => {

@@ -20,7 +20,7 @@ import { notOnMac } from './components/index.js'
 import { agentFile, agentPath, DOMAIN, job, load, LOGS, MARK, put, SERVICE, SERVICE_SCRIPT, startedAt, unload, until } from './components/launchd.js'
 import { brew, formula, NO_POSTGRES, startPostgres } from './components/postgres-macos.js'
 import { versionIn } from './release.js'
-import { chosen, connects, healthy, migrations, runComponents, sayCosts, type ServerFlags, settings } from './server-install.js'
+import { chosen, connects, healthy, migrations, rememberLeftOut, runComponents, sayCosts, type ServerFlags, settings } from './server-install.js'
 import { type Mode, read, runSteps, sh, type Step, withUndo } from './steps.js'
 
 export { approve, mintApiKey } from './server-install.js'
@@ -179,7 +179,7 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
       },
     },
   )
-  const rest: Step[] = [{
+  const rest: Step[] = [...rememberLeftOut(flags), {
     title: `the admin's key in ${KEY_FILE}`,
     ok: async () => {
       const key = envFile(KEY_FILE).LEARNER_API_KEY

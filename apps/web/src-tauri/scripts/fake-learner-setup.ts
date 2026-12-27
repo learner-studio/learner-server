@@ -8,6 +8,7 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { components, partId } from '../../../../scripts/components/index.js'
 import { OPTIONS, conflict } from '../../../../scripts/setup.js'
 
 // The hook installer is the real one, as in the compiled learner-setup.
@@ -26,8 +27,9 @@ note('calls.jsonl', args)
 const STEPS = [
   { id: 'release', title: 'Get the server release', detail: 'About 220 MB.' },
   { id: 'server', title: 'Install the server', detail: 'Database, services and the admin key.' },
-  { id: 'components', title: 'Install Hindsight and GrowthBook', detail: 'Both listen on the server only.' },
+  { id: 'components', title: 'Install the chosen parts', detail: 'They listen on the server only.' },
 ]
+const PARTS = components.map((c) => ({ id: partId(c), name: c.name, cost: c.cost, without: c.without }))
 const { json, 'approve-code': code, ...flags } = parseArgs({ args, options: { ...OPTIONS, json: { type: 'boolean' }, 'approve-code': { type: 'string' } } }).values
 const problem = conflict(flags)
 
@@ -40,7 +42,7 @@ if (code) {
   }
   note('finished.jsonl', 'approve')
 } else if (json && flags['dry-run']) {
-  say(problem ? { ok: false, problem } : { ok: true, steps: STEPS, notes: ['Your web server must pass the API URL on to 127.0.0.1:3010.'] })
+  say(problem ? { ok: false, problem, parts: PARTS } : { ok: true, parts: PARTS, steps: STEPS, notes: ['Your web server must pass the API URL on to 127.0.0.1:3010.'] })
 } else if (json && flags.yes) {
   if (problem) { say({ event: 'result', ok: false, problem }); process.exit(1) }
   for (const { id } of STEPS) {
