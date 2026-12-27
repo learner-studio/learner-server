@@ -38,7 +38,7 @@ export const dateTime = (value: string | number | null | undefined): string => {
 /** An RPC failure as a sentence; an auth refusal says what to do about it. */
 export const errorText = (error: unknown): string =>
   error instanceof RpcError && (error.status === 401 || error.status === 403)
-    ? inApp ? 'This app’s device key does not open this. Use the web UI in a browser, signed in as an admin.' : 'Sign in with an admin account to see this.'
+    ? inApp ? 'The server refused this app. Check its pairing in Settings.' : 'Sign in with an admin account to see this.'
     : error instanceof Error ? error.message : String(error)
 
 /** The shell toggles `.dark` on <html>; canvas renderers that paint their own text follow it here. */

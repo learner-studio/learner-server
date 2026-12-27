@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { READAI_WEBHOOK_TEST_HEADER, READAI_WEBHOOK_TEST_PAYLOAD, ReadAiWebhookToken, ReceiveReadAiWebhookOutput, type ReadAiWebhookStatus } from '@learner/contract'
 import { Alert } from '../../components/ui/alert'
 import { Badge } from '../../components/ui/badge'
@@ -8,6 +8,7 @@ import { Card } from '../../components/ui/card'
 import { Field, Input } from '../../components/ui/input'
 import { Spinner } from '../../components/ui/progress'
 import { useRpcMutation, useRpcQuery } from '../../lib/api'
+import { inApp, webSession } from '../../lib/native'
 import { dateTime, errorText } from './learning-model'
 
 /**
@@ -17,8 +18,12 @@ import { dateTime, errorText } from './learning-model'
  * the human sign-in gate, which Read.ai cannot pass.
  */
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
-export const webhookPath = base ? `${base}-api/webhooks/readai/` : '/api/webhooks/readai/'
-const webhookUrl = (token: string) => `${window.location.origin}${webhookPath}${encodeURIComponent(token)}`
+/** The app knows the machine routes' own address: a bare origin is the API itself, a path is nginx's /learner-api. */
+async function webhookRoot(): Promise<string> {
+  if (!inApp) return `${window.location.origin}${base ? `${base}-api/webhooks/readai/` : '/api/webhooks/readai/'}`
+  const api = (await webSession())?.apiBase.replace(/\/$/, '') ?? ''
+  return `${api}${new URL(api).pathname === '/' ? '/api' : ''}/webhooks/readai/`
+}
 
 function newToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
@@ -46,6 +51,8 @@ export function ReadAiWebhookSettings() {
   const [copied, setCopied] = useState(false)
   const [test, setTest] = useState<{ pending: boolean; result: string | null; error: string | null }>({ pending: false, result: null, error: null })
   const status = statusQuery.data
+  const root = useQuery({ queryKey: ['readai-webhook-root'], queryFn: webhookRoot }).data ?? ''
+  const webhookUrl = (token: string) => `${root}${encodeURIComponent(token)}`
   // The token a test was sent with: a result for a token since edited or regenerated is dropped.
   const current = useRef(token)
   current.current = token

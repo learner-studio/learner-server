@@ -1,6 +1,6 @@
 import { useMutation, useQuery, type UseQueryOptions } from '@tanstack/react-query'
 import { createLearnerClient, RpcError, type LearnerClient, type RpcInput, type RpcName, type RpcOutput } from '@learner/contract'
-import { appCall, inApp, pairedServer } from './native'
+import { appCall, appView, inApp, webSession } from './native'
 
 /**
  * Where the API answers, relative to this origin. Vite's `base` doubles as the
@@ -10,7 +10,7 @@ import { appCall, inApp, pairedServer } from './native'
  */
 export const apiBase = import.meta.env.BASE_URL.replace(/\/$/, '')
 
-/** In a browser, same-origin with the session cookie; in the app, the paired server with the device key. */
+/** In a browser, same-origin with the session cookie; in the app, the paired server as the device's owner. */
 export const call: LearnerClient = inApp ? appCall : createLearnerClient({ baseUrl: apiBase })
 
 /** `refetchInterval` may be a function of the query, so a page polls only while a run is still moving. */
@@ -35,8 +35,9 @@ export function useSession() {
     queryKey: ['session'],
     queryFn: async () => {
       if (inApp) {
-        const server = await pairedServer()
-        return server && { id: server.clientId, name: server.clientId, email: '' }
+        if (!await webSession()) return null
+        const { clientId } = await appView()
+        return { id: clientId, name: clientId, email: '' }
       }
       const response = await fetch(`${apiBase}/api/auth/get-session`, { credentials: 'include' })
       if (!response.ok) return null

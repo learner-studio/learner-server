@@ -121,6 +121,8 @@ export const RPC = {
   exchangeDeviceSession: rpc(Desktop.ExchangeDeviceSessionInput, Desktop.ExchangeDeviceSessionOutput, 'desktop'),
   /** Pairing, after the key is stored: signs the pairing session out (desktop.ts, "Pairing"). */
   confirmDeviceKey: rpc(Desktop.ConfirmDeviceKeyInput, Desktop.ConfirmDeviceKeyOutput, 'desktop'),
+  /** The web UI inside the app: a short web session as the device's owner (desktop.ts, "The web UI inside the app"). */
+  createWebSession: rpc(Desktop.CreateWebSessionInput, Desktop.CreateWebSessionOutput, 'desktop'),
   // CI test devices (docs/specs/server-desktop-pairing.md): the `ci-mint` credential only.
   createTestDevice: rpc(Desktop.CreateTestDeviceInput, Desktop.CreateTestDeviceOutput, 'desktop'),
   revokeTestDevice: rpc(Desktop.RevokeTestDeviceInput, Desktop.RevokeTestDeviceOutput, 'desktop'),
@@ -152,17 +154,19 @@ export class RpcError extends Error {
 export interface ClientOptions {
   /** Origin of the Learner server, e.g. `http://127.0.0.1:3010`. Empty for same-origin (the web app). */
   baseUrl?: string
-  /** Device or machine API key (the hook, the uploader, the app). Without one the browser's session cookie authenticates. */
+  /** Device or machine API key (the hook, the uploader). */
   apiKey?: string
+  /** Session token (the app: createWebSession). With neither, the browser's session cookie authenticates. */
+  token?: string
   fetch?: typeof fetch
 }
 
 /** Typed `POST /rpc/<name>`; the response is validated against the contract. */
-export function createLearnerClient({ baseUrl = '', apiKey, fetch: doFetch = fetch }: ClientOptions = {}) {
+export function createLearnerClient({ baseUrl = '', apiKey, token, fetch: doFetch = fetch }: ClientOptions = {}) {
   return async function call<N extends RpcName>(name: N, data: RpcInput<N>, options: { timeoutMs?: number; validate?: boolean } = {}): Promise<RpcOutput<N>> {
     const response = await doFetch(`${baseUrl}/rpc/${name}`, {
-      method: 'POST', credentials: apiKey ? 'omit' : 'include', redirect: 'error',
-      headers: { 'content-type': 'application/json', ...(apiKey ? { 'x-api-key': apiKey } : {}) },
+      method: 'POST', credentials: apiKey || token ? 'omit' : 'include', redirect: 'error',
+      headers: { 'content-type': 'application/json', ...(apiKey ? { 'x-api-key': apiKey } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify({ data }),
       ...(options.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
     })

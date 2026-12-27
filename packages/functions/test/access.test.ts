@@ -39,6 +39,13 @@ describe('confined credentials', () => {
     for (const scopes of [['device'], ['device:test'], ['ci-mint'], ['admin', 'device:test:mastery']]) expect(callable(session(scopes))).not.toContain('exchangeDeviceSession')
   })
 
+  // The web UI inside the app: only a real device's key opens a web session, so no confined credential, and no web session
+  // (its owner's scopes) either, can.
+  test('only a paired device reaches createWebSession', () => {
+    expect(callable(session(['device']))).toContain('createWebSession')
+    for (const scopes of [['device:test'], ['ci-mint'], ['pairing'], ['admin', 'device:test:mastery'], []]) expect(callable(session(scopes))).not.toContain('createWebSession')
+  })
+
   test('a test device reaches only its heartbeat, its endpoints, its own feed and feedback, and the coach design', () => {
     expect(callable(session(['device:test']))).toEqual(
       ['getBaselineStatus', 'getMasteryNotifications', 'getPairingEndpoints', 'getSpeakingCoachDesign', 'recordAppHeartbeat', 'recordNotificationFeedback'])
