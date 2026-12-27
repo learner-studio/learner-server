@@ -16,6 +16,9 @@
 # CI) to sign, and APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID to notarize; the Tauri CLI reads
 # them from the environment.
 #
+# LEARNER_CHANNEL=rc builds the release candidate, "Learner RC", a separate app with its own
+# identifier, key-store entry and files (tauri.rc.conf.json, src/channel.rs).
+#
 # For another architecture pass `--target <triple>` first, with a setup tool built for it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -31,4 +34,9 @@ fi
 if [[ -n "${LEARNER_NATIVE_APP:-}" ]]; then
   parts+=("\"macOS\":{\"files\":{\"Helpers/LearnerNative.app\":\"$LEARNER_NATIVE_APP\"}}")
 fi
-exec bunx @tauri-apps/cli@2.13.1 build --config "{\"bundle\":{$(IFS=,; echo "${parts[*]-}")}}" "$@"
+channel=()
+if [[ -n "${LEARNER_CHANNEL:-}" ]]; then
+  [[ "$LEARNER_CHANNEL" == rc ]] || { echo "LEARNER_CHANNEL can only be rc, not $LEARNER_CHANNEL." >&2; exit 2; }
+  channel=(--config tauri.rc.conf.json)
+fi
+exec bunx @tauri-apps/cli@2.13.1 build --config "{\"bundle\":{$(IFS=,; echo "${parts[*]-}")}}" ${channel[@]+"${channel[@]}"} "$@"

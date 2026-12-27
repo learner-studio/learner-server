@@ -21,12 +21,13 @@ mod names {
 }
 pub use names::*;
 
-/// The app's files when `$LEARNER_CONFIG_DIR` is not set.
-pub fn config_dir() -> PathBuf {
+/// The app's files when `$LEARNER_CONFIG_DIR` is not set. The release candidate has its own.
+pub fn config_dir(candidate: bool) -> PathBuf {
     if cfg!(target_os = "macos") {
-        return crate::store::home().join("Library/Application Support/Learner");
+        return crate::store::home().join("Library/Application Support").join(if candidate { "Learner RC" } else { "Learner" });
     }
-    std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| crate::store::home().join(".config")).join("learner")
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| crate::store::home().join(".config"));
+    config.join(if candidate { "learner-rc" } else { "learner" })
 }
 
 pub fn hostname() -> String {
@@ -100,9 +101,12 @@ unsafe fn watch(app: libc::pid_t, child: libc::pid_t) -> ! {
 }
 
 /// Text beside the tray icon. The macOS menu bar has no room for it: the icon's colour and
-/// its tooltip say the same there.
-pub fn tray_title(text: &str) -> Option<&str> {
-    (!cfg!(target_os = "macos")).then_some(text)
+/// its tooltip say the same there, and only the release candidate says what it is, "RC".
+pub fn tray_title(text: &str, candidate: bool) -> Option<&str> {
+    if cfg!(target_os = "macos") {
+        return candidate.then_some("RC");
+    }
+    Some(text)
 }
 
 pub fn autostart() -> tauri::plugin::TauriPlugin<tauri::Wry> {
