@@ -1,6 +1,6 @@
 /**
  * An operator's background runs, started over the API and read back over it. Replaces the in-process owner tests
- * (hindsight-consolidation-owner, transcript-archive-owner, lossless-archive-owner, reactive-recovery-owner and
+ * (transcript-archive-owner, lossless-archive-owner, reactive-recovery-owner and
  * run-owner's probe case): what those read off the run row (its wire type and owner) protects who may read the run
  * afterwards, so that is what is asserted here.
  */
@@ -10,18 +10,10 @@ const NEEDS = 'needs the operator and otherOperator virtual users: run it with `
 
 export const ownedRunsScenario = pikkuScenario({
   title: 'A run an operator starts is read back by that operator and hidden from another',
-  description: 'The Hindsight consolidation checkpoint and the transcript archive sweep are owned by whoever started them.',
+  description: 'The transcript archive sweep is owned by whoever started it.',
   tags: ['runs'],
   func: async (_services, _data, { scenario, virtualUsers }) => {
     if (!virtualUsers?.operator || !virtualUsers.otherOperator) throw new Error(`ownedRunsScenario ${NEEDS}`)
-    const checkpoint = await scenario.do('starts a Hindsight consolidation checkpoint', 'startLearningHindsightRealtimeConsolidation',
-      { bankId: 'scenario-bank', scope: ['scenario'], sequence: 1, watermark: 'w', pendingFacts: 0, oldestPendingAt: null }, { virtualUser: virtualUsers.operator })
-    await scenario.expectEventually('the checkpoint completes: consolidation is off on this server', 'getLearningHindsightRealtimeConsolidation',
-      { runId: checkpoint.runId }, (r: { status: string; result: { state: string } | null }) => r.status === 'completed' && r.result?.state === 'disabled',
-      { virtualUser: virtualUsers.operator, within: '2m' })
-    await scenario.expectError('another operator cannot read that checkpoint', 'getLearningHindsightRealtimeConsolidation', { runId: checkpoint.runId },
-      { virtualUser: virtualUsers.otherOperator, matches: 'not found' })
-
     // Its omitted scan mode is the periodic one; the server's transcript roots are empty.
     const sweep = await scenario.do('starts a transcript archive sweep', 'startLearningTranscriptArchiveSweep', {}, { virtualUser: virtualUsers.operator })
     await scenario.expectEventually('the sweep completes, a periodic scan of nothing', 'getLearningTranscriptArchiveSweep', { runId: sweep.runId },
@@ -31,7 +23,7 @@ export const ownedRunsScenario = pikkuScenario({
       { virtualUser: virtualUsers.otherOperator, matches: 'not found' })
     await scenario.expectError('nor read it as a workflow run', 'getLearningWorkflowRun', { workflowRunId: sweep.runId },
       { virtualUser: virtualUsers.otherOperator, matches: 'not found' })
-    return { checkpoint: checkpoint.runId, sweep: sweep.runId }
+    return { sweep: sweep.runId }
   },
 })
 

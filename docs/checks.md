@@ -106,7 +106,7 @@ can block a merge.
 |---|---|---|
 | `bun run gate` | boots the API + worker, needs `/etc/learner/*.env` and a free :3010 | by hand, before a release |
 | `bun run build:web` | the UI build; typecheck already covers its types | when you touch `apps/web` build config |
-| `bun run test:python`, `integrations/*` | separate toolchains, rarely changed | when you touch them |
+| `integrations/*` | separate toolchains, rarely changed | when you touch them |
 | lint / format | there is no linter in this repo; adding one is its own decision | — |
 
 If one of these starts catching real breakage, add it to the cheapest tier

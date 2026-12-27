@@ -41,7 +41,7 @@ if (process.argv.length <= 2 && !process.env.LEARNER_CI_SLOT) {
 
 const ROOT = join(import.meta.dir, '..')
 const CONTAINER = 'learner-ci-pg'
-const IMAGE = 'postgres:17' // keep in step with .github/workflows/ci.yml
+const IMAGE = 'pgvector/pgvector:pg17' // postgres:17 with the vector extension migration 0063 creates; keep in step with .github/workflows/ci.yml
 const PORT = Number(process.env.LEARNER_CI_PG_PORT ?? 55440)
 const MAX_CONNECTIONS = 300
 const PER_RUN_CONNECTIONS = 90
@@ -65,6 +65,12 @@ for (let i = 0; ; i++) {
   if ((await psql('select 1')).exitCode === 0) break
   if (i > 120) throw new Error(`[test-clean-db] ${CONTAINER} did not accept connections`)
   await Bun.sleep(250)
+}
+
+// A container made before migration 0063 runs plain postgres:17: give it the extension in place, since replacing it
+// would drop the databases of runs in flight.
+if (!(await psql("select 1 from pg_available_extensions where name = 'vector'")).stdout.toString().trim()) {
+  await $`docker exec -u root ${CONTAINER} sh -c ${'apt-get update -qq && apt-get install -y -qq postgresql-17-pgvector'}`.quiet()
 }
 
 if (!process.env.LEARNER_CI_SLOT) {
