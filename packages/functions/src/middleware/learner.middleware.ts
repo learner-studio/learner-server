@@ -4,7 +4,7 @@ import { betterAuthSession } from '@pikku/better-auth'
 import { pikkuMiddleware } from '#pikku/middleware'
 import { getCurrentCliScope } from '@learner/llm/lib/cli/cli-observer-registry.js'
 import { withCliTelemetry } from '@learner/llm/lib/cli/cli-telemetry.js'
-import { pairingSession, sessionForUser } from '../auth.js'
+import { deviceWebSession, pairingSession, sessionForUser } from '../auth.js'
 import { ForbiddenError, RpcNotFoundError, UnauthorizedError } from '@learner/core/runtime/errors.js'
 import type { Session } from '@learner/core/runtime/index.js'
 import type { SingletonServices } from '../application-types.js'
@@ -13,7 +13,8 @@ import type { SingletonServices } from '../application-types.js'
  * Learner's runtime rules as Pikku middleware (wirings/middleware.wiring.ts):
  *
  *   learnerSession  global   the session of the OWNING USER (`sessionForUser`), never the key's or Better Auth's own;
- *                            a pairing session's is confined to the key exchange (`pairingSession`)
+ *                            a pairing session's is confined to the key exchange (`pairingSession`), and a web session a
+ *                            device opened ends with that device's key (`deviceWebSession`)
  *   learnerCallScope global  the model-call telemetry scope and the crash-test fault pause, around every function
  *   externalAccess  HTTP '*' what Pikku does not judge itself for the function a route or /rpc reaches: an
  *                            unexposed, unknown or workflow name is not found, and a confined credential is refused
@@ -75,7 +76,8 @@ export const externalAccess = pikkuMiddleware({
 export const learnerSession = betterAuthSession({
   mapSession: async (result, services) => {
     const { kysely, config } = services as unknown as SingletonServices
-    const session = pairingSession(result as Parameters<typeof pairingSession>[0]) ?? await sessionForUser(kysely, config, result.user.id)
+    const session = pairingSession(result as Parameters<typeof pairingSession>[0])
+      ?? await deviceWebSession(kysely, config, result as Parameters<typeof deviceWebSession>[2]) ?? await sessionForUser(kysely, config, result.user.id)
     if (!session) throw new UnauthorizedError('Authentication required')
     return { ...session, scopes: [...session.scopes] }
   },

@@ -77,6 +77,14 @@ describe('access over real HTTP, through the registered middleware', () => {
     expect(admitted(await rpc('decidePairing', 'u-admin', extra))).toBe(true)
   })
 
+  test('/rpc: only a paired device opens a web session: no session 401; every other credential 403', async () => {
+    const extra = { data: { clientId: 'my-mac' } }
+    expect(await rpc('createWebSession', undefined, extra)).toBe(401)
+    for (const user of ['u-human', 'u-td', 'u-ci', 'u-admin', 'u-admin+pairing']) expect([user, await rpc('createWebSession', user, extra)]).toEqual([user, 403])
+    expect(admitted(await rpc('createWebSession', 'u-dev', extra))).toBe(true)
+    expect(await rpc('createWebSession', 'u-dev', { data: { clientId: 'another-mac' } })).toBe(403)
+  })
+
   test('/rpc: a pairing session past its deadline is a 401, even an admin\'s: it never falls back to the approver\'s own session', async () => {
     expect(await rpc('exchangeDeviceSession', 'u-admin+pairing-expired')).toBe(401)
     expect(await rpc('selectLearningDriftPanel', 'u-admin+pairing-expired')).toBe(401)

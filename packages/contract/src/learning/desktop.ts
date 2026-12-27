@@ -215,6 +215,18 @@ export const ConfirmDeviceKeyInput = ExchangeDeviceSessionInput
 export const ConfirmDeviceKeyOutput = z.object({ clientId: DesktopClientId })
 
 // ---------------------------------------------------------------------------
+// The web UI inside the app (docs/specs/server-desktop-pairing.md, "The web UI inside the app").
+
+/** A real device's key only (`x-api-key`, scope `device`), and only for itself. */
+export const CreateWebSessionInput = z.object({ clientId: DesktopClientId })
+/**
+ * A short web session as the device's owner. The app puts the cookie in its web view's jar for the advertised `web` origin
+ * (HttpOnly, SameSite=Lax, Path=/, Secure on https, no expiry) and asks for a new one before `expiresAt`. `value` is as it
+ * goes on the wire. It is a credential: never in a URL, a page, a file or a log.
+ */
+export const CreateWebSessionOutput = z.object({ cookie: z.object({ name: z.string().min(1), value: z.string().min(1) }), expiresAt: IsoInstant })
+
+// ---------------------------------------------------------------------------
 // CI test devices (docs/specs/server-desktop-pairing.md, "CI test devices").
 
 /** A CI run's id, e.g. GitHub's `<run_id>-<attempt>`. */

@@ -33,6 +33,13 @@ export interface GoogleProvider { clientId: string; clientSecret: string }
  * `pairingSession`, because Better Auth's getSession slides the stored expiry (to its 7-day default) when it reads one.
  */
 const PAIRING_SESSION_MS = 10 * 60_000
+/**
+ * A device web session's life, from its creation (createWebSession): the app opens a new one at half of it. Enforced in
+ * `deviceWebSession`, for the same reason.
+ */
+export const WEB_SESSION_MS = 60 * 60_000
+/** All a device web session may do under /api/auth: read itself and sign out; never mint a key or list its owner's sessions. */
+const WEB_SESSION_PATHS = new Set(['/get-session', '/sign-out'])
 const DEVICE_APPROVAL_PATHS = new Set(['/device', '/device/approve', '/device/deny'])
 
 /**
@@ -68,7 +75,10 @@ function authOptions(kysely: Kysely<DB>, config: AuthConfig, secret: string) {
     baseURL: config.baseUrl,
     database: { db: kysely, type: 'postgres' as const },
     trustedOrigins: [config.baseUrl],
-    session: { additionalFields: { pairingClientId: { type: 'string' as const, required: false, input: false } } },
+    session: { additionalFields: {
+      pairingClientId: { type: 'string' as const, required: false, input: false },
+      deviceKeyId: { type: 'string' as const, required: false, input: false },
+    } },
     plugins: [
       apiKey({ enableMetadata: true, enableSessionForAPIKeys: true, rateLimit: { enabled: false }, maximumNameLength: 80 }),
       // A pairing session is a bearer token (the desktop has no cookie jar); bearer is the one way it is presented.
@@ -98,6 +108,13 @@ function authOptions(kysely: Kysely<DB>, config: AuthConfig, secret: string) {
         // A bearer token over HTTP is a pairing session (people sign in with a cookie): it is for /rpc/exchangeDeviceSession and
         // /rpc/confirmDeviceKey only. The server's own calls (createTestDevice's approval, the session middleware) carry no request.
         if (ctx.request && ctx.headers?.get('authorization')) throw new APIError('FORBIDDEN', { message: 'A bearer token may not call /api/auth' })
+        // A web session a device opened (createWebSession) lives in the app's cookie jar. Reading it never extends it, and it
+        // reaches nothing here that would outlive the device's key.
+        const cookie = await ctx.getSignedCookie(ctx.context.authCookies.sessionToken.name, ctx.context.secret)
+        if (cookie && ((await ctx.context.internalAdapter.findSession(cookie))?.session as { deviceKeyId?: string | null } | undefined)?.deviceKeyId) {
+          await setShouldSkipSessionRefresh(true)
+          if (!WEB_SESSION_PATHS.has(ctx.path ?? '')) throw new APIError('FORBIDDEN', { message: 'A device\'s web session may only read itself and sign out on /api/auth' })
+        }
         // A device code is never bound to a user before an approver claims it.
         if (ctx.path === '/device/code' && ctx.body?.user_id) throw new APIError('BAD_REQUEST', { message: 'user_id is not accepted' })
         if (DEVICE_APPROVAL_PATHS.has(ctx.path ?? '')) {
@@ -165,6 +182,23 @@ export function pairingSession({ user, session }: { user: { id: string }; sessio
   if (!session.pairingClientId) return undefined
   if (!(Date.now() < +new Date(session.createdAt) + PAIRING_SESSION_MS)) throw new UnauthorizedError('This pairing session has expired: pair again')
   return { userId: user.id, email: null, scopes: ['pairing'], pairing: { clientId: session.pairingClientId, sessionId: session.id } }
+}
+
+/**
+ * A web session a paired device opened (createWebSession) as a Learner session: its owner's own, marked with the device,
+ * while the key that opened it is live and still a real device's. Undefined for any other session. One past its hour, or
+ * whose key was revoked or disabled, throws (401), so a caller can never fall back to the owner's plain session.
+ */
+export async function deviceWebSession(kysely: Kysely<DB>, config: Pick<AuthConfig, 'adminEmails'>, { user, session }: { user: { id: string }; session: { createdAt: Date | string; deviceKeyId?: string | null } }): Promise<Session | undefined> {
+  if (!session.deviceKeyId) return undefined
+  const key = Date.now() < +new Date(session.createdAt) + WEB_SESSION_MS
+    ? await kysely.selectFrom('apikey').select('referenceId').where('id', '=', session.deviceKeyId).where('enabled', '=', true)
+      .where((eb) => eb.or([eb('expiresAt', 'is', null), eb('expiresAt', '>', new Date())])).executeTakeFirst()
+    : undefined
+  const device = key && await sessionForUser(kysely, config, key.referenceId)
+  const owner = device?.scopes.includes('device') ? await sessionForUser(kysely, config, user.id) : undefined
+  if (!owner) throw new UnauthorizedError('This web session has ended')
+  return { ...owner, webDevice: deviceClientId(device) }
 }
 
 /**

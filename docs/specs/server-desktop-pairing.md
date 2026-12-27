@@ -207,6 +207,26 @@ the web app, behind its own human gate, or by an RPC call with an admin's key.
 [`--revoke`] and `--device <id> --revoke`; it no longer mints device keys.
 `--revoke` needs one of those two: with a plain email it is refused.
 
+### The web UI inside the app
+
+The app shows the server's web UI signed in as the device's owner, with no second login (ALL-450).
+
+1. With its key, on the pinned API URL, the app calls `createWebSession({ clientId })` (scope `device`, its own id
+   only) and gets `{ cookie: { name, value }, expiresAt }`. The owner is the learner whose mastery the device already
+   reads (`masteryLearnerFor`: the first `LEARNER_ADMIN_EMAILS` account). 404 when the server publishes no `web`.
+2. The app puts the cookie in its web view's jar for the advertised `web` origin (HttpOnly, SameSite=Lax, Secure on
+   https, no expiry) and opens `web`. The key never leaves the app's Rust side, and neither the key nor the cookie is
+   ever in a URL, a file or a log.
+
+The session (`deviceWebSession` in `auth.ts`, on every request) lasts one hour from its creation and is never extended.
+It names the key that opened it (`session.device_key_id`, `ON DELETE CASCADE`), so revoking the key or pairing again ends
+it at once; a disabled or expired key does too. The app opens a new session at half of the hour.
+
+It holds its owner's scopes, so a device key now reaches what the owner can do in the web UI, for as long as the key
+lives. It cannot buy anything that outlives the key: under `/api/auth` it may only read itself and sign out (no API key,
+no list of sessions), and `decidePairing` refuses it, so a device is approved in a browser. A test device, the CI minter,
+a pairing session and another web session cannot open one.
+
 ### Confined credentials
 
 Three principals hold a scope that CONFINES them (`CONFINED_SCOPES` in

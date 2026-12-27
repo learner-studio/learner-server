@@ -118,6 +118,8 @@ export const RPC = {
   exchangeDeviceSession: rpc(Desktop.ExchangeDeviceSessionInput, Desktop.ExchangeDeviceSessionOutput, 'desktop'),
   /** Pairing, after the key is stored: signs the pairing session out (desktop.ts, "Pairing"). */
   confirmDeviceKey: rpc(Desktop.ConfirmDeviceKeyInput, Desktop.ConfirmDeviceKeyOutput, 'desktop'),
+  /** The web UI inside the app: a short web session as the device's owner (desktop.ts, "The web UI inside the app"). */
+  createWebSession: rpc(Desktop.CreateWebSessionInput, Desktop.CreateWebSessionOutput, 'desktop'),
   // CI test devices (docs/specs/server-desktop-pairing.md): the `ci-mint` credential only.
   createTestDevice: rpc(Desktop.CreateTestDeviceInput, Desktop.CreateTestDeviceOutput, 'desktop'),
   revokeTestDevice: rpc(Desktop.RevokeTestDeviceInput, Desktop.RevokeTestDeviceOutput, 'desktop'),
