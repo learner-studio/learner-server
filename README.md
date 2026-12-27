@@ -96,10 +96,13 @@ Every question has a flag, so it also runs unattended:
 `./install.sh --help` lists them all. Run it again at any time: it changes only
 what differs, and a newer checkout upgrades the server.
 
-- **The server** needs Linux with systemd and Postgres 17. A missing system
+- **The server on Linux** needs systemd and Postgres 17. A missing system
   package is reported with the command that installs it, not installed for you. It
   runs the standalone build from `/opt/learner`, with settings in `/etc/learner`.
-- **Hindsight comes with it**: the local vector store behind the semantic index,
+- **The server on a Mac** (`--server local`, Apple silicon) runs as you, without sudo, while you are
+  logged in: two launchd agents, with everything they have in `~/Library/Application Support/Learner`.
+  Postgres 17 comes from Homebrew if the Mac has none. Hindsight is left out there.
+- **Hindsight comes with it on Linux**: the local vector store behind the semantic index,
   as the unit `learner-hindsight` on 127.0.0.1:18925. The installer builds its
   runtime on the server with [uv](https://docs.astral.sh/uv/) and fetches its
   130 MB embedding model then, not at first use; it runs offline afterwards. It
@@ -111,7 +114,7 @@ what differs, and a newer checkout upgrades the server.
   `/etc/learner/nginx`, and the installer says where to include them. The web app
   has no sign-in of its own, so publish it only behind yours (`--gate-key`).
 - **Background grading is off** unless you pass `--schedules on`: it spends your model quota.
-- **Not there yet**: a server on macOS, and wiring the hook into Codex.
+- **Not there yet**: a server on a Mac over SSH, and wiring the hook into Codex.
 
 The Learner app is a download from the releases page. Its setup wizard runs this same installer
 as one program, `learner-setup` (`bun run build:setup [--target=bun-darwin-arm64] --outfile=learner-setup`),
@@ -173,8 +176,7 @@ The macOS app in `apps/desktop` cannot do this yet (ALL-231).
 A remote install publishes no web UI or GrowthBook until you put them behind
 your own login (`LEARNER_WEB_URL`, `LEARNER_GROWTHBOOK_URL`); the spec,
 [docs/specs/server-desktop-pairing.md](docs/specs/server-desktop-pairing.md),
-says why. A macOS package for the server itself (launchd, Homebrew Postgres)
-does not exist yet.
+says why.
 
 To capture another machine's sessions, run `./install.sh --server existing
 --server-url URL --uploader yes` on that machine. See the
