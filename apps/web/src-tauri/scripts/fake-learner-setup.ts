@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// A stand-in for `learner-setup` that speaks the contract the app calls it by (apps/app/README.md) and installs nothing.
+// A stand-in for `learner-setup` that speaks the contract the app calls it by (apps/web/src-tauri/README.md) and installs nothing.
 // The e2e runner points $LEARNER_SETUP_BIN here; $FAKE_SETUP_DIR holds what it needs and what it did:
 //   server.json      { serverUrl, admin }: the running throwaway server, and the headers of its admin
 //   fail-<step>      the step fails with this file's text; hold-<step>: it waits while the file is there
@@ -8,8 +8,14 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { OPTIONS, conflict } from '../../../scripts/setup.js'
+import { OPTIONS, conflict } from '../../../../scripts/setup.js'
 
+// The hook installer is the real one, as in the compiled learner-setup.
+if (process.argv[2] === 'hook-install') {
+  process.argv.splice(2, 1)
+  await (await import('../../../../clients/hook/src/install.js')).main()
+  process.exit()
+}
 const dir = process.env.FAKE_SETUP_DIR!
 const args = process.argv.slice(2)
 const { serverUrl, admin } = JSON.parse(readFileSync(join(dir, 'server.json'), 'utf8')) as { serverUrl: string; admin: Record<string, string> }

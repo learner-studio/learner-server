@@ -286,7 +286,7 @@ pub struct WizardView {
     approval: Approval,
 }
 
-fn setup_bin() -> Result<PathBuf, String> {
+pub fn setup_bin() -> Result<PathBuf, String> {
     let bin = match std::env::var_os("LEARNER_SETUP_BIN") {
         Some(b) => PathBuf::from(b),
         None => std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("learner-setup"),

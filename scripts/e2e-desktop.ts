@@ -1,4 +1,4 @@
-// The Learner app (apps/app, Tauri), paired with a real learner-server through Better Auth's device authorization, and
+// The Learner app (apps/web/src-tauri, Tauri), paired with a real learner-server through Better Auth's device authorization, and
 // driven headless: `bun run e2e:desktop`. Prints checks 1-10, each PASS or FAIL, and exits 0 only if every one passes.
 //
 //   --wizard                                       only check 10, the first-run setup wizard (e2e-wizard.ts)
@@ -12,7 +12,7 @@
 // server's own secret instead of through Google. The remote configuration runs the SHIPPED
 // deploy/nginx/learner-api.conf in a throwaway nginx.
 // Every assertion goes through the server's API or the app's UI (WebDriver through tauri-driver, under Xvfb, with a
-// throwaway D-Bus session and Secret Service: apps/app/scripts/headless.sh); seeding goes through createTestDevice and
+// throwaway D-Bus session and Secret Service: apps/web/src-tauri/scripts/headless.sh); seeding goes through createTestDevice and
 // seedMasteryGain. The app's own `learner-desktop key <id>` reads a device key back, to call the API as that device.
 // No key, token or code is printed.
 import { spawn, spawnSync } from 'node:child_process'
@@ -28,16 +28,17 @@ import { migrate } from './migrate.js'
 import { wizardChecks } from './e2e-wizard.js'
 import { ROOT, killOnInterrupt, launch, launched, sleep, stop, until } from './stack.js'
 
-const DESKTOP = join(ROOT, 'apps/app')
-const TAURI = join(DESKTOP, 'src-tauri')
+const TAURI = join(ROOT, 'apps/web/src-tauri')
 const BIN = join(TAURI, 'target/release/learner-desktop')
-const HEADLESS = join(DESKTOP, 'scripts/headless.sh')
+const HEADLESS = join(TAURI, 'scripts/headless.sh')
 const PORT = Number(process.env.LEARNER_PORT ?? 3029)
 const [NGINX_PORT, RECORDER_PORT, DRIVER_PORT, NATIVE_PORT] = [PORT + 1, PORT + 2, PORT + 3, PORT + 4]
 const BASE = `http://127.0.0.1:${PORT}`
 const WORK = join('/var/tmp/learner-e2e-desktop', `${Date.now()}`)
 const PG = `learner-e2e-desktop-${process.pid}`
 mkdirSync(WORK, { recursive: true })
+/** The real setup program, compiled: the app's hook installer and uploader. */
+const SETUP = join(WORK, 'learner-setup')
 
 // ---------------------------------------------------------------- results: checks 1-10, each made of named parts
 const NAMES: Record<number, string> = {
@@ -135,12 +136,12 @@ type View = {
   notes: { runId: string; opened: string; text: string }[]; baseline: string; beats: number; version: string; pairingState: string
   moved: string; uploads: string; hook: string
 }
-const SNAPSHOT = `const $ = (id) => document.getElementById(id); return {
-  health: $('health').dataset.state, healthReason: $('health-reason').textContent, pair: $('pair-status').dataset.state,
-  message: $('pair-message').textContent, userCode: $('user-code').textContent, verify: $('verify-link').getAttribute('href'),
-  notes: [...document.querySelectorAll('#notifications li')].map((li) => ({ runId: li.dataset.runId, opened: li.dataset.opened, text: li.textContent })),
-  baseline: $('baseline').textContent, beats: Number($('heartbeat').dataset.count), version: $('heartbeat').dataset.endpointsVersion,
-  pairingState: $('heartbeat').dataset.pairingState, moved: $('moved').textContent, uploads: $('uploads').textContent, hook: $('hook').textContent }`
+/** The app's own state (`view` in the Rust core), whatever page the window shows. */
+const SNAPSHOT = `const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke('view').then((v) => done({
+  health: v.health, healthReason: v.healthReason, pair: v.pairState, message: v.pairMessage, userCode: v.userCode ?? '', verify: v.verifyUrl,
+  notes: v.notifications.map((n) => ({ runId: n.runId, opened: String(n.opened), text: n.conceptName + ': ' + n.line + (n.quote ? ' · “' + n.quote + '”' : '') })),
+  baseline: v.baseline ?? '', beats: v.heartbeats, version: v.endpointsVersion ?? '', pairingState: v.pairingState ?? '', moved: v.moved ?? '',
+  uploads: v.uploader, hook: v.hook }), (e) => done({ message: String(e) }))`
 
 export class App {
   readonly home: string
@@ -154,8 +155,8 @@ export class App {
     mkdirSync(this.config, { recursive: true })
   }
   private get headlessEnv() {
-    return { PATH: process.env.PATH!, HOME: this.home, LEARNER_CONFIG_DIR: this.config, LEARNER_TEST_MODE: '1', LEARNER_SERVER_REPO: ROOT,
-      LEARNER_BUN: process.execPath, AI_VAULT_DATA: join(this.home, 'ai-vault'), RUST_BACKTRACE: '1', ...this.env }
+    return { PATH: process.env.PATH!, HOME: this.home, LEARNER_CONFIG_DIR: this.config, LEARNER_TEST_MODE: '1', LEARNER_SETUP_BIN: SETUP,
+      AI_VAULT_DATA: join(this.home, 'ai-vault'), RUST_BACKTRACE: '1', ...this.env }
   }
   /** The driver's log of the current session: the app's stderr lands here. */
   log = ''
@@ -182,7 +183,7 @@ export class App {
     await this.until('the window', 30_000, (v) => v.health !== undefined)
     return this
   }
-  view = async () => (await this.wd('POST', `/session/${this.session}/execute/sync`, { script: SNAPSHOT, args: [] })) as View
+  view = async () => (await this.wd('POST', `/session/${this.session}/execute/async`, { script: SNAPSHOT, args: [] })) as View
   shoot = async (file: string) => writeFileSync(file, Buffer.from(await this.wd('GET', `/session/${this.session}/screenshot`) as string, 'base64'))
   run = (script: string, ...args: unknown[]) => this.wd('POST', `/session/${this.session}/execute/sync`, { script, args })
   async until(what: string, timeoutMs: number, probe: (v: View) => unknown) {
@@ -193,10 +194,9 @@ export class App {
       throw new Error(`${(error as Error).message} (last: ${JSON.stringify(last && { ...last, notes: last.notes.length })})`)
     }
   }
-  /** Fill the pairing form and press Pair; resolves to the user code the app shows. */
+  /** Ask the app to pair, as its pages do; resolves to the user code the app shows. */
   async pair(apiUrl: string, clientId: string) {
-    await this.run(`document.getElementById('server-url').value = arguments[0]; document.getElementById('client-id').value = arguments[1];
-      document.getElementById('pair-start').click()`, apiUrl, clientId)
+    await this.run(`window.__TAURI_INTERNALS__.invoke('start_pairing', { apiUrl: arguments[0], clientId: arguments[1] })`, apiUrl, clientId)
     return (await this.until('a user code', 60_000, (v) => v.pair === 'waiting' && v.userCode)).userCode
   }
   /** The app this runner's driver started: only its own process tree is searched, never the box's. */
@@ -227,7 +227,7 @@ export class App {
   /** The hook installer's own `--check`, as Claude Code would run it for this user. */
   hookCheck() {
     const running = keyrings(this.home)
-    const r = spawnSync('bash', [HEADLESS, process.execPath, join(ROOT, 'clients/hook/src/install.ts'), '--check'], { env: this.headlessEnv })
+    const r = spawnSync('bash', [HEADLESS, SETUP, 'hook-install', '--check'], { env: this.headlessEnv })
     reapKeyrings(this.home, running)
     return JSON.parse(r.stdout.toString().trim().split('\n').filter((l) => l.startsWith('{')).at(-1) ?? '{}')
   }
@@ -367,8 +367,12 @@ const sha = (buf: Buffer) => createHash('sha256').update(buf).digest('hex')
 
 async function main() {
   // Setup ----------------------------------------------------------------
-  log(`e2e:desktop: app ${DESKTOP}, work ${WORK}`)
+  log(`e2e:desktop: app ${TAURI}, work ${WORK}`)
   let t = Date.now()
+  for (const args of [['run', '--cwd', 'apps/web', 'build'], ...(WIZARD_ONLY ? [] : [['run', 'build:setup', '--target=bun-linux-x64', `--outfile=${SETUP}`]])]) {
+    const r = spawnSync('bun', args, { cwd: ROOT })
+    must(r.status === 0, `bun ${args.join(' ')} failed: ${r.stderr.toString().slice(-500)}`)
+  }
   const build = spawnSync('nice', ['-n', '19', 'cargo', 'build', '--release', '-j', '6'], { cwd: TAURI, env: { ...process.env, PATH: `${process.env.HOME}/.cargo/bin:${process.env.PATH}` }, stdio: ['ignore', 'pipe', 'pipe'] })
   writeFileSync(join(WORK, 'cargo.log'), Buffer.concat([build.stdout, build.stderr]))
   must(build.status === 0 && existsSync(BIN), `cargo build failed (${join(WORK, 'cargo.log')})`)
@@ -464,7 +468,7 @@ async function main() {
   })
   await check(5, 'opening it records opened once; a replay records nothing new; nothing past the cursor reappears', async () => {
     must(seeded, 'no seeded gain')
-    await ci.run(`document.querySelector('#notifications li').click()`)
+    await ci.run(`window.__TAURI_INTERNALS__.invoke('open_notification', { runId: arguments[0] })`, seeded.runId)
     await ci.until('opened', 30_000, (v) => v.notes[0]?.opened === 'true')
     const key = ci.key(ciId)
     const replayedAt = Date.now()

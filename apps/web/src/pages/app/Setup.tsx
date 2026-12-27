@@ -5,7 +5,7 @@ import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { Field, Input } from '../../components/ui/input'
 import { Switch } from '../../components/ui/switch'
-import { pairWith, reviewButton, reviewSummary, setupDo, setupNext, useSetup, type Answers, type Setup } from '../../lib/setup'
+import { pairWith, reviewButton, reviewSummary, SETUP_KEY, setupDo, setupNext, useSetup, type Answers, type Setup } from '../../lib/setup'
 import type { AppView } from '../../lib/native'
 
 const SCREENS = ['server', 'details', 'machine', 'review', 'pair']
@@ -119,7 +119,7 @@ function Wizard({ setup, pairing }: { readonly setup: Setup; readonly pairing: A
   const [error, setError] = useState<string | null>(null)
   const a = { ...setup.answers, ...edits }
   const set = (change: Partial<Answers>) => { setError(null); setEdits((e) => ({ ...e, ...change })) }
-  const act = (work: Promise<void>) => { setError(null); work.catch((e: unknown) => setError(String(e))).finally(() => queryClient.invalidateQueries({ queryKey: ['app-setup'] })) }
+  const act = (work: Promise<void>) => { setError(null); work.catch((e: unknown) => setError(String(e))).finally(() => queryClient.invalidateQueries({ queryKey: SETUP_KEY })) }
   const { screen } = setup, review = reviewButton(setup)
   const held = setup.work.state === 'running' || pairing.pairState === 'exchanging'
   const next = () => act(screen === 'review' ? setupDo(review.action) : setupNext(a))

@@ -42,6 +42,15 @@ pub struct View {
     pub hook: String,
 }
 
+/// What the page signs in to the paired server with. The device key itself never leaves this process.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSession {
+    pub api_base: String,
+    pub token: String,
+    pub expires_at: String,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Note {
@@ -162,6 +171,18 @@ impl Core {
             v.pair_state = "checking".into();
         });
         self.inbox.lock().unwrap().start = Some((api_url.into(), client_id.into()));
+    }
+
+    /// An hour-long session as the device's owner, opened with the device key; None when not paired.
+    pub fn web_session(&self) -> Result<Option<WebSession>, String> {
+        let Some(pin) = self.store.read::<Pin>(pairing::PIN) else { return Ok(None) };
+        let rpc = Rpc { base: rpc::normalized(&pin.api_url), key: pairing::secret_get(&pin.client_id)?, client_id: pin.client_id };
+        let reply = rpc.call("createWebSession", json!({ "clientId": rpc.client_id }));
+        let text = |name: &str| reply.body.get(name).and_then(Value::as_str).map(str::to_string);
+        match (reply.ok(), text("token"), text("expiresAt")) {
+            (true, Some(token), Some(expires_at)) => Ok(Some(WebSession { api_base: rpc.base, token, expires_at })),
+            _ => Err(format!("the server opened no session for this app: {}", reply.describe())),
+        }
     }
 
     pub fn cancel_pairing(&self) {

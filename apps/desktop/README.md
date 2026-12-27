@@ -24,7 +24,7 @@ and hosts the Learner web app. Run the commands below from `apps/desktop`. The d
 > repository has no macOS build yet (ALL-231): the workflow in `.github/` here does not run, and
 > the updater still looks for builds in the archived repository, so it finds no new ones.
 
-The Tauri app in [`apps/app`](../app/README.md) has the server-facing half (pairing, heartbeat,
+The Tauri app in [`apps/web/src-tauri`](../web/src-tauri/README.md) has the server-facing half (pairing, heartbeat,
 mastery feed, uploads, hook, tray health) and is becoming the one Learner app; this Swift app is macOS only.
 
 Codex CLI and Claude Code sessions are captured by learner-server's `clients/uploader`

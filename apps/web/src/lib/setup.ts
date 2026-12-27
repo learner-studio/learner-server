@@ -22,8 +22,10 @@ export interface Setup {
   approval: { state: '' | 'running' | 'done' | 'failed'; message: string }
 }
 
+/** Under `app-view`, which the shell keeps when it drops the old server's answers: losing this one would unmount the shell. */
+export const SETUP_KEY = ['app-view', 'setup']
 export const useSetup = () => useQuery({
-  queryKey: ['app-setup'], enabled: inApp, refetchInterval: 500, retry: false,
+  queryKey: SETUP_KEY, enabled: inApp, refetchInterval: 500, retry: false,
   queryFn: async () => { const [setup, pairing] = await Promise.all([invoke<Setup>('wizard_view'), invoke<AppView>('view')]); return { setup, pairing } },
 })
 export const setupNext = (answers: Answers) => invoke<void>('wizard_next', { answers })
