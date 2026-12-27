@@ -1,25 +1,20 @@
 #!/usr/bin/env bash
 #
-# test.sh -- runs the test lanes. Every workflow (coach, trial outbox, chat export ->
-# voice -> archive, helpers, status) has end-to-end tests in each lane.
+# test.sh -- runs the test lanes. Every workflow (coach, trial database, chat export -> voice,
+# status, the helper itself) has end-to-end tests in each lane.
 #
 #   light   Tests/LightTests    Fixtures and stand-ins only: no network, no live
 #                               screenpipe, no Bluetooth, no launchd. The whole lane
 #                               (tests, not the build) must finish in under 60 s.
-#                               Runs on every commit (.githooks/pre-commit).
-#   medium  Tests/MediumTests   Real child processes, the built app binary, local
+#   medium  Tests/MediumTests   Real child processes, the built binary, local
 #                               stand-in servers, real timeouts. 60-180 s.
-#                               Runs before every push (.githooks/pre-push).
 #   heavy   Tests/HeavyTests    The live machine: screenpipe on :3030, ai-vault and
-#                               its logins, learner-server, the Pavlok if paired; the
-#                               release build and signed bundle; the audio benchmark
-#                               through screenpipe's speech-to-text. 3+ min. Runs before every push. A suite skips (with
-#                               a reason) when its dependency is missing. Anything
-#                               that would stop the owner's real recording stack also
-#                               needs LEARNER_HEAVY_DESTRUCTIVE=1.
+#                               its logins, the Pavlok if paired; the audio benchmark
+#                               through screenpipe's speech-to-text. 3+ min. By hand, on
+#                               a Mac in use: CI runs light and medium only. A suite
+#                               skips (with a reason) when its dependency is missing.
 #
 # Usage: scripts/test.sh [light|medium|heavy|all] [extra swift test args]
-# Hooks: git config core.hooksPath .githooks   (scripts/install-hooks.sh does this)
 #
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -42,7 +37,7 @@ run_lane() {
   target="$(tr '[:lower:]' '[:upper:]' <<< "${lane:0:1}")${lane:1}Tests"
   printf '\n\033[1m==> %s lane (%s)\033[0m\n' "$lane" "$target"
   if [ "${LEARNER_TEST_ENV:-}" = runner ]; then
-    echo "TEST ENVIRONMENT: runner (GitHub, clean Mac; fixtures and snapshots, no owner accounts)"
+    echo "TEST ENVIRONMENT: runner (GitHub, clean Mac; fixtures, no owner accounts)"
   else
     echo "TEST ENVIRONMENT: mac (the owner's Mac; live screenpipe, ai-vault and logins)"
   fi
@@ -56,12 +51,6 @@ run_lane() {
   start=$(date +%s)
   if [ "$lane" = heavy ]; then
     export LEARNER_HEAVY=1
-    # The heavy lane also checks the app as it ships: a release build, packaged and signed
-    # by build-app.sh (Tests/HeavyTests/BundleTests). Built here, so a slow compile does
-    # not count against a test's time limit; a failing release build fails the lane.
-    echo "building the release binary..."
-    swift build -c release --product LearnerDesktop >/dev/null || { echo "release build failed"; swift build -c release --product LearnerDesktop 2>&1 | grep -E "error" | head -20; return 1; }
-    export LEARNER_RELEASE_BINARY="$PWD/.build/release/LearnerDesktop"
   else
     # Light and medium never see the real app data or ai-vault export.
     local sandbox

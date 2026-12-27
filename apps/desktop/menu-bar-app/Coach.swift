@@ -189,7 +189,7 @@ final class SpeakingCoach {
     private let log = Log("Coach")
     private let experimentLog = Log("Experiment")
 
-    /// The tray redraws on this.
+    /// The helper reports its state on this.
     var onStreakUpdated: ((TimeInterval) -> Void)?
 
     // Session and call
@@ -262,10 +262,6 @@ final class SpeakingCoach {
     var canAlert: Bool { !settings.alertOnlyDuringCalls || call != nil }
     var isWarningActive: Bool { canAlert && currentStreak >= CuePhase.warning.seconds && currentStreak < CuePhase.hardStop.seconds }
     var isAlertActive: Bool { canAlert && currentStreak >= CuePhase.hardStop.seconds }
-    var formattedDuration: String {
-        let total = max(0, Int(currentStreak))
-        return String(format: "%d:%02d", total / 60, total % 60)
-    }
 
     // MARK: The loop
 

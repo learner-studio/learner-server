@@ -2,7 +2,6 @@ import Foundation
 @testable import LearnerDesktop
 import TestSupport
 
-
 /// A unique job name, and its state file removed afterwards.
 final class JobName {
     let name: String
@@ -19,9 +18,6 @@ final class StubTransport: HTTPTransport, @unchecked Sendable {
         let body: [String: Any]?
         var path: String { url.path }
         func header(_ name: String) -> String? { headers.first { $0.key.lowercased() == name.lowercased() }?.value }
-        /// archiveConversationDocuments / recordHabitEvents: the ids in the batch.
-        var documentIds: [String] { ((body?["data"] as? [String: Any])?["documents"] as? [[String: Any]] ?? []).compactMap { $0["documentId"] as? String } }
-        var eventIds: [String] { ((body?["data"] as? [String: Any])?["events"] as? [[String: Any]] ?? []).compactMap { $0["eventId"] as? String } }
     }
 
     private let lock = NSLock()
@@ -69,7 +65,7 @@ enum Vault {
         return f
     }
 
-    /// The repository root (for contract/ and config/ files).
+    /// The repository root (for test and config/ files).
     static var repo: String {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().path

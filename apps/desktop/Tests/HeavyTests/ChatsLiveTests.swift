@@ -3,16 +3,13 @@ import Testing
 @testable import LearnerDesktop
 import TestSupport
 
-// The live machine, read-only: the real ai-vault export, the real archive ledger, the
-// real ChatGPT session (one GET) and learner-server's public health check. Nothing here
-// writes a file, a ledger row or a server record. Runs only with LEARNER_HEAVY=1
+// The live machine, read-only: the real ai-vault export and the real ChatGPT session (one
+// GET). Nothing here writes a file. Runs only with LEARNER_HEAVY=1
 // (scripts/test.sh heavy); every suite says why it skips.
 
 private let heavy = ProcessInfo.processInfo.environment["LEARNER_HEAVY"] == "1"
 private let home = NSHomeDirectory()
 private let vaultRoot = home + "/ai-vault-data"
-private let ledgerPath = home + "/.ai-aggregator/sync-ledger.sqlite"
-private let aiVaultConfig = home + "/.ai-vault/config.json"
 
 private func exists(_ p: String) -> Bool { FileManager.default.fileExists(atPath: p) }
 
@@ -41,28 +38,12 @@ struct VaultExportLiveTests {
         #expect(documents > 0)
     }
 
-    @Test(.enabled(if: exists(ledgerPath), "no archive ledger yet"))
-    func theLedgerIsConsistentWithTheFiles() throws {
-        let ledger = try ArchiveLedger(path: ledgerPath, readOnly: true)
-        let rows = ledger.all()
-        #expect(!rows.isEmpty)
-        var mismatched: [String] = []
-        var current = 0, pending = 0, gone = 0
-        for (path, row) in rows {
-            #expect(["synced", "failed", "skipped"].contains(row.status), "\(row.documentId): \(row.status)")
-            guard exists(path) else { gone += 1; continue }
-            let r = try ConversationParser.parseFile(path)
-            if row.documentId != r.documentId { mismatched.append("\(row.documentId) != \(r.documentId)") }
-            guard row.contentHash == r.contentSha256 else { pending += 1; continue }
-            current += 1
-            // Same content: the ledger's verdict must still be the parser's.
-            if row.status == "skipped" && r.document != nil { mismatched.append("\(row.documentId): skipped but has text") }
-            if row.status == "synced" && r.document == nil { mismatched.append("\(row.documentId): synced but has no text") }
-            if row.status == "synced" && row.messageCount != r.document?.messages.count { mismatched.append("\(row.documentId): message count") }
-        }
-        #expect(mismatched == [])
-        #expect(current > 0)
-        Swift.print("ledger: \(rows.count) rows, \(current) current, \(pending) changed since sent (the next sweep sends them), \(gone) files gone")
+    @Test(.enabled(if: VaultExport.installedCLI() != nil, "ai-vault is not installed under nvm"))
+    func theAiVaultCLIIsInstalledAndRuns() throws {
+        // --help only prints: the export's `backup` command must be there.
+        let r = ChildProcess.run(try #require(VaultExport.installedCLI()), ["--help"], timeout: 30, env: ChildProcess.toolEnvironment, stderr: true)
+        #expect(r.status == 0, "ai-vault --help: \(r.stopped ?? r.output)")
+        #expect(r.output.contains("backup"))
     }
 }
 
@@ -106,23 +87,7 @@ struct ChatGPTLiveTests {
 /// reported as SKIPPED, by name, and counted as skipped (never passed). Every other check
 /// still runs. A signed-in session that fails the read still fails.
 private func skipLoginExpired(_ detail: String) throws -> Never {
-    let line = "SKIPPED live check ChatGPTLiveTests.theSavedCookiesOpenASessionAndOneConversationLoads: ChatGPT login expired (\(detail)); renew it from the menu: Sign In Again"
+    let line = "SKIPPED live check ChatGPTLiveTests.theSavedCookiesOpenASessionAndOneConversationLoads: ChatGPT login expired (\(detail)); sign in again from the app's settings"
     FileHandle.standardError.write(Data(("\n*** " + line + " ***\n").utf8))
     try Test.cancel(Comment(rawValue: line))
-}
-
-@Suite("Live learner-server (health only)", .tags(.heavy, .outbox), .quietLog, .timeLimit(.minutes(2)), .enabled(if: heavy, "heavy lane only (LEARNER_HEAVY=1)"))
-struct LearnerServerLiveTests {
-    @Test func theServerAnswersItsHealthCheck() {
-        let r = LearnerRPC.shared.health(timeout: 15)
-        #expect(r.status == 200, "\(LearnerRPC.shared.baseURL)/api/health: \(r.error ?? "HTTP \(r.status)")")
-    }
-
-    @Test(.enabled(if: VaultExport.installedCLI() != nil, "ai-vault is not installed under nvm"))
-    func theAiVaultCLIIsInstalledAndRuns() throws {
-        // --help only prints: the export's `backup` command must be there.
-        let r = ChildProcess.run(try #require(VaultExport.installedCLI()), ["--help"], timeout: 30, env: ChildProcess.toolEnvironment, stderr: true)
-        #expect(r.status == 0, "ai-vault --help: \(r.stopped ?? r.output)")
-        #expect(r.output.contains("backup"))
-    }
 }

@@ -10,7 +10,7 @@ import TestSupport
 private let env = ProcessInfo.processInfo.environment
 private let heavy = env["LEARNER_HEAVY"] == "1"
 private let screenpipe = URL(string: env["SCREENPIPE_API"] ?? "http://localhost:3030")!
-private let installedApp = NSHomeDirectory() + "/Applications/Learner Desktop.app"
+private let installedApp = "/Applications/Learner.app/Contents/Helpers/LearnerNative.app"
 /// The installed bundle keeps its pre-rename identifier (TCC grants and settings).
 private let appDomain = "com.benpollack.ai-aggregator-menubar"
 
@@ -134,17 +134,17 @@ struct CoachHeavyTests {
         #expect(toast.panel?.isVisible == false)
     }
 
-    /// The installed bundle carries the Bluetooth usage strings, or macOS kills it the
-    /// moment it creates a CBCentralManager.
+    /// The installed bundle carries the usage strings, or macOS kills it the moment it
+    /// asks for Bluetooth or the microphone.
     @Test(.enabled("no installed app at \(installedApp)") { FileManager.default.fileExists(atPath: installedApp) })
-    func theInstalledBundleCanAskForBluetooth() throws {
+    func theInstalledBundleCanAskForPermission() throws {
         let plist = try #require(NSDictionary(contentsOfFile: installedApp + "/Contents/Info.plist"))
-        for key in ["NSBluetoothAlwaysUsageDescription", "NSBluetoothPeripheralUsageDescription"] {
+        for key in ["NSBluetoothAlwaysUsageDescription", "NSMicrophoneUsageDescription"] {
             #expect(!((plist[key] as? String) ?? "").isEmpty, "\(key) is missing")
         }
     }
 
-    /// One 25% vibration -- never a zap -- through the installed app, verified from its log.
+    /// One 25% vibration -- never a zap -- through the installed helper (quit the app first), verified from its log.
     @Test(.enabled("fires the wristband: set LEARNER_HEAVY_PAVLOK=1") { env["LEARNER_HEAVY_PAVLOK"] == "1" },
           .enabled("no paired wristband (pavlok_last_device_id unset)") { defaultsValue("pavlok_last_device_id") != nil },
           .enabled("no installed app at \(installedApp)") { FileManager.default.fileExists(atPath: installedApp) })

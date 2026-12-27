@@ -1,20 +1,18 @@
 #!/usr/bin/env bash
 #
-# uninstall-app.sh -- the reverse of build-app.sh's install: stops the app, removes its
-# LaunchAgent, ~/Applications/Learner Desktop.app and the automatic updater (which would
-# otherwise reinstall it), then checks that nothing is left running or registered. Exits 1
-# and names every leftover.
+# uninstall-app.sh -- removes the old Learner Desktop menu-bar app, which the one Learner app
+# replaces: stops it, then deletes its LaunchAgent, ~/Applications/Learner Desktop.app and its
+# automatic updater (which would otherwise reinstall it), and checks that nothing is left
+# running or registered. Exits 1 and names every leftover.
 #
-#   PURGE_DATA=1   also deletes the app's data (~/.ai-aggregator) and its saved settings
-#                  (UserDefaults). For CI runners only: on the owner's Mac that is the
-#                  coaching history and the experiment ledger.
+# Run it before using coaching or chat export in the Learner app: both would do them twice.
+# The coaching history (~/.ai-aggregator) and saved settings stay: the Learner app uses them.
 #
 set -uo pipefail
 
 APP="${HOME}/Applications/Learner Desktop.app"
 LABEL="com.benpollack.learner-desktop"
 AGENT="${HOME}/Library/LaunchAgents/${LABEL}.plist"
-BUNDLE_ID="com.benpollack.ai-aggregator-menubar"
 DOMAIN="gui/$(id -u)"
 EXE_PATTERN="Learner Desktop.app/Contents/MacOS/learner-desktop"
 UPDATER_LABEL="com.benpollack.learner-desktop-updater"
@@ -49,12 +47,6 @@ rm -f "${AGENT}"
 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister \
   -u "${APP}" >/dev/null 2>&1 || true
 
-if [ "${PURGE_DATA:-0}" = 1 ]; then
-  echo "PURGE_DATA=1: removing ~/.ai-aggregator and the app's saved settings..."
-  rm -rf "${HOME}/.ai-aggregator"
-  defaults delete "${BUNDLE_ID}" >/dev/null 2>&1 || true
-fi
-
 leftovers=()
 pgrep -f "${EXE_PATTERN}" >/dev/null && leftovers+=("a learner-desktop process is still running (pid $(pgrep -f "${EXE_PATTERN}" | tr '\n' ' '))")
 launchctl print "${DOMAIN}/${LABEL}" >/dev/null 2>&1 && leftovers+=("launchd still has ${DOMAIN}/${LABEL}")
@@ -62,14 +54,10 @@ launchctl print "${DOMAIN}/${LABEL}" >/dev/null 2>&1 && leftovers+=("launchd sti
 [ -e "${AGENT}" ] && leftovers+=("${AGENT} still exists")
 launchctl print "${DOMAIN}/${UPDATER_LABEL}" >/dev/null 2>&1 && leftovers+=("launchd still has ${DOMAIN}/${UPDATER_LABEL}")
 [ -e "${UPDATER_AGENT}" ] && leftovers+=("${UPDATER_AGENT} still exists")
-if [ "${PURGE_DATA:-0}" = 1 ]; then
-  [ -e "${HOME}/.ai-aggregator" ] && leftovers+=("${HOME}/.ai-aggregator still exists")
-  defaults read "${BUNDLE_ID}" >/dev/null 2>&1 && leftovers+=("UserDefaults for ${BUNDLE_ID} still exist")
-fi
 
 if [ ${#leftovers[@]} -gt 0 ]; then
   echo "UNINSTALL INCOMPLETE:" >&2
   printf '  - %s\n' "${leftovers[@]}" >&2
   exit 1
 fi
-echo "Uninstalled: no process, no launchd job, no app, no LaunchAgent$([ "${PURGE_DATA:-0}" = 1 ] && echo ", no data")."
+echo "Uninstalled: no process, no launchd job, no app, no LaunchAgent. Its data and settings are kept."

@@ -149,7 +149,7 @@ struct HelperState: Encodable, Equatable {
 }
 
 extension HelperState.Capture {
-    init(_ c: AppStatus.Capture, version: String?, phase: String?) {
+    init(_ c: CaptureState, version: String?, phase: String?) {
         self.init(version: version, phase: phase)
         switch c {
         case .unknown: break
@@ -306,9 +306,6 @@ struct LineSplitter {
 
 @MainActor
 final class HelperApp: NSObject, NSApplicationDelegate {
-    /// `LearnerDesktop helper`: learner-server is the app's business, not this process's.
-    nonisolated static let running = CommandLine.arguments.dropFirst().first == "helper"
-
     private let link: HelperLink
     private let trials: TrialRelay
     private let log = Log("Helper")
@@ -396,14 +393,18 @@ final class HelperApp: NSObject, NSApplicationDelegate {
             VaultExport.shared.onFinished = { [link] in link.send("chats", ["summary": VaultExport.shared.lastSummary]) }
         }
         let watchCapture = wanted.contains(.capture)
+        let logged = Locked((capture: CaptureState.unknown, problems: [Problem]()))
         status = Job("Status", period: 8, backoff: Backoff(base: 8, max: 60), quiet: true) { [weak self] _ in
             guard let self else { return .idle }
             let seen = watchCapture ? StatusProbe.screenpipe() : nil
             let pid = watchCapture ? NSRunningApplication.runningApplications(withBundleIdentifier: "screenpi.pe").first?.processIdentifier : nil
-            if watchCapture, let v = ScreenpipeUpdateCheck.installedAppVersion() { CaptureEnvironment.screenpipeAppVersion = v }
+            if watchCapture, let v = CaptureEnvironment.installedAppVersion() { CaptureEnvironment.screenpipeAppVersion = v }
             let logger = HabitEventLogger.shared
             let counts = HelperState.Trials(unsent: logger.getUnsyncedCount(), parked: logger.parkedCount(), total: logger.getTotalTrialCount())
             let problems = StatusProbe.problems()
+            let now = (capture: seen ?? .unknown, problems: problems)
+            StatusProbe.logChanges(from: logged.value, to: now)
+            logged.value = now
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     if let seen {
