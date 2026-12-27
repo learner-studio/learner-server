@@ -16,7 +16,7 @@ import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { ETC, SETTINGS, envFile, portFree } from './components/host.js'
-import { components } from './components/index.js'
+import { leftOut, linuxComponents, macComponents, notOnMac, partId, withoutOptions } from './components/index.js'
 import { buildRelease, releaseDir, sourceVersion, versionIn, type Target } from './release.js'
 import { asLines, describe, read, run, runSteps, sendOutputTo, sh, type Mode, type State, type Step } from './steps.js'
 
@@ -30,7 +30,7 @@ const HELP = `./install.sh                 asks; every answer also has a flag:
   --public-url URL             local, ssh: the API's URL for other machines, e.g. https://learner.example.org/learner-api
                                (without it only the server's own machine can reach it)
   --web-url URL                local, ssh: the web app's URL behind your login gate, <origin>/learner
-  --port N  --run-as USER  --database-url-file FILE  --schedules on|off  --gate-key
+  --port N  --run-as USER  --database-url-file FILE  --schedules on|off  --gate-key  --without-growthbook  --without-hindsight
                                local, ssh: see scripts/install.ts. FILE is on the server's machine.
                                --run-as and --gate-key are for Linux
   --release-dir DIR            local, ssh: install this release (scripts/release.ts made it) instead of building one
@@ -59,7 +59,7 @@ const shellQuote = (arg: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(arg) ? arg 
 export const OPTIONS = {
   server: { type: 'string' }, 'ssh-host': { type: 'string' }, 'server-url': { type: 'string' }, 'admin-email': { type: 'string' }, 'public-url': { type: 'string' },
   'web-url': { type: 'string' }, port: { type: 'string' }, 'run-as': { type: 'string' }, 'database-url-file': { type: 'string' }, schedules: { type: 'string' },
-  'gate-key': { type: 'boolean' }, 'release-dir': { type: 'string' }, hook: { type: 'string' }, uploader: { type: 'string' }, 'client-id': { type: 'string' },
+  'gate-key': { type: 'boolean' }, ...withoutOptions, 'release-dir': { type: 'string' }, hook: { type: 'string' }, uploader: { type: 'string' }, 'client-id': { type: 'string' },
   yes: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, check: { type: 'boolean' }, json: { type: 'boolean' }, 'approve-code': { type: 'string' }, help: { type: 'boolean' },
 } as const
 type Flags = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>['values']
@@ -148,6 +148,7 @@ const PROBE = `echo "os=$(uname -s)"; echo "arch=$(uname -m)"; echo "uid=$(id -u
 has() { for d in "$1"/*; do [ -f "$d/VERSION" ] && printf '%s ' "$(basename "$d")"; done; }
 echo "installed=$(has /opt/learner)"; echo "staged=$(has "$HOME/.cache/learner")"; [ -e /opt/learner/current ] && echo current=1
 [ -S /run/postgresql/.s.PGSQL.5432 ] && echo postgres=1
+command -v docker >/dev/null && echo docker=1
 [ -f /etc/systemd/system/learner-api.service ] && case "$(head -n 1 /etc/systemd/system/learner-api.service)" in "# Written by the Learner installer"*) ;; *) echo foreign=1;; esac; true`
 
 /** Look at the machine (reads only). `host` undefined: this one. Host keys are checked as your ssh config says. */
@@ -198,10 +199,11 @@ async function serverSteps(f: Flags, m: Machine): Promise<PlanStep[]> {
     const brew = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'].some((path) => existsSync(path))
     if (!brew && !f['database-url-file'] && !existsSync(join(ETC, 'db.env')) && await portFree(5432)) fail('Learner needs Postgres 17, and this Mac has neither that nor Homebrew to install it with. Install Homebrew (https://brew.sh; it asks for your password) or Postgres.app with Postgres 17, then try again')
   } else if (!m.facts.postgres && !m.facts.current && !f['database-url-file']) fail(`${m.name} has no running Postgres 17: install it (Debian 13: sudo apt install postgresql), or name a database with --database-url-file`)
+  if (!mac && !m.facts.docker && !leftOut(f).includes('growthbook')) fail(`${m.name} has no Docker, which GrowthBook runs in: install it (Debian 13: sudo apt install docker.io docker-cli docker-compose; Ubuntu: sudo apt install docker.io docker-compose-v2), or pass --without-growthbook`)
   const from = await source(f, mac ? 'bun-darwin-arm64' : m.facts.arch === 'aarch64' ? 'bun-linux-arm64' : 'bun-linux-x64')
   const has = (where: 'installed' | 'staged') => (m.facts[where] ?? '').split(' ').includes(from.version)
   const there = () => (f.server === 'local' ? from.dir : `${m.facts.home}/.cache/learner/${from.version}`)
-  const args = [...SERVER_FLAGS.flatMap((name) => (f[name] ? [`--${name}`, f[name]] : [])), ...(f['gate-key'] ? ['--gate-key'] : [])]
+  const args = [...SERVER_FLAGS.flatMap((name) => (f[name] ? [`--${name}`, f[name]] : [])), ...(f['gate-key'] ? ['--gate-key'] : []), ...leftOut(f).map((id) => `--without-${id}`)]
   const installed = () => `${m.releases}/${from.version}/install`
   const steps: PlanStep[] = []
   if (from.get) steps.push({
@@ -222,11 +224,11 @@ async function serverSteps(f: Flags, m: Machine): Promise<PlanStep[]> {
       m.facts.staged += ` ${from.version}`
     },
   })
-  const parts = components.map((c) => `; ${c.name}${c.cost ? ` (${c.cost})` : ''}`).join('')
+  const chosen = (mac ? macComponents : linuxComponents).filter((c) => !leftOut(f).includes(partId(c))).map((c) => `; ${c.name} (${c.cost})`).join('')
   steps.push({
     id: 'server', title: `install the server on ${m.name}`, detail: mac
-      ? `as you, without sudo: Postgres 17 with Homebrew (about 80 MB) unless this Mac runs it already, database \`learner\`, settings, keys and the release in ${ETC}, and launchd agents (app.learner.server.*) that start at each login${parts}`
-      : `as root: database \`learner\`, /etc/learner, /opt/learner, units learner-api and learner-worker, the admin's key${parts}`,
+      ? `as you, without sudo: Postgres 17 with Homebrew (about 80 MB) unless this Mac runs it already, database \`learner\`, settings, keys and the release in ${ETC}, and launchd agents (app.learner.server.*) that start at each login${chosen}${notOnMac.map((c) => `. ${c.name} cannot be installed on a Mac; missing without it: ${c.without}`).join('')}`
+      : `as root: database \`learner\`, /etc/learner, /opt/learner, units learner-api and learner-worker, the admin's key${chosen}`,
     ok: () => {
       if (!has('installed')) return false
       const cmd = m.on([...m.root, installed(), 'server', ...args, '--check'], true)
@@ -395,6 +397,9 @@ async function approveFlag(f: Flags, interactive: boolean) {
   await approveCode(machine(f['ssh-host'], interactive), f['approve-code']!)
 }
 
+/** The optional parts this setup can put on that server, those left out by a flag too: the app offers each as a choice. */
+const parts = (f: Flags | undefined) => (f?.server === 'local' && MAC ? macComponents : f?.server === 'ssh' || f?.server === 'local' ? linuxComponents : []).map((c) => ({ id: partId(c), name: c.name, cost: c.cost, without: c.without }))
+
 /** `--json`, the app's way in (contract: ALL-443). Whatever happens is said in JSON, on stdout, and nothing else is. */
 async function json(argv: string[]) {
   const print = (value: object) => console.log(JSON.stringify(value))
@@ -411,7 +416,7 @@ async function json(argv: string[]) {
       await runSteps(await plan(f, false), 'dry-run', (step, state) => {
         if (state !== 'checking') steps.push({ id: step.id, title: step.title, detail: `${state === 'ok' ? 'Already in place. ' : ''}${step.detail ?? ''}`.trim() })
       })
-      return print({ ok: true, steps, notes })
+      return print({ ok: true, steps, notes, parts: parts(f) })
     }
     say = (line) => print({ event: 'log', line: line.trim() })
     sendOutputTo((line) => print({ event: 'log', line: Bun.stripANSI(line) })) // Homebrew colours its lines here too
@@ -423,7 +428,7 @@ async function json(argv: string[]) {
     result(true, null)
   } catch (error) {
     const problem = (error as Error).message
-    if (planning) print({ ok: false, problem })
+    if (planning) print({ ok: false, problem, parts: parts(f) })
     else result(false, problem)
     process.exitCode = 1
   }

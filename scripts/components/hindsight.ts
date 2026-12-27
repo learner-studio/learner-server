@@ -63,6 +63,7 @@ function asReader(url: string | undefined, sql: string) {
 export const hindsight: Component = {
   name: 'Hindsight',
   cost: '2.1 GB of disk, 0.6 GB of memory while it runs, and a download of its Python packages and a 130 MB embedding model: under a minute on a fast line, several on a slow one',
+  without: 'Search by meaning in past sessions, and background grading, which finds its evidence with it. Live feedback still works.',
   ships: [
     'vendor/hindsight', 'deploy/hindsight', 'deploy/systemd/learner-hindsight.service',
     // What the server runs with Hindsight's Python (repoRoot in packages/core).
@@ -83,7 +84,7 @@ export const hindsight: Component = {
       const { bavail, bsize } = statfsSync('/opt')
       if (bavail * bsize < DISK * 2 ** 30) problems.push(`Hindsight needs ${DISK} GB free in /opt to build, and there are ${(bavail * bsize / 2 ** 30).toFixed(1)}`)
     }
-    return problems
+    return problems.map((problem) => `${problem}. Or pass --without-hindsight`)
   },
 
   settings: (current) => ({

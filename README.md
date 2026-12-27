@@ -109,7 +109,8 @@ what differs, and a newer checkout upgrades the server.
   130 MB embedding model then, not at first use; it runs offline afterwards. It
   takes 2.1 GB of disk and 0.6 GB of memory, needs 3 GB free to build, and keeps
   its vectors in a database `hindsight` on the server's own Postgres, which needs
-  pgvector (Debian 13: `postgresql-17-pgvector`).
+  pgvector (Debian 13: `postgresql-17-pgvector`). `--without-hindsight` leaves it out, and
+  with it search by meaning and background grading.
 - **Over SSH**, your own configuration and known hosts apply; an unknown host key stops it.
 - **nginx is yours**: for a public URL the server gets ready files in
   `/etc/learner/nginx`, and the installer says where to include them. The web app
@@ -164,14 +165,18 @@ The server advertises every URL the desktop needs (API, web UI, GrowthBook,
 whether to run the uploader) through `getPairingEndpoints`. Set them up with:
 
 ```bash
-# same machine: the API stays on loopback; add --growthbook for a local GrowthBook on :3200/:3201
-bun scripts/install.ts --out ./install-out [--growthbook] [--apply]
+# same machine: the API stays on loopback
+bun scripts/install.ts --out ./install-out [--apply]
 # remote: the public URL of the API; nginx gets deploy/nginx/learner-api.conf
 bun scripts/install.ts --out ./install-out --api-url https://learner.example.org/learner-api [--apply]
 ```
 
 Then pair the desktop: it shows a short code, and an admin approves it in the
 web app at `<web>/device` (device authorization; no key is ever copied by hand).
+
+`install server` (which `./install.sh` runs) also installs GrowthBook, in Docker on
+loopback (:3200 and :3201), with its owner account already claimed; the owner's
+sign-in is in `/etc/learner/growthbook/owner.env`. `--without-growthbook` skips it.
 
 A remote install publishes no web UI or GrowthBook until you put them behind
 your own login (`LEARNER_WEB_URL`, `LEARNER_GROWTHBOOK_URL`); the spec,

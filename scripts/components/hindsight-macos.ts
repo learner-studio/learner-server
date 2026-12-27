@@ -79,6 +79,7 @@ const available = (name: string) => psql(`SELECT 1 FROM pg_available_extensions 
 export const hindsightMac: Component = {
   name: hindsight.name,
   cost: '1.7 GB of disk, 0.6 GB of memory while it runs, and a download of its Python packages and a 130 MB embedding model: a few minutes',
+  without: hindsight.without,
   ships: hindsight.ships!,
   settings: hindsight.settings!,
 

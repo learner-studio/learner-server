@@ -14,11 +14,11 @@ import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createLearnerClient, RpcError, type RpcName } from '@learner/contract'
 import { Client } from 'pg'
-import { envFile, ETC as HOME, parseEnv, portFree, SETTINGS, text, writeSecret } from './components/host.js'
+import { envFile, ETC as HOME, mergeEnv, parseEnv, portFree, SETTINGS, text, writeSecret } from './components/host.js'
 import { CACHE, INSTALL_ROOT } from './components/hindsight-macos.js'
+import { notOnMac } from './components/index.js'
 import { agentFile, agentPath, DOMAIN, job, load, LOGS, MARK, put, SERVICE, SERVICE_SCRIPT, startedAt, unload, until } from './components/launchd.js'
 import { brew, formula, NO_POSTGRES, startPostgres } from './components/postgres-macos.js'
-import { mergeEnv } from './install.js'
 import { versionIn } from './release.js'
 import { chosen, connects, healthy, migrations, runComponents, sayCosts, type ServerFlags, settings } from './server-install.js'
 import { type Mode, read, runSteps, sh, type Step, withUndo } from './steps.js'
@@ -272,5 +272,6 @@ export function afterServer(flags: ServerFlags): string[] {
     `Approve a client that shows a code: "${CURRENT}/install" approve CODE`,
     env.LEARNER_SCHEDULES_ENABLED === 'true' ? 'Background grading calls the Codex or Claude CLI as you, on your quota.' : 'Background grading is off (--schedules on turns it on; it spends your Codex or Claude quota). Live feedback works without it.',
     ...chosen(flags).flatMap((c) => c.after?.(env) ?? []),
+    ...notOnMac.map((c) => `${c.name} is not installed: it cannot be, on a Mac. Missing without it: ${c.without}`),
   ]
 }

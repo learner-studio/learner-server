@@ -59,7 +59,7 @@ bun run e2e:wizard                     # only check 10: the app's first-run setu
 ./install.sh [--dry-run|--check] [--help]
 
 # pairing with learner-desktop (docs/specs/server-desktop-pairing.md)
-bun scripts/install.ts --out DIR [--api-url URL] [--growthbook ...] [--apply]   # render (and install) a new server's endpoint config
+bun scripts/install.ts --out DIR [--api-url URL] [--apply]   # render (and install) a new server's endpoint config
 # a desktop pairs by device authorization: it shows a code, an admin approves it at <web>/device (code TTL: LEARNER_PAIRING_CODE_TTL_SECONDS, default 600)
 bun --env-file=/etc/learner/db.env --env-file=/etc/learner/learner.env packages/functions/scripts/mint-api-key.ts --ci-mint [--revoke]   # PRINTS a key that can only approve (createTestDevice)/seed/revoke CI test devices
 

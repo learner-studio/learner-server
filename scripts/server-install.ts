@@ -14,9 +14,9 @@ import { chownSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, re
 import { dirname, join } from 'node:path'
 import { createLearnerClient, RpcError, type RpcName } from '@learner/contract'
 import { Client } from 'pg'
-import { active, alone, envFile, ETC, MARK, parseEnv, portFree, psql, SETTINGS, sqlOk, startedAt, systemctl, text, unitPath, until, writeSecret } from './components/host.js'
-import { components } from './components/index.js'
-import { mergeEnv, render } from './install.js'
+import { active, alone, envFile, ETC, MARK, mergeEnv, parseEnv, portFree, psql, SETTINGS, sqlOk, startedAt, systemctl, text, unitPath, until, writeSecret } from './components/host.js'
+import { components, partId } from './components/index.js'
+import { render } from './install.js'
 import { versionIn } from './release.js'
 import { type Mode, read, runSteps, sh, type Step, withUndo } from './steps.js'
 
@@ -31,10 +31,10 @@ export interface ServerFlags {
   schedules?: boolean
   /** Write nginx's copy of the admin's key, for a web UI behind a login gate (deploy/nginx/learner.conf). */
   gateKey?: boolean
-  /** Components to leave out, by name in lower case. */
+  /** Components to leave out, by id. */
   without?: readonly string[]
 }
-export const chosen = (flags: Pick<ServerFlags, 'without'>) => components.filter((c) => !flags.without?.includes(c.name.toLowerCase()))
+export const chosen = (flags: Pick<ServerFlags, 'without'>) => components.filter((c) => !flags.without?.includes(partId(c)))
 
 /** What learner.env must hold: a flag wins, then what is there already, then the default. A secret is made once. */
 export function settings(flags: ServerFlags, current: Record<string, string>, home: string): Record<string, string> {
@@ -44,7 +44,7 @@ export function settings(flags: ServerFlags, current: Record<string, string>, ho
   const url = current.LEARNER_PUBLIC_API_URL === `http://127.0.0.1:${current.LEARNER_PORT}` ? undefined : current.LEARNER_PUBLIC_API_URL
   const { env } = render({
     port: flags.port ?? Number(current.LEARNER_PORT ?? 3010), apiUrl: flags.apiUrl ?? url,
-    webUrl: flags.webUrl ?? current.LEARNER_WEB_URL, growthbook: false,
+    webUrl: flags.webUrl ?? current.LEARNER_WEB_URL,
   })
   const schedules = flags.schedules === undefined ? {} : Object.fromEntries(
     ['LEARNER_SCHEDULES_ENABLED', 'LEARNING_LOSSLESS_ARCHIVE_SCHEDULE_ENABLED', 'LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED'].map((key) => [key, String(flags.schedules)]))
@@ -230,7 +230,7 @@ export function serverSteps(flags: ServerFlags, release: string, signal?: AbortS
       },
     },
   ]
-  const remote = render({ port: Number(port), apiUrl: wanted.LEARNER_PUBLIC_API_URL, growthbook: false })
+  const remote = render({ port: Number(port), apiUrl: wanted.LEARNER_PUBLIC_API_URL })
   if (remote.topology === 'remote') {
     const files = Object.fromEntries(Object.entries(remote.files).filter(([path]) => path.startsWith('nginx/')))
     rest.push({
@@ -335,7 +335,7 @@ export async function applyServer(flags: ServerFlags, release: string): Promise<
 const componentContext = () => ({ release: linked() ?? CURRENT, env: envFile(SETTINGS) })
 /** What the components still to be installed will take, before anything is changed. */
 export async function sayCosts(flags: ServerFlags, context = componentContext()) {
-  for (const c of chosen(flags)) if (c.cost && await runSteps(c.steps(context), 'check', () => {})) console.log(`${c.name} takes ${c.cost}`)
+  for (const c of chosen(flags)) if (await runSteps(c.steps(context), 'check', () => {})) console.log(`${c.name} takes ${c.cost}`)
 }
 
 /** Every component's steps. One that fails is reported at the end: the others, and the server, do not depend on it. */
@@ -370,7 +370,7 @@ async function quiesce(connectionString: string, signal?: AbortSignal) {
 /** What a person still has to do, given the settings as installed. */
 export function afterServer(flags: ServerFlags): string[] {
   const env = envFile(SETTINGS)
-  const remote = render({ port: Number(env.LEARNER_PORT), apiUrl: env.LEARNER_PUBLIC_API_URL, growthbook: false }).topology === 'remote'
+  const remote = render({ port: Number(env.LEARNER_PORT), apiUrl: env.LEARNER_PUBLIC_API_URL }).topology === 'remote'
   return [
     ...(remote ? [
       `nginx is yours to change: copy ${ETC}/nginx/learner-upstream.conf to /etc/nginx/conf.d/ and include ${ETC}/nginx/learner-api.conf in the TLS server block of ${new URL(env.LEARNER_PUBLIC_API_URL!).host}. Then ${env.LEARNER_PUBLIC_API_URL}/api/health answers.`,

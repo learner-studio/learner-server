@@ -6,6 +6,7 @@
  * A part that fails leaves the server running and does not stop the parts after it; the install then exits non-zero.
  */
 import type { Step } from '../steps.js'
+import { growthbook } from './growthbook.js'
 import { hindsight } from './hindsight.js'
 import { hindsightMac } from './hindsight-macos.js'
 
@@ -17,10 +18,12 @@ export interface ComponentContext {
 }
 
 export interface Component {
-  /** Names it in a failure. */
+  /** Names it in a failure; in lower case it is its id, and `--without-<id>` leaves it out. */
   name: string
   /** What it takes (time, disk, memory), to follow "<name> takes"; said before the first change when it is not in place. */
-  cost?: string
+  cost: string
+  /** What a server without it does not do, for the person who chooses. */
+  without: string
   /** Files and directories of the repository it installs from. */
   ships?: readonly string[]
   /** What this machine lacks for it, each with the command that fixes it; empty when it can be installed. Reads only. `release`: the one being installed. */
@@ -36,4 +39,16 @@ export interface Component {
   after?: (env: Record<string, string>) => string[]
 }
 
-export const components: readonly Component[] = process.platform === 'darwin' ? [hindsightMac] : [hindsight]
+/** A server on Linux, on this machine or over SSH. */
+export const linuxComponents: readonly Component[] = [hindsight, growthbook]
+/** A server on this Mac, and what it cannot have there. */
+export const macComponents: readonly Component[] = [hindsightMac]
+/** What a server on this machine is made of. */
+export const components = process.platform === 'darwin' ? macComponents : linuxComponents
+export const partId = (c: Component) => c.name.toLowerCase()
+export const notOnMac = linuxComponents.filter((c) => !macComponents.some((m) => partId(m) === partId(c)))
+/** What a release brings along: it may be built on another system than the one it is for. */
+export const shipped = [...new Set([...linuxComponents, ...macComponents].flatMap((c) => c.ships ?? []))]
+/** The `--without-<id>` flags, for parseArgs, and the ids they name. */
+export const withoutOptions = Object.fromEntries(linuxComponents.map((c) => [`without-${partId(c)}`, { type: 'boolean' }])) as Record<`without-${string}`, { type: 'boolean' }>
+export const leftOut = (flags: Record<string, unknown>) => linuxComponents.map(partId).filter((id) => flags[`without-${id}`])
