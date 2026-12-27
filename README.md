@@ -102,7 +102,8 @@ what differs, and a newer checkout upgrades the server.
 - **The server on a Mac** (`--server local`, Apple silicon) runs as you, without sudo, while you are
   logged in: launchd agents, with everything they have in `~/Library/Application Support/Learner`.
   Postgres 17 comes from Homebrew if the Mac has none. Hindsight is set up there too, on the same
-  port: its installer fetches uv, and compiles pgvector if that Postgres has none.
+  port: its installer fetches uv, and compiles pgvector if that Postgres has none. GrowthBook runs
+  there without Docker, from the files of its own image.
 - **Hindsight comes with it**: the local vector store behind the semantic index,
   on Linux as the unit `learner-hindsight` on 127.0.0.1:18925. The installer builds its
   runtime on the server with [uv](https://docs.astral.sh/uv/) and fetches its
@@ -177,7 +178,8 @@ web app at `<web>/device` (device authorization; no key is ever copied by hand).
 
 `install server` (which `./install.sh` runs) also installs GrowthBook, in Docker on
 loopback (:3200 and :3201), with its owner account already claimed; the owner's
-sign-in is in `/etc/learner/growthbook/owner.env`. Where Docker is missing, the plan
+sign-in is in `/etc/learner/growthbook/owner.env`. A Mac runs the same GrowthBook without Docker
+(launchd agents, `growthbook/owner.env` in `~/Library/Application Support/Learner`). Where Docker is missing, the plan
 installs it first (Debian 13, Ubuntu 22.04 and later: the distribution's packages).
 `--without-growthbook` skips both, on later runs too, until `--with-growthbook` (it removes
 nothing that is installed). A new GrowthBook has the Speaking Coach experiment

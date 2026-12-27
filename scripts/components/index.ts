@@ -7,6 +7,7 @@
  */
 import type { Step } from '../steps.js'
 import { growthbook } from './growthbook.js'
+import { growthbookMac } from './growthbook-macos.js'
 import { hindsight } from './hindsight.js'
 import { hindsightMac } from './hindsight-macos.js'
 
@@ -45,12 +46,11 @@ export interface Component {
 
 /** A server on Linux, on this machine or over SSH. */
 export const linuxComponents: readonly Component[] = [hindsight, growthbook]
-/** A server on this Mac, and what it cannot have there. */
-export const macComponents: readonly Component[] = [hindsightMac]
+/** A server on this Mac: the same parts, without Docker and systemd. */
+export const macComponents: readonly Component[] = [hindsightMac, growthbookMac]
 /** What a server on this machine is made of. */
 export const components = process.platform === 'darwin' ? macComponents : linuxComponents
 export const partId = (c: Component) => c.name.toLowerCase()
-export const notOnMac = linuxComponents.filter((c) => !macComponents.some((m) => partId(m) === partId(c)))
 /** What a release brings along: it may be built on another system than the one it is for. */
 export const shipped = [...new Set([...linuxComponents, ...macComponents].flatMap((c) => c.ships ?? []))]
 /** Every part's id, wherever the server goes: a Mac installs Linux servers too, over SSH. */

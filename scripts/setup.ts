@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { DOCKER_ELSEWHERE, dockerDetail, dockerPackages, installDocker } from './components/docker.js'
 import { ETC, LEFT_OUT, SETTINGS, envFile, portFree, text, words } from './components/host.js'
-import { leftOut, linuxComponents, macComponents, notOnMac, partId, partIds, partOptions } from './components/index.js'
+import { leftOut, linuxComponents, macComponents, partId, partIds, partOptions } from './components/index.js'
 import { MAC_FEATURES, macToolSteps, macToolsHere } from './mac-tools.js'
 import { buildRelease, releaseDir, sourceVersion, versionIn, type Target } from './release.js'
 import { asLines, describe, read, run, runSteps, sendOutputTo, sh, type Mode, type State, type Step } from './steps.js'
@@ -257,7 +257,7 @@ async function serverSteps(f: Flags, m: Machine): Promise<PlanStep[]> {
   const chosen = offered(f).filter((c) => !leftOut(f).includes(partId(c))).map((c) => `; ${c.name} (${c.cost})`).join('')
   steps.push({
     id: 'server', title: `install the server on ${m.name}`, detail: mac
-      ? `as you, without sudo: Postgres 17 with Homebrew (about 80 MB) unless this Mac runs it already, database \`learner\`, settings, keys and the release in ${ETC}, and launchd agents (app.learner.server.*) that start at each login${chosen}${notOnMac.map((c) => `. ${c.name} cannot be installed on a Mac; missing without it: ${c.without}`).join('')}`
+      ? `as you, without sudo: Postgres 17 with Homebrew (about 80 MB) unless this Mac runs it already, database \`learner\`, settings, keys and the release in ${ETC}, and launchd agents (app.learner.server.*) that start at each login${chosen}`
       : `as root: database \`learner\`, /etc/learner, /opt/learner, units learner-api and learner-worker, the admin's key${chosen}`,
     ok: () => {
       if (!has('installed')) return false
