@@ -111,6 +111,8 @@ const CRASHES: Crash[] = [
     const ranOn = Number(/→ \{"before":\{"pid":(\d+)/.exec(out)?.[1])
     return Number.isInteger(ranOn) && !killed.has(ranOn) ? undefined : `the probe reports pid ${ranOn}, a killed worker's`
   }) },
+  // The purge's first step paused with its deletes committed and unrecorded: the new worker runs it again and removes nothing more.
+  { tag: 'crash-purge', victim: 'worker', hold: pausedAfter('purgeUserLiveDataStep') },
   // The run ends compensated only if the new worker ran the handler step the killed one held unrecorded.
   { tag: 'crash-handler', victim: 'worker', hold: pausedAfter('prepareLearningCliVectorE2EStep:compensate') },
   // The API dies with the feedback stored and the decision not (before) or committed and unanswered (after).
@@ -149,7 +151,7 @@ for (const dir of ['home', 'uploads', 'attempts', 'runtime']) mkdirSync(join(WOR
 // The server's whole configuration: nothing from /etc/learner. HOME is empty, so every transcript root is.
 const ENV: Record<string, string | undefined> = {
   PATH: process.env.PATH, HOME: join(WORK, 'home'), DATABASE_URL: url, LEARNER_PORT: String(PORT), LEARNER_BASE_URL: BASE,
-  BETTER_AUTH_SECRET: randomBytes(24).toString('hex'), LEARNER_ADMIN_EMAILS: `operator@${DOMAIN},otheroperator@${DOMAIN}`,
+  BETTER_AUTH_SECRET: randomBytes(24).toString('hex'), LEARNER_ADMIN_EMAILS: `operator@${DOMAIN},otheroperator@${DOMAIN},leaver@${DOMAIN}`,
   LEARNING_LOCAL_MVP_ENABLED: 'true', LEARNING_LOSSLESS_ARCHIVE_ENABLED: 'true', LEARNING_TRANSCRIPT_ARCHIVE_SCHEDULE_ENABLED: 'true',
   LEARNER_TRANSCRIPT_UPLOAD_ROOT: join(WORK, 'uploads'), LEARNER_LLM_ATTEMPT_DIR: join(WORK, 'attempts'), LEARNER_RUNTIME_DIRECTORY: join(WORK, 'runtime'),
   LEARNING_PAUSE_FILE: join(WORK, 'no-pause'), LEARNER_LANGFUSE_ENV_FILE: join(WORK, 'no-langfuse.env'), LEARNER_ATTEMPT_POLL_MS: '100',

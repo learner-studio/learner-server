@@ -646,6 +646,20 @@ export const tables = defineTables({
     },
     primaryKey: { columns: ['purgeId', 'conceptId'], name: 'learning_curriculum_purge_concepts_pkey' },
   },
+  learningUserDataPurges: {
+    columns: {
+      purgeId: { primaryKey: true, type: 'uuid', required: true },
+      userId: { type: 'text', required: true },
+      requestedBy: { type: 'text', required: true },
+      status: { type: 'text', required: true, default: 'frozen', enum: ['frozen', 'completed'] },
+      counts: { type: 'json', required: true, default: { sql: { postgres: '\'{}\'::jsonb' } } },
+      createdAt: { type: 'timestamptz', required: true, default: { now: true } },
+      completedAt: { type: 'timestamptz' },
+    },
+    indexes: [
+      { name: 'learning_user_data_purges_open_idx', columns: ['userId'], unique: true, where: { postgres: '(status = \'frozen\'::text)' } },
+    ],
+  },
   learningCurriculumSources: {
     columns: {
       runId: { type: 'text', required: true, references: 'learningCurriculumGenerationRuns.id', onDelete: 'cascade' },
