@@ -428,6 +428,28 @@ echo ended > ended"#,
         assert_eq!(Store::at(dir.path().join("config")).read::<Vec<String>>(FILE), Some(vec![]));
     }
 
+    /// The real helper, in `LEARNER_NATIVE_BIN`; `.github/workflows/mac-native.yml` runs this.
+    #[test]
+    #[ignore = "needs the real helper, on macOS"]
+    fn the_real_helper_starts_reports_its_state_and_stops() {
+        let dir = tempfile::tempdir().unwrap();
+        let native = Arc::new(Native::default());
+        {
+            let mut s = native.lock();
+            s.store = Some(Store::at(dir.path().join("config")));
+            s.features = vec!["capture".into()];
+        }
+        let me = native.clone();
+        spawn(move || me.supervise(&binary, Arc::new(|_| reply(200))));
+        until("its state shows", || native.status()["state"]["capture"]["state"] == "stopped");
+        assert!(native.problem().unwrap().starts_with("screenpipe stopped"));
+        let mut beat = json!({"detail": {}});
+        native.add_to_heartbeat(&mut beat);
+        assert!(beat["detail"]["capture"].is_string(), "{beat}");
+        native.command(json!({"cmd": "features", "value": []})).unwrap();
+        until("it stops", || !native.lock().ready && native.problem().is_none());
+    }
+
     #[test]
     fn a_crash_is_said_and_it_runs_again() {
         let dir = tempfile::tempdir().unwrap();
