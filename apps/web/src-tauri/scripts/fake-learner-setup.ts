@@ -8,6 +8,7 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { components, partId } from '../../../../scripts/components/index.js'
 import { OPTIONS, conflict } from '../../../../scripts/setup.js'
 
 // The hook installer is the real one, as in the compiled learner-setup.
@@ -28,7 +29,7 @@ const STEPS = [
   { id: 'server', title: 'Install the server', detail: 'Database, services and the admin key.' },
   { id: 'components', title: 'Install the chosen parts', detail: 'They listen on the server only.' },
 ]
-const PARTS = [{ id: 'growthbook', name: 'GrowthBook', cost: 'about 4 GB of disk', without: 'no experiments.' }]
+const PARTS = components.map((c) => ({ id: partId(c), name: c.name, cost: c.cost, without: c.without }))
 const { json, 'approve-code': code, ...flags } = parseArgs({ args, options: { ...OPTIONS, json: { type: 'boolean' }, 'approve-code': { type: 'string' } } }).values
 const problem = conflict(flags)
 

@@ -74,7 +74,7 @@ export async function wizardChecks({ check, newApp, admin, decide, device, base,
     await ssh.shot('1-server')
     await ssh.click('setup-next')
     await ssh.at('details')
-    await until('the optional part and its cost', 10_000, () => ssh.app.run(`return document.body.textContent.includes('Takes about 4 GB of disk')`))
+    await until('the optional part and its cost', 10_000, () => ssh.app.run(`return document.body.textContent.includes('Takes about 4 GB of Docker images')`))
     await ssh.click('setup-next')
     const s = await ssh.wait('the missing SSH host', (s) => s.error)
     must(s.screen === 'details' && /SSH host/.test(s.error), JSON.stringify(s))

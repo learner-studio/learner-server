@@ -49,7 +49,7 @@ function DetailsScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
     <p className="m-0 text-sm text-ink-soft" data-testid="setup-includes">The install is the API, the worker and the web app{setup.parts?.length ? ', and the parts you leave on below. Only what is on is downloaded.' : '.'}</p>
     {!setup.parts && <Hint>Looking at which optional parts this server can have…</Hint>}
     {setup.parts?.map((p) => (
-      <Switch key={p.id} label={p.name} description={`Takes ${p.cost}. Without it: ${p.without}`} checked={!a.without.includes(p.id)}
+      <Switch key={p.id} label={p.name} description={<><span className="block">Takes {p.cost}.</span><span className="block">Not available without it: {p.without}</span></>} checked={!a.without.includes(p.id)}
         onCheckedChange={(on) => set({ without: on ? a.without.filter((id) => id !== p.id) : [...a.without, p.id] })} />
     ))}
     {ssh && <>
