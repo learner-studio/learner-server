@@ -17,10 +17,12 @@ export interface ComponentContext {
 }
 
 export interface Component {
-  /** Names it in a failure. */
+  /** Names it in a failure; in lower case it is its id, and `--without-<id>` leaves it out. */
   name: string
   /** What it takes (time, disk, memory), to follow "<name> takes"; said before the first change when it is not in place. */
-  cost?: string
+  cost: string
+  /** What a server without it does not do, for the person who chooses. */
+  without: string
   /** Files and directories of the repository it installs from. */
   ships?: readonly string[]
   /** What this machine lacks for it, each with the command that fixes it; empty when it can be installed. Reads only. `release`: the one being installed. */
@@ -37,3 +39,7 @@ export interface Component {
 }
 
 export const components: readonly Component[] = [hindsight, growthbook]
+export const partId = (c: Component) => c.name.toLowerCase()
+/** The `--without-<id>` flags, for parseArgs, and the ids they name. */
+export const withoutOptions = Object.fromEntries(components.map((c) => [`without-${partId(c)}`, { type: 'boolean' }])) as Record<`without-${string}`, { type: 'boolean' }>
+export const leftOut = (flags: Record<string, unknown>) => components.map(partId).filter((id) => flags[`without-${id}`])

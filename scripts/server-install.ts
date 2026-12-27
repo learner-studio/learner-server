@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path'
 import { createLearnerClient, RpcError, type RpcName } from '@learner/contract'
 import { Client } from 'pg'
 import { active, alone, envFile, ETC, MARK, mergeEnv, parseEnv, portFree, psql, SETTINGS, sqlOk, startedAt, systemctl, text, unitPath, until, writeSecret } from './components/host.js'
-import { components } from './components/index.js'
+import { components, partId } from './components/index.js'
 import { render } from './install.js'
 import { versionIn } from './release.js'
 import { type Mode, read, runSteps, sh, type Step, withUndo } from './steps.js'
@@ -31,11 +31,11 @@ export interface ServerFlags {
   schedules?: boolean
   /** Write nginx's copy of the admin's key, for a web UI behind a login gate (deploy/nginx/learner.conf). */
   gateKey?: boolean
-  /** Components to leave out, by name in lower case. */
+  /** Components to leave out, by id. */
   without?: readonly string[]
 }
 /** None on a Mac: server-install-macos.ts says so. */
-const chosen = (flags: Pick<ServerFlags, 'without'>) => components.filter((c) => process.platform !== 'darwin' && !flags.without?.includes(c.name.toLowerCase()))
+const chosen = (flags: Pick<ServerFlags, 'without'>) => components.filter((c) => process.platform !== 'darwin' && !flags.without?.includes(partId(c)))
 
 /** What learner.env must hold: a flag wins, then what is there already, then the default. A secret is made once. */
 export function settings(flags: ServerFlags, current: Record<string, string>, home: string): Record<string, string> {
@@ -336,7 +336,7 @@ export async function applyServer(flags: ServerFlags, release: string): Promise<
 const componentContext = () => ({ release: linked() ?? CURRENT, env: envFile(SETTINGS) })
 /** What the components still to be installed will take, before anything is changed. */
 async function sayCosts(flags: ServerFlags) {
-  for (const c of chosen(flags)) if (c.cost && await runSteps(c.steps(componentContext()), 'check', () => {})) console.log(`${c.name} takes ${c.cost}`)
+  for (const c of chosen(flags)) if (await runSteps(c.steps(componentContext()), 'check', () => {})) console.log(`${c.name} takes ${c.cost}`)
 }
 
 /** Every component's steps. One that fails is reported at the end: the others, and the server, do not depend on it. */
