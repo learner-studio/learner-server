@@ -73,9 +73,10 @@ The pages are `apps/web/src/pages/app/Setup.tsx`, shown in the app only. One cho
     the reason as the last line on stderr; then the user can try again or approve it in the web app.
 - It always passes `--hook none --uploader no`: the app runs both itself after pairing, with its
   own device key. For a server that already runs it calls no setup at all.
-- What cannot be chosen yet is one constant each in `wizard.rs`, with its reason; `None` enables it:
-  `MAC_SERVER_BLOCKED` ("On this Mac") and `COACHING_BLOCKED` (the coaching features). On Linux the
-  server can go on this computer.
+- "On this Mac" cannot be chosen yet: `MAC_SERVER_BLOCKED` in `wizard.rs` gives the reason, and
+  `None` enables it. On Linux the server can go on this computer.
+- Coaching can be chosen on a Mac whose app carries the helper. After pairing it is switched on once;
+  from then on the switch in the app's settings (`src/pages/app/MacFeatures.tsx`) decides.
 
 `bun run e2e:wizard` drives it with `scripts/fake-learner-setup.ts` in the setup tool's place
 (`E2E_SHOTS=DIR` leaves a picture of every screen).

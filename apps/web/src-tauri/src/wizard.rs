@@ -24,8 +24,6 @@ const FILE: &str = "setup.json";
 const LOG_LINES: usize = 300;
 /// Why "On this Mac" cannot be chosen; `None` enables it (ALL-278).
 const MAC_SERVER_BLOCKED: Option<&str> = Some("Not available yet: the server does not run on macOS. Use a Linux machine for now.");
-/// Why the Mac coaching features cannot be chosen; `None` enables them (ALL-451).
-const COACHING_BLOCKED: Option<&str> = Some("Not available yet: this version of the app does not include the coaching features.");
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -341,7 +339,7 @@ impl Core {
             answers: s.saved.answers.clone(),
             os: std::env::consts::OS,
             local_blocked: local_blocked(std::env::consts::OS),
-            coaching_blocked: COACHING_BLOCKED,
+            coaching_blocked: crate::native::coaching_blocked(),
             installed: s.saved.installed,
             work: s.work.clone(),
             afterwards: s.saved.answers.afterwards(),
@@ -579,7 +577,14 @@ impl Core {
 
     /// Paired. Saved before the pairing's own progress goes, so a kill between them resumes it.
     pub fn wizard_paired(&self) {
-        if let Err(why) = self.wizard_save(&mut self.wizard.0.lock().unwrap(), |v| v.screen = Screen::Done) {
+        let mut s = self.wizard.0.lock().unwrap();
+        // The answer counts once: pairing again must not undo a later "off" in the settings.
+        let coaching = if s.saved.answers.coaching { crate::native::turn_on_coaching() } else { Ok(()) };
+        let saved = self.wizard_save(&mut s, |v| {
+            v.screen = Screen::Done;
+            v.answers.coaching = false;
+        });
+        if let Err(why) = coaching.and(saved) {
             eprintln!("setup: {why}");
         }
     }

@@ -97,6 +97,18 @@ pub fn native_command(command: Value) -> Result<(), String> {
     NATIVE.command(command)
 }
 
+/// Why the setup wizard cannot offer coaching, if it cannot.
+pub fn coaching_blocked() -> Option<&'static str> {
+    if binary().is_none() {
+        return Some("This copy of the app does not include the coaching features.");
+    }
+    NATIVE.lock().features.iter().any(|f| f == "coach").then_some("Already on. The app's settings have the switch.")
+}
+
+pub fn turn_on_coaching() -> Result<(), String> {
+    NATIVE.turn_on("coach")
+}
+
 fn supported() -> bool {
     cfg!(target_os = "macos") || std::env::var_os("LEARNER_NATIVE_BIN").is_some()
 }
@@ -269,11 +281,7 @@ impl Native {
                 if let Some(odd) = chosen.iter().find(|f| !FEATURES.contains(&f.as_str())) {
                     return Err(format!("unknown feature {odd}"));
                 }
-                let mut s = self.lock();
-                let store = s.store.as_ref().ok_or("this machine has no macOS helper")?;
-                store.write(FILE, &chosen).map_err(|e| format!("could not save the choice: {e}"))?;
-                s.features = chosen;
-                Ok(())
+                self.choose(|features| *features = chosen)
             }
             // This file's own business.
             None | Some("start" | "quit" | "trials_result") => Err("not a command for the helper".into()),
@@ -282,6 +290,24 @@ impl Native {
                 self.write(&command)
             }
         }
+    }
+
+    fn turn_on(&self, feature: &str) -> Result<(), String> {
+        self.choose(|features| {
+            if !features.iter().any(|f| f == feature) {
+                features.push(feature.into());
+            }
+        })
+    }
+
+    fn choose(&self, change: impl FnOnce(&mut Vec<String>)) -> Result<(), String> {
+        let mut s = self.lock();
+        let mut chosen = s.features.clone();
+        change(&mut chosen);
+        let store = s.store.as_ref().ok_or("this machine has no macOS helper")?;
+        store.write(FILE, &chosen).map_err(|e| format!("could not save the choice: {e}"))?;
+        s.features = chosen;
+        Ok(())
     }
 
     fn status(&self) -> Value {
@@ -421,6 +447,8 @@ echo ended > ended"#,
         native.command(json!({"cmd": "set", "key": "wristband", "value": true})).unwrap();
         assert!(native.command(json!({"cmd": "quit"})).is_err());
         assert!(native.command(json!({"cmd": "features", "value": ["camera"]})).is_err());
+        native.turn_on("coach").unwrap();
+        assert_eq!(native.lock().features, ["coach"]);
         native.command(json!({"cmd": "features", "value": []})).unwrap();
         until("it stops", || read("ended") == "ended\n");
         assert_eq!(read("rest").lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["cmd"].clone()).collect::<Vec<_>>(), ["set", "quit"]);
