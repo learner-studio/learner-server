@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # fetch-voice-id.sh -- downloads what Voice ID ("am I talking?") needs and git does not hold:
-# sherpa-onnx's macOS static libraries and the speaker-embedding model, all from
-# k2-fsa/sherpa-onnx's GitHub releases, each pinned to an exact file and SHA-256.
+# sherpa-onnx's macOS static libraries (its GitHub releases) and the speaker-embedding model
+# (its Hugging Face repository), each pinned to an exact file and SHA-256.
 #
 #   third_party/sherpa-onnx/artifacts/sherpa-onnx.xcframework   (SherpaOnnxC: the C API, static)
 #   third_party/sherpa-onnx/artifacts/onnxruntime.xcframework   (libonnxruntime.a 1.28.2, static)
@@ -23,11 +23,12 @@ XCF_SHA=3c378789ebcbf3b1fb2e7cf0c58dae8e5629001598148aee2edd4494dc939a27
 # (1.28.2, the version sherpa-onnx's manifest pairs with v2.0.1); only libonnxruntime.a is used.
 LIB_URL=$BASE/v$SHERPA_VERSION/sherpa-onnx-v$SHERPA_VERSION-osx-universal2-static-lib.tar.bz2
 LIB_SHA=b0e83bb95767af7a1655f3c7cdf637381d4cf593b6a661b3d1beff23bab72b71
-# 3D-Speaker CAM++, English (VoxCeleb), 16 kHz: 512-dim speaker embeddings. GitHub publishes
-# no digest for this asset; the SHA-256 matches the Hugging Face LFS oid of the same file in
-# csukuangfj/speaker-embedding-models (checked 2026-11-10).
+# 3D-Speaker CAM++, English (VoxCeleb), 16 kHz: 512-dim speaker embeddings. From a fixed
+# revision of sherpa-onnx's own Hugging Face repository, whose files cannot change: its GitHub
+# asset of the same name was replaced on 2026-11-19 by another build. A new model makes every
+# saved voiceprint (made with this one) meaningless, so changing it is a decision, not a bump.
 MODEL_NAME=3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
-MODEL_URL=$BASE/speaker-recongition-models/$MODEL_NAME
+MODEL_URL=https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/0743f301363dec56491a490f6d6cbc9d67f9a3bf/$MODEL_NAME
 MODEL_SHA=357a834f702b80161e5b981182c038e18553c1f2ca752ed6cec2052365d4129b
 
 ART=third_party/sherpa-onnx/artifacts
