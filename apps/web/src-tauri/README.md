@@ -108,6 +108,28 @@ The pages are `apps/web/src/pages/app/Setup.tsx`, shown in the app only. One cho
 `bun run e2e:wizard` drives it with `scripts/fake-learner-setup.ts` in the setup tool's place
 (`E2E_SHOTS=DIR` leaves a picture of every screen).
 
+## Dev and release candidate
+
+One Mac runs two copies at once:
+
+| | Dev | Release candidate |
+|---|---|---|
+| Start it with | `bun run --cwd apps/web dev:app`, from the checkout | The app, `Learner RC` |
+| Code | The checkout: a page edit hot-updates in the window, a Rust edit rebuilds and restarts it | One commit of `main`, built by the workflow `rc` |
+| Server | The one the owner's Learner is paired with, the real data | None at first: it starts unpaired, for a throwaway server |
+| Key and files | Those of Learner: the Keychain item `learner-server`, `~/Library/Application Support/Learner` | Its own Keychain item and folder, empty at first |
+| Identifier | `studio.learner.desktop` | `studio.learner.desktop.rc` |
+
+`dev:app` is `tauri dev` with the window on the Vite dev server (`127.0.0.1:5180`, which it starts). The page reaches
+the server through Rust with the device key, as in the installed app, so there is no data to copy and no proxy to set.
+Quit the installed Learner first: the two share the pairing, and a second launch only shows the first one's window.
+
+The one switch for the candidate is `LEARNER_CHANNEL=rc`, read by `scripts/bundle.sh`. The workflow `rc`
+(`.github/workflows/rc.yml`, started by hand: `gh workflow run rc.yml --ref main`) sets it, builds the unsigned disk
+image, runs `scripts/smoke-mac.ts` on it (start and pair, on the runner's blank data) and, when that passes, uploads the
+artifact `learner-mac-rc`: `learner-rc-<version>-<commit>.dmg` and `manifest.json` with the commit, the version, the
+app's name and the SHA-256. It publishes nothing; the owner's Mac signs it.
+
 ## Build and test
 
 ```bash

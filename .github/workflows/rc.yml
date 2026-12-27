@@ -1,0 +1,107 @@
+# The release candidate of the Mac app: built unsigned from one commit and tested on blank data on the runner.
+# The owner starts it by hand; their Mac then signs the artifact, where the keys are (`rc:refresh`).
+# LEARNER_CHANNEL=rc makes bundle.sh build the separate app "Learner RC". No secrets; it publishes nothing.
+name: rc
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rc-${{ github.sha }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # The steps of release.yml's `app` job for darwin-arm64, with its cache keys, so main's caches serve both.
+  app:
+    name: app darwin-arm64 (release candidate)
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      LEARNER_CHANNEL: rc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/web/src-tauri/target
+          key: app-darwin-arm64-cargo-${{ hashFiles('apps/web/src-tauri/Cargo.lock') }}
+          restore-keys: app-darwin-arm64-cargo-
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+      - run: bun install --frozen-lockfile
+      - name: The setup tool, bundled beside the app's executable
+        run: |
+          bun run build:setup --target=bun-darwin-arm64 --outfile="$RUNNER_TEMP/learner-setup"
+          echo "LEARNER_SETUP_BIN=$RUNNER_TEMP/learner-setup" >> "$GITHUB_ENV"
+      # The helper's build folder, and what fetch-voice-id.sh downloads.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            apps/desktop/.build
+            apps/desktop/third_party/sherpa-onnx/artifacts
+            apps/desktop/menu-bar-app/Models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
+          key: app-helper-${{ hashFiles('apps/desktop/Package.swift', 'apps/desktop/Package.resolved', 'apps/desktop/**/*.swift', 'apps/desktop/scripts/**') }}
+      - name: Build the macOS helper (it needs the Swift of the newest Xcode)
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          apps/desktop/scripts/build-helper.sh "$RUNNER_TEMP/helper"
+          echo "LEARNER_NATIVE_APP=$RUNNER_TEMP/helper/LearnerNative.app" >> "$GITHUB_ENV"
+      # The cached build folder may hold another build's bundle, and the steps below expect one.
+      - run: |
+          rm -rf apps/web/src-tauri/target/release/bundle
+          apps/web/src-tauri/scripts/bundle.sh
+      # By glob: the app's name is the channel's, not this file's.
+      - name: Collect the disk image, with its commit and checksum
+        run: |
+          set -euo pipefail
+          dmgs=(apps/web/src-tauri/target/release/bundle/dmg/*.dmg)
+          [ "${#dmgs[@]}" = 1 ] || { echo "::error::expected one disk image, found ${#dmgs[@]}"; exit 1; }
+          version=$(jq -r .version package.json)
+          file="learner-rc-$version-${GITHUB_SHA::7}.dmg"
+          mkdir out && cp "${dmgs[0]}" "out/$file"
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "out/$file"
+          apps=("$RUNNER_TEMP"/dmg/*.app)
+          app="${apps[0]}"
+          "$app/Contents/MacOS/learner-setup" --help | head -1
+          codesign --verify --strict "$app/Contents/Helpers/LearnerNative.app"
+          name=$(basename "$app" .app)
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          jq -n --arg commit "$GITHUB_SHA" --arg version "$version" --arg file "$file" --arg app "$name" \
+            --arg sha256 "$(shasum -a 256 "out/$file" | cut -d' ' -f1)" --arg channel "$LEARNER_CHANNEL" \
+            '{commit: $commit, version: $version, file: $file, app: $app, sha256: $sha256, channel: $channel}' > out/manifest.json
+          cat out/manifest.json >> "$GITHUB_STEP_SUMMARY"
+          echo "DMG=out/$file" >> "$GITHUB_ENV"
+      # A fresh runner: no pairing, no key, no data. The stand-in server is the script's own.
+      - name: The candidate starts from the disk image and pairs, on blank data
+        timeout-minutes: 5
+        run: bun apps/web/src-tauri/scripts/smoke-mac.ts "$DMG" "$RUNNER_TEMP/smoke"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rc-smoke-logs
+          path: ${{ runner.temp }}/smoke
+          retention-days: 7
+      # Only a candidate that passed is there to sign.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: learner-mac-rc
+          path: out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

@@ -6,6 +6,7 @@
   "scripts": {
     "tauri": "tauri",
     "dev": "vite",
+    "dev:app": "tauri dev --config '{\"build\":{\"devUrl\":\"http://127.0.0.1:5180\",\"beforeDevCommand\":\"bun run dev\"}}'",
     "build": "vite build",
     "build:proxied": "LEARNER_WEB_BASE=/learner/ vite build --outDir dist-proxied",
     "preview": "vite preview"
