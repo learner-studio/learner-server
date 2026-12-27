@@ -167,7 +167,7 @@ The run takes about four minutes (27 before ALL-554), for two reasons:
 - **Lanes.** The crash cases are dealt out to `--lanes` lanes (default 4; `--lanes 1` for one stack). A lane is the
   same script on the next port (`LEARNER_PORT`, +1, +2, …) with its own API, worker and database: a copy of the
   migrated one (`<name>_lane<n>_test`, created from it as a template and dropped at the end by that name). The role
-  needs `CREATEDB` and a `postgres` database to connect to; a lane holds about 25 connections. The first lane also
+  needs `CREATEDB` and a `postgres` database to connect to; a lane holds about 10 connections. The first lane also
   runs the plain scenarios. Any lane's failure fails the run; the summary names each part, its time and its lane.
 - **A short lease.** A killed worker's step is taken back when its lease lapses and a recovery sweep sees it. The
   runner's servers hold a step for 15 s, not 60 s (`PIKKU_WORKFLOW_STEP_LEASE_MS=15000`; a run's lease is half, 7.5 s)

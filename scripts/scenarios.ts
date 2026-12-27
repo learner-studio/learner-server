@@ -11,7 +11,7 @@
 //
 // The crash cases run in --lanes lanes at once (default 4; 1 for none), each a stack of its own: lane n serves
 // LEARNER_PORT + n - 1 on a copy of the migrated database (`<name>_lane<n>_test`, made from it as a template and
-// dropped at the end, so the role needs CREATEDB and a `postgres` database to connect to). About 25 connections a lane.
+// dropped at the end, so the role needs CREATEDB and a `postgres` database to connect to). About 10 connections a lane.
 //
 // Its servers hold a workflow step for 15 s, not 60 s (PIKKU_WORKFLOW_STEP_LEASE_MS, renewed every 5 s as any lease
 // is at a third of its length; docs/upstream/pikku-workflow-lease-configurable.md), and sweep for lost work every 3 s
