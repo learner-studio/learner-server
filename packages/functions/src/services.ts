@@ -22,7 +22,6 @@ import { LearningLosslessArchiveService } from '@learner/core/services/learning-
 import { LearningExposureService } from '@learner/core/services/learning-exposure-service.js'
 import { LearningExposureIngestService } from '@learner/core/services/learning-exposure-ingest-service.js'
 import { LearningLosslessArchiveSyncService } from '@learner/core/services/learning-lossless-archive-sync-service.js'
-import { LearningCliVectorE2EService } from '@learner/core/services/learning-cli-vector-e2e-service.js'
 import { LearningConceptAssessmentService } from '@learner/core/services/learning-concept-assessment.js'
 import { LearningVectorTurnService } from '@learner/core/services/learning-vector-turn-service.js'
 import { TelemetryOutboxService } from '@learner/core/services/telemetry-outbox-service.js'
@@ -63,7 +62,6 @@ export interface LearnerServices {
   learningExposureService: LearningExposureService
   learningExposureIngestService: LearningExposureIngestService
   learningLosslessArchiveSyncService: LearningLosslessArchiveSyncService
-  learningCliVectorE2E: LearningCliVectorE2EService
   learningConceptAssessment: LearningConceptAssessmentService
   learningVectorTurns: LearningVectorTurnService
   /** GrowthBook's REST API for getSpeakingCoachDesign: LEARNER_GROWTHBOOK_READ_URL and the secret LEARNER_GROWTHBOOK_READ_KEY (a `readonly` key; absent, it answers 503). */
@@ -172,10 +170,6 @@ export const createSingletonServices = pikkuServices(async (config, existing) =>
     sqliteMaxBytesPerPass: drain ? 128 * 1024 * 1024 : 4 * 1024 * 1024,
     ...(env.LEARNING_LOSSLESS_SQLITE_STAGING_ROOT ? { sqliteStagingRoot: env.LEARNING_LOSSLESS_SQLITE_STAGING_ROOT } : {}),
   })
-  const learningCliVectorE2E = new LearningCliVectorE2EService(
-    kysely, learningLosslessArchiveSyncService, learningExposureIngestService, learningSemanticIndex,
-    env.LEARNING_ANTHROPIC_LOG_ROOT ?? '/root/.claude/projects',
-  )
   const llmService = new LLMService(variables)
   const learningConceptAssessment = new LearningConceptAssessmentService(learningCurriculumStore, llmService, typesafeDecision)
   const learningVectorTurns = new LearningVectorTurnService(kysely, learningConceptAssessment, learningCurriculumStore)
@@ -199,7 +193,7 @@ export const createSingletonServices = pikkuServices(async (config, existing) =>
     llmService, typesafeDecision, telemetryOutbox,
     learningSemanticIndex, learningCurriculumStore, learningCurriculumGenerationStore, learningEpisodeStore,
     learningLosslessArchiveService,
-    learningExposureService, learningExposureIngestService, learningLosslessArchiveSyncService, learningCliVectorE2E,
+    learningExposureService, learningExposureIngestService, learningLosslessArchiveSyncService,
     learningConceptAssessment, learningVectorTurns, learnerDesktopHabits, growthbookRead,
     jobs,
   } satisfies Omit<SingletonServices, 'auth'>

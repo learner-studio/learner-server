@@ -74,6 +74,9 @@ jobs:
           brew install postgresql@17
           bin="$(brew --prefix postgresql@17)/bin"
           "$bin/initdb" -D "$RUNNER_TEMP/pg" -U learner --auth trust
+          # The migrations need pgvector, compiled as the installer does it (scripts/components/postgres-macos.ts).
+          curl -fsSL https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz | tar -xz -C "$RUNNER_TEMP"
+          make -s -C "$RUNNER_TEMP/pgvector-0.8.7" PG_CONFIG="$bin/pg_config" PG_SYSROOT="$(xcrun --show-sdk-path)" with_llvm=no install
           "$bin/pg_ctl" -D "$RUNNER_TEMP/pg" -l "$RUNNER_TEMP/pg.log" -w start
           "$bin/createdb" -h 127.0.0.1 -U learner learner
       - name: The packed server migrates, answers and serves the web app

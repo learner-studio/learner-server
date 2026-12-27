@@ -4,10 +4,8 @@ import { FROZEN_CLASSIFIER_V6_CATALOG } from './learning-classifier-v6-catalog.s
 import type { BenchmarkCaseSnapshot } from './learning-extraction-benchmark.js'
 import {
   assertOnePairSequence,
-  assertSeedV1PairSequence,
   assertThreeTurnSequence,
   ONE_PAIR_CONTEXT_STRATEGY,
-  SEED_V1_CONTEXT_STRATEGY,
   THREE_TURN_CONTEXT_STRATEGY,
 } from './learning-three-turn-context.js'
 
@@ -244,20 +242,6 @@ export function classifierV6OnePairPrompt(cases: ClassifierV6Case[], previous?: 
   ].join('\n\n')
 }
 
-export function classifierV6SeedV1Prompt(cases: ClassifierV6Case[], previous?: { raw: string; error: string }): string {
-  for (const { snapshot } of cases) {
-    if (!snapshot.seedV1PairSequence) throw new Error('Seed V1 prompt requires a frozen two-message exchange')
-    assertSeedV1PairSequence(snapshot.seedV1PairSequence)
-    if (snapshot.seedV1PairSequence.messages[0]?.id !== snapshot.current.id) throw new Error('Seed V1 target differs from snapshot current turn')
-  }
-  return [
-    classifierV6Prompt(cases, previous),
-    'SEED V1 OPERATOR-PAIR CONTEXT:',
-    'Each frozen case retains one complete native exchange: a verified human/operator user turn and the final same-thread assistant response before the next user boundary. Cases are ordered chronologically by the user timestamp.',
-    'The CASES payload above contains the complete classification input: classify and quote only its currentLearnerMessage. The post-target assistant response remains in the immutable audit snapshot but is deliberately omitted here because it was unavailable when the learner message was authored. Never infer assistance or learner knowledge from that future response.',
-  ].join('\n\n')
-}
-
 export function classifierV6PromptForConfig(
   cases: ClassifierV6Case[],
   config: ClassifierV6PromptConfig,
@@ -265,12 +249,11 @@ export function classifierV6PromptForConfig(
 ): string {
   if (config.contextStrategy === THREE_TURN_CONTEXT_STRATEGY) return classifierV6ThreeTurnPrompt(cases, previous)
   if (config.contextStrategy === ONE_PAIR_CONTEXT_STRATEGY) return classifierV6OnePairPrompt(cases, previous)
-  if (config.contextStrategy === SEED_V1_CONTEXT_STRATEGY) return classifierV6SeedV1Prompt(cases, previous)
   return classifierV6Prompt(cases, previous)
 }
 
 export function batchClassifierV6CasesForConfig(cases: ClassifierV6Case[], config: ClassifierV6PromptConfig): ClassifierV6Case[][] {
-  if (config.contextStrategy !== THREE_TURN_CONTEXT_STRATEGY && config.contextStrategy !== ONE_PAIR_CONTEXT_STRATEGY && config.contextStrategy !== SEED_V1_CONTEXT_STRATEGY) {
+  if (config.contextStrategy !== THREE_TURN_CONTEXT_STRATEGY && config.contextStrategy !== ONE_PAIR_CONTEXT_STRATEGY) {
     return batchClassifierV6Cases(cases, config.effectiveBatchByteCeiling)
   }
   const ceiling = config.effectiveBatchByteCeiling
