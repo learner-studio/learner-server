@@ -9,7 +9,7 @@ use crate::platform;
 use crate::rpc::{self, Kind, Rpc};
 use crate::store::Store;
 use crate::wizard::Wizard;
-use crate::{chats, helpers, imports, native};
+use crate::{channel, chats, helpers, imports, native};
 use chrono::Utc;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -261,6 +261,9 @@ impl Worker {
         self.pairing();
         if self.rpc.is_none() && self.health.due() {
             self.load_rpc();
+            if channel::is_candidate() {
+                let _ = self.candidate_hook();
+            }
         }
         let opens = std::mem::take(&mut self.core.inbox.lock().unwrap().open);
         for run_id in opens {
@@ -273,6 +276,14 @@ impl Worker {
             self.jobs(&rpc);
         }
         self.publish();
+    }
+
+    /// The release candidate's own hook file, for the pairing it has now (helpers.rs).
+    fn candidate_hook(&mut self) -> Result<String, String> {
+        let pin = self.rpc.as_ref().map(|rpc| Pin { api_url: rpc.base.clone(), client_id: rpc.client_id.clone() });
+        let r = helpers::candidate_hook(&helpers::candidate_hook_file(), pin.as_ref());
+        self.core.set(|v| v.hook = r.clone().unwrap_or_else(|e| e));
+        r
     }
 
     /// The pinned server and its key (read again after a refusal).
@@ -511,7 +522,10 @@ impl Worker {
             }
             self.chats.done(r.map(|_| ()), base);
         }
-        if self.hook.due() {
+        if self.hook.due() && channel::is_candidate() {
+            let r = self.candidate_hook();
+            self.hook.done(r.map(|_| ()), base);
+        } else if self.hook.due() {
             let pin = Pin { api_url: rpc.base.clone(), client_id: rpc.client_id.clone() };
             let chosen = self.core.wizard.answers();
             let providers: Vec<&str> = [("claude", chosen.hook_claude), ("agy", chosen.hook_agy)].iter().filter(|p| p.1).map(|p| p.0).collect();
