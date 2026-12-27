@@ -3,6 +3,7 @@
 // The e2e runner points $LEARNER_SETUP_BIN here; $FAKE_SETUP_DIR holds what it needs and what it did:
 //   server.json      { serverUrl, admin }: the running throwaway server, and the headers of its admin
 //   fail-<step>      the step fails with this file's text; hold-<step>: it waits while the file is there
+//   left-out-<part>  the server was set up without that part
 //   calls.jsonl      every call's arguments; finished.jsonl: every step that finished
 // Its flags are parsed and judged by the real setup's own rules (scripts/setup.ts), so a wrong call fails here too.
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
@@ -35,7 +36,7 @@ const installs = flags.server === 'ssh' || flags.server === 'local'
 const OFFER = {
   needs: installs ? ['Linux with systemd', 'Postgres 17'] : ['its URL'], unavailable: [], grading: { requires: ['hindsight'] },
   base: installs ? { name: 'API, worker and web app', cost: '130 MB to download' } : null,
-  parts: installs ? components.map((c) => ({ id: partId(c), name: c.name, cost: c.cost, needs: c.needs, without: c.without })) : [],
+  parts: installs ? components.map((c) => ({ id: partId(c), name: c.name, cost: c.cost, needs: c.needs, without: c.without, state: flags['admin-email'] ? (existsSync(join(dir, `left-out-${partId(c)}`)) ? 'leftOut' : 'new') : undefined })) : [],
 }
 
 if (code) {

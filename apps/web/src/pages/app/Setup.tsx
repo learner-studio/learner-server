@@ -85,7 +85,7 @@ function DetailsScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
       {offer?.base && <Item name={offer.base.name} tag="Required">Takes {offer.base.cost}.</Item>}
       {offer?.parts.map((p) => (
         <Switch key={p.id} label={<Optional>{p.name}</Optional>} checked={!a.without.includes(p.id)}
-          description={<><Fact>Takes {p.cost}.</Fact>{p.needs && <Fact>Needs {p.needs}.</Fact>}<Fact>Not available without it: {p.without}</Fact></>}
+          description={<>{setup.leftOut.includes(p.id) && a.without.includes(p.id) && <Fact><strong>Off, because this server was set up without it.</strong></Fact>}<Fact>Takes {p.cost}.</Fact>{p.needs && <Fact>Needs {p.needs}.</Fact>}<Fact>Not available without it: {p.without}</Fact></>}
           onCheckedChange={(on) => set({ without: on ? a.without.filter((id) => id !== p.id) : [...a.without, p.id] })} />
       ))}
       {offer?.unavailable.map((p) => <Item key={p.id} name={p.name} tag="Not possible here">Not available without it: {p.without}</Item>)}
@@ -111,9 +111,11 @@ function MachineScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
 
 function ReviewScreen({ setup }: { readonly setup: Setup }) {
   const { work, afterwards } = setup
+  const kept = (setup.offers?.[setup.answers.server].parts ?? []).filter((p) => setup.leftOut.includes(p.id) && setup.answers.without.includes(p.id))
   const underway = work.state === 'running' || work.state === 'failed'
   return (<>
     {!underway && <p className="m-0 text-sm" data-testid="setup-summary">{reviewSummary(setup)}</p>}
+    {!underway && kept.length > 0 && <Alert tone="neutral" data-testid="setup-left-out">This server was set up without {kept.map((p) => p.name).join(' and ')}, so setup leaves that out again. To install it, go back to “About the server” and switch it on.</Alert>}
     <p className="m-0 text-sm text-ink-soft" role="status" data-testid="setup-work" data-state={work.state}>{WORK[work.state] ?? ''}</p>
     {work.steps.length > 0 && <strong className="text-sm">To install the server</strong>}
     {work.steps.length > 0 && <ol className="m-0 flex list-decimal flex-col gap-2 pl-5 text-sm">
