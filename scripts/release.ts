@@ -48,7 +48,7 @@ export async function buildRelease(target: Target): Promise<string> {
   mkdirSync(next, { recursive: true })
   await sh(['bun', 'build', '--compile', `--target=${target}`, '--minify', `--outfile=${join(next, 'install')}`, 'scripts/install.ts'], { cwd: ROOT })
   for (const [from, to] of [[join(dist, 'learner'), 'learner'], [join(dist, 'db'), 'db'], [join(ROOT, 'apps/web/dist'), 'web'],
-    [join(ROOT, 'deploy/nginx'), 'deploy/nginx']] as const) cpSync(from, join(next, to), { recursive: true })
+    [join(ROOT, 'deploy/nginx'), 'deploy/nginx'], [join(ROOT, 'db/habits'), 'db/habits']] as const) cpSync(from, join(next, to), { recursive: true })
   for (const path of components.flatMap((c) => c.ships ?? [])) cpSync(join(ROOT, path), join(next, path), { recursive: true, filter: (from) => !from.endsWith('__pycache__') })
   writeFileSync(join(next, 'VERSION'), `${version}\n`)
   if (existsSync(out)) rmSync(out, { recursive: true })
