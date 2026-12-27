@@ -15,6 +15,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync
 import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { DOCKER_ELSEWHERE, dockerDetail, dockerPackages, installDocker } from './components/docker.js'
 import { ETC, SETTINGS, envFile, portFree } from './components/host.js'
 import { components, leftOut, partId, withoutOptions } from './components/index.js'
 import { buildRelease, releaseDir, sourceVersion, versionIn, type Target } from './release.js'
@@ -148,7 +149,7 @@ const PROBE = `echo "os=$(uname -s)"; echo "arch=$(uname -m)"; echo "uid=$(id -u
 has() { for d in "$1"/*; do [ -f "$d/VERSION" ] && printf '%s ' "$(basename "$d")"; done; }
 echo "installed=$(has /opt/learner)"; echo "staged=$(has "$HOME/.cache/learner")"; [ -e /opt/learner/current ] && echo current=1
 [ -S /run/postgresql/.s.PGSQL.5432 ] && echo postgres=1
-command -v docker >/dev/null && echo docker=1
+command -v docker >/dev/null && echo docker=1; (. /etc/os-release && echo "distro=$ID" && echo "release=$VERSION_ID")
 [ -f /etc/systemd/system/learner-api.service ] && case "$(head -n 1 /etc/systemd/system/learner-api.service)" in "# Written by the Learner installer"*) ;; *) echo foreign=1;; esac; true`
 
 /** Look at the machine (reads only). `host` undefined: this one. Host keys are checked as your ssh config says. */
@@ -199,7 +200,7 @@ async function serverSteps(f: Flags, m: Machine): Promise<PlanStep[]> {
     const brew = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'].some((path) => existsSync(path))
     if (!brew && !f['database-url-file'] && !existsSync(join(ETC, 'db.env')) && await portFree(5432)) fail('Learner needs Postgres 17, and this Mac has neither that nor Homebrew to install it with. Install Homebrew (https://brew.sh; it asks for your password) or Postgres.app with Postgres 17, then try again')
   } else if (!m.facts.postgres && !m.facts.current && !f['database-url-file']) fail(`${m.name} has no running Postgres 17: install it (Debian 13: sudo apt install postgresql), or name a database with --database-url-file`)
-  if (!mac && !m.facts.docker && !leftOut(f).includes('growthbook')) fail(`${m.name} has no Docker, which GrowthBook runs in: install it (Debian 13: sudo apt install docker.io docker-cli docker-compose; Ubuntu: sudo apt install docker.io docker-compose-v2), or pass --without-growthbook`)
+  const docker = mac || m.facts.docker || leftOut(f).includes('growthbook') ? undefined : dockerPackages(m.facts.distro, m.facts.release) ?? fail(`${m.name} has no Docker, which GrowthBook runs in: ${DOCKER_ELSEWHERE}`)
   const from = await source(f, mac ? 'bun-darwin-arm64' : m.facts.arch === 'aarch64' ? 'bun-linux-arm64' : 'bun-linux-x64')
   const has = (where: 'installed' | 'staged') => (m.facts[where] ?? '').split(' ').includes(from.version)
   const there = () => (f.server === 'local' ? from.dir : `${m.facts.home}/.cache/learner/${from.version}`)
@@ -223,6 +224,11 @@ async function serverSteps(f: Flags, m: Machine): Promise<PlanStep[]> {
       if (ssh.code !== 0 || await tar.exited !== 0) throw new Error(`the copy to ${m.name} failed${ssh.err ? `: ${ssh.err.trim()}` : ''}`)
       m.facts.staged += ` ${from.version}`
     },
+  })
+  if (docker) steps.push({
+    id: 'docker', title: `install Docker on ${m.name}`, detail: dockerDetail(docker),
+    ok: () => Boolean(m.facts.docker),
+    run: async () => { await sh(m.on([...m.root, ...installDocker(docker)], true)); m.facts.docker = '1' },
   })
   steps.push({
     id: 'server', title: `install the server on ${m.name}`, detail: mac

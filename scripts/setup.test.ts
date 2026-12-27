@@ -5,6 +5,7 @@ import { type AddressInfo, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { conflict } from './setup.js'
+import { growthbook } from './components/growthbook.js'
 import { parseEnv, portFree } from './components/host.js'
 import { settings, unitFile } from './server-install.js'
 import { asLines, runSteps, withUndo } from './steps.js'
@@ -50,11 +51,12 @@ describe('--json: what the app reads', () => {
   const dir = mkdtempSync(join(tmpdir(), 'setup-json-')), bin = join(dir, 'bin'), state = join(dir, 'state'), release = join(dir, 'release')
   for (const d of [bin, state, release]) mkdirSync(d)
   writeFileSync(join(release, 'VERSION'), 'v1\n')
-  const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\ndocker=1\\n'; ${extra}`
+  const facts = (extra: string) => `printf 'os=Linux\\narch=x86_64\\nuid=0\\nhome=/root\\nsystemd=1\\npostgres=1\\ndistro=debian\\nrelease=13\\n'; [ -e "${state}/nodocker" ] || echo docker=1; ${extra}`
   writeFileSync(join(bin, 'ssh'), `#!/bin/bash
 echo "$*" >> "${state}/asked"
 case "\${*: -1}" in
   'sh -s') cat >/dev/null; [ -e "${state}/unknown" ] && { echo 'Host key verification failed.' >&2; exit 255; }; ${facts(`[ -e "${state}/v1" ] && echo 'installed=v1 '; true`)} ;;
+  *'install -y -q --no-remove'*docker.io*) rm "${state}/nodocker" ;;
   *tar*) cat >/dev/null ;;
   *'server --admin-email'*--check) [ -e "${state}/v1" ] ;;
   *'server --admin-email'*) echo 'two\nlines' ; if [ -e "${state}/broken" ]; then echo 'noise' >&2; echo 'install: port 3010 is taken' >&2; exit 1; fi; touch "${state}/v1" ;;
@@ -85,6 +87,18 @@ esac
     const detail = without.steps.find((s: { id: string }) => s.id === 'server').detail
     expect(detail).toContain('GrowthBook')
     expect(detail).not.toContain('Hindsight')
+  })
+
+  test('a machine without Docker: installing it is a step of the plan, before the server; without GrowthBook neither is in it', () => {
+    writeFileSync(join(state, 'nodocker'), '')
+    const plan = (...args: string[]) => setup('--dry-run', ...ssh, ...args).lines[0].steps.filter((s: { id: string }) => s.id === 'docker' || s.id === 'server')
+    const [docker, server] = plan()
+    expect([docker.id, docker.detail, server.detail]).toEqual(['docker', expect.stringContaining('docker.io, docker-cli, docker-compose'), expect.stringContaining(`GrowthBook (${growthbook.cost})`)])
+    expect(plan('--without-growthbook')).toEqual([{ ...server, detail: expect.not.stringContaining('GrowthBook') }])
+    expect(existsSync(join(state, 'nodocker'))).toBe(true)
+    expect(setup(...ssh, '--yes').lines).toContainEqual({ event: 'step', id: 'docker', state: 'done', message: '' })
+    expect(existsSync(join(state, 'nodocker'))).toBe(false)
+    rmSync(join(state, 'v1'))
   })
 
   test('a plan that cannot be made says why: answers that do not fit, an unknown flag, a host that refuses', () => {
