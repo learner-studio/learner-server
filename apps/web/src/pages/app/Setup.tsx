@@ -5,7 +5,7 @@ import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { Field, Input } from '../../components/ui/input'
 import { Switch } from '../../components/ui/switch'
-import { SCREENPIPE_PAGE } from '../../lib/mac-features'
+import { EXPORT_HELP, FEATURES, FETCH_RISK, IMPORT, SCREENPIPE_PAGE } from '../../lib/mac-features'
 import { gradingBlocked, pairWith, reviewButton, reviewSummary, SETUP_KEY, setupDo, setupNext, thisMachine, useSetup, type Answers, type Setup } from '../../lib/setup'
 import type { AppView } from '../../lib/native'
 
@@ -95,6 +95,8 @@ function DetailsScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
   </>)
 }
 
+const Tools = ({ steps }: { readonly steps: Setup['chatTools'] }) => <>{steps.map((t) => <Fact key={t.id}><strong>Installs {t.title}:</strong> {t.detail}.</Fact>)}</>
+
 function MachineScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
   return (<Place where={`On ${thisMachine(setup)}`}>
     <Field label="Name of this machine"><Input value={a.deviceName} spellCheck={false} autoComplete="off" onChange={(e) => set({ deviceName: e.target.value })} data-testid="setup-device-name" /></Field>
@@ -105,9 +107,14 @@ function MachineScreen({ a, set, setup }: Edit & { readonly setup: Setup }) {
     {setup.os === 'macos' && <>
       <Switch label={<Optional>Coaching while you talk</Optional>} description={setup.helperBlocked ?? 'Times how long you talk without a pause and cues you at 30 and 60 seconds. macOS asks to use the microphone. Without it: no cues. You can turn it off in Settings.'} disabled={Boolean(setup.helperBlocked)} checked={a.coaching} onCheckedChange={(coaching) => set({ coaching })} />
       <Item name="screenpipe" tag={a.coaching ? 'Required for coaching' : 'Only for coaching'}>Needs screenpipe, which you install yourself: it is another company's app, with its own terms and account. Get it at <a className="break-all underline" href={SCREENPIPE_PAGE} target="_blank" rel="noreferrer">{SCREENPIPE_PAGE}</a></Item>
-      <Switch label={<Optional>Export my ChatGPT and Claude chats</Optional>} disabled={Boolean(setup.helperBlocked)} checked={a.chats} onCheckedChange={(chats) => set({ chats })}
-        description={setup.helperBlocked ?? <><Fact>Every hour, and sends them to your server. You sign in to both in Settings afterwards, through Brave or Chrome. Without it: the server cannot see what you learned in those chats.</Fact>
-          {setup.chatTools.map((t) => <Fact key={t.id}><strong>Installs {t.title}:</strong> {t.detail}.</Fact>)}</>} />
+      <Switch label={<Optional>{IMPORT.label}</Optional>} checked={a.chatImports} onCheckedChange={(chatImports) => set({ chatImports })}
+        description={<><Fact>{IMPORT.description} Without it: the server cannot see what you learned in those chats.</Fact>
+          <Fact>How to request the export: {EXPORT_HELP.map(([name, page]) => <a key={name} className="mr-2 underline" href={page} target="_blank" rel="noreferrer">{name}</a>)}</Fact>
+          <Tools steps={setup.chatTools.filter((t) => t.id !== 'chat-browser')} /></>} />
+      <Switch label={<Optional>{FEATURES.chats.label}</Optional>} disabled={Boolean(setup.helperBlocked)} checked={a.chats} onCheckedChange={(chats) => set({ chats })}
+        description={setup.helperBlocked ?? <><Fact><strong>{FETCH_RISK}</strong></Fact><Fact>You sign in to both in Settings afterwards, through Brave or Chrome.</Fact>
+          {/* The setup tool's own text: the browser is only the hourly fetch's, the rest both choices need. */}
+          <Tools steps={setup.chatTools.filter((t) => !a.chatImports || t.id === 'chat-browser')} /></>} />
     </>}
   </Place>)
 }

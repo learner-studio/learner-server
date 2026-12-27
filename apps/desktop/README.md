@@ -15,7 +15,8 @@ commands below from `apps/desktop`. It:
   trial row.
 - **Keeps screenpipe capturing.** It watches capture, restarts lost audio devices and keeps the
   sign-in flag set.
-- **Exports ChatGPT and Claude web chats.** The [ai-vault](https://www.npmjs.com/package/ai-vault)
+- **Fetches ChatGPT and Claude web chats, when the person opts in.** Off by default: the app imports the providers' official
+  data exports itself, without the helper (`apps/web/src-tauri/src/imports.rs`). The [ai-vault](https://www.npmjs.com/package/ai-vault)
   CLI exports them hourly; the helper fills in the ChatGPT voice-chat transcripts that ai-vault
   leaves out.
 

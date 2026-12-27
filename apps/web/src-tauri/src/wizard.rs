@@ -10,7 +10,7 @@
 //! The hook and the uploader are always `--hook none --uploader no` there: after pairing the
 //! app runs them with its own device key (core.rs), so one machine is one device.
 
-use crate::native;
+use crate::{imports, native};
 use crate::core::Core;
 use crate::store::Store;
 use crate::{pairing, platform, rpc};
@@ -23,8 +23,6 @@ use std::sync::{Arc, Mutex};
 
 const FILE: &str = "setup.json";
 const LOG_LINES: usize = 300;
-/// What the chat export needs on this Mac.
-const CHAT_TOOLS: [&str; 2] = ["--mac-features", "chats"];
 /// Why the helper's features cannot be chosen on a Mac whose app was built without the helper.
 const NO_HELPER: &str = "Not in this build of the app.";
 
@@ -70,6 +68,9 @@ pub struct Answers {
     pub hook_agy: bool,
     pub uploader: bool,
     pub coaching: bool,
+    /// Import the data exports the person requests from ChatGPT and Claude.
+    pub chat_imports: bool,
+    /// Also fetch new chats every hour with the person's browser sign-in.
     pub chats: bool,
 }
 
@@ -89,6 +90,7 @@ impl Default for Answers {
             hook_agy: false,
             uploader: true,
             coaching: false,
+            chat_imports: cfg!(target_os = "macos"),
             chats: false,
         }
     }
@@ -150,15 +152,19 @@ impl Answers {
             f.extend(self.without.iter().map(|id| format!("--without-{id}")));
             f.extend(self.with.iter().map(|id| format!("--with-{id}")));
         }
-        if self.chats {
-            f.extend(CHAT_TOOLS.map(str::to_string));
-        }
+        f.extend(self.chat_tools());
         f
+    }
+
+    /// What the two chat choices need on this Mac (`--mac-features`), or nothing.
+    fn chat_tools(&self) -> Vec<String> {
+        let on: Vec<&str> = [("imports", self.chat_imports), ("chats", self.chats)].iter().filter(|c| c.1).map(|c| c.0).collect();
+        if on.is_empty() { vec![] } else { vec!["--mac-features".into(), on.join(",")] }
     }
 
     /// Whether `learner-setup` has anything to do.
     fn installs(&self) -> bool {
-        self.server != Where::Existing || self.chats
+        self.server != Where::Existing || self.chat_imports || self.chats
     }
 
     /// The server's URL when `learner-setup` does not name one.
@@ -185,8 +191,11 @@ impl Answers {
         if self.coaching {
             then.push("Turn on coaching while you talk; macOS then asks to use the microphone".into());
         }
+        if self.chat_imports {
+            then.push("Import each ChatGPT or Claude data export that arrives in your Downloads folder and send its chats to the server".into());
+        }
         if self.chats {
-            then.push("Export your ChatGPT and Claude chats every hour and send them to the server".into());
+            then.push("Fetch your new ChatGPT and Claude chats every hour with your browser sign-in and send them to the server".into());
         }
         then
     }
@@ -363,7 +372,7 @@ struct State {
     work: Work,
     /// None: not known yet.
     offers: Option<Offers>,
-    /// What `CHAT_TOOLS` would install, each with its full text.
+    /// What the two chat choices would install, each with its full text.
     chat_tools: Vec<Step>,
     approval: Approval,
     /// Raised by every new plan or run: an older one's result is dropped.
@@ -527,6 +536,7 @@ impl Core {
         let mut answers = answers.trimmed();
         answers.coaching &= native::available();
         answers.chats &= native::available();
+        answers.chat_imports &= cfg!(target_os = "macos");
         let mut s = self.wizard.0.lock().unwrap();
         if let Some(why) = answers.problem(s.saved.screen) {
             return Err(why.into());
@@ -581,6 +591,7 @@ impl Core {
             v.screen = Screen::Server;
             v.answers.coaching = native::has("coach");
             v.answers.chats = native::has("chats");
+            v.answers.chat_imports = imports::on();
         })
     }
 
@@ -606,7 +617,7 @@ impl Core {
             let offers = Offers { ssh: offer("ssh"), existing: offer("existing"), local: offer("local") };
             core.wizard.0.lock().unwrap().offers = Some(offers);
             if cfg!(target_os = "macos") {
-                let flags = ["--server", "skip", "--hook", "none", "--uploader", "no"].into_iter().chain(CHAT_TOOLS).map(str::to_string);
+                let flags = ["--server", "skip", "--hook", "none", "--uploader", "no"].into_iter().chain(["--mac-features", "imports,chats"]).map(str::to_string);
                 let tools = dry_run(&flags.collect::<Vec<_>>()).map(|reply| steps(&reply)).unwrap_or_default();
                 core.wizard.0.lock().unwrap().chat_tools = tools;
             }
@@ -774,6 +785,9 @@ impl Core {
             if let Err(why) = native::choose(&[("coach", a.coaching), ("chats", a.chats)]) {
                 eprintln!("setup: the macOS helper: {why}");
             }
+            if let Err(why) = imports::set(a.chat_imports) {
+                eprintln!("setup: the export import: {why}");
+            }
         }
         let done = self.wizard_save(&mut s, |v| {
             v.screen = Screen::Done;
@@ -795,6 +809,7 @@ mod tests {
             admin_email: "admin@example.org".into(),
             public_url: "https://learner.example.org/learner-api".into(),
             device_name: "laptop".into(),
+            chat_imports: false, // on by default on a Mac only: the same answers on every platform
             ..Answers::default()
         }
     }
@@ -841,10 +856,12 @@ mod tests {
 
     #[test]
     fn the_chat_export_has_its_tools_installed_even_when_the_server_already_runs() {
-        let existing = Answers { server: Where::Existing, ..ssh() };
+        let existing = Answers { server: Where::Existing, chat_imports: false, ..ssh() };
         assert!(!existing.installs() && !existing.flags().contains(&"--mac-features".to_string()));
-        let chats = Answers { chats: true, ..existing };
-        assert!(chats.installs() && chats.flags().ends_with(&CHAT_TOOLS.map(str::to_string)));
+        let imports = Answers { chat_imports: true, ..existing.clone() };
+        assert!(imports.installs() && imports.flags().ends_with(&["--mac-features".to_string(), "imports".to_string()]));
+        let both = Answers { chats: true, ..imports };
+        assert!(both.flags().ends_with(&["--mac-features".to_string(), "imports,chats".to_string()]));
     }
 
     #[test]

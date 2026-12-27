@@ -6,7 +6,7 @@ const none = { needs: [], base: null, parts: [], unavailable: [], grading: { req
 const setup = (state: Setup['work']['state'], server: Setup['answers']['server'] = 'ssh', installed = false): Setup => ({
   screen: 'review', os: 'linux', helperBlocked: null, installed, leftOut: [], offers: { ssh: { ...none, parts: [part('Hindsight'), part('GrowthBook')] }, local: none, existing: none }, chatTools: [], afterwards: [], approval: { state: '', message: '' },
   work: { state, steps: [], notes: [], problem: '', log: [] },
-  answers: { server, sshHost: 'me@server.example.org', adminEmail: 'admin@example.org', publicUrl: '', existingUrl: 'https://learner.example.org/learner-api', grading: false, without: [], deviceName: 'laptop', hookClaude: true, hookAgy: false, uploader: true, coaching: false, chats: false },
+  answers: { server, sshHost: 'me@server.example.org', adminEmail: 'admin@example.org', publicUrl: '', existingUrl: 'https://learner.example.org/learner-api', grading: false, without: [], deviceName: 'laptop', hookClaude: true, hookAgy: false, uploader: true, coaching: false, chatImports: false, chats: false },
 })
 
 test('the review button asks for the plan again when there is none, and cannot be pressed while setup works', () => {

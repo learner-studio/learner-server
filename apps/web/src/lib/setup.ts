@@ -7,7 +7,7 @@ export interface Answers {
   sshHost: string; adminEmail: string; publicUrl: string; existingUrl: string; grading: boolean
   /** Ids of the optional parts left out. */
   without: string[]
-  deviceName: string; hookClaude: boolean; hookAgy: boolean; uploader: boolean; coaching: boolean; chats: boolean
+  deviceName: string; hookClaude: boolean; hookAgy: boolean; uploader: boolean; coaching: boolean; chatImports: boolean; chats: boolean
 }
 export interface Step { id: string; title: string; detail: string; state: '' | 'start' | 'done' | 'failed'; message: string }
 /** A part of the server, as the setup tool describes it. `without`: what stops working. */
@@ -26,7 +26,7 @@ export interface Setup {
   /** null: still asking the setup tool. */
   offers: Record<Answers['server'], Offer> | null
   work: { state: '' | 'loading' | 'ready' | 'blocked' | 'running' | 'failed' | 'done'; steps: Step[]; notes: string[]; problem: string; log: string[] }
-  /** What the chat export needs on this Mac, each with its full text; empty elsewhere. */
+  /** What the two chat choices need on this Mac, each with its full text (`chat-browser`: only the hourly fetch); empty elsewhere. */
   chatTools: Step[]
   afterwards: string[]
   approval: { state: '' | 'running' | 'done' | 'failed'; message: string }
@@ -44,7 +44,7 @@ export const pairWith = startPairing
 
 /** What Next does on the review screen, and what it says. */
 export function reviewButton({ work, answers }: Setup): { label: string; action: 'plan' | 'run'; busy: boolean } {
-  const label = { blocked: 'Try again', failed: 'Try again', running: 'Installing…' }[work.state as string] ?? (answers.server === 'existing' && !answers.chats ? 'Connect' : 'Install now')
+  const label = { blocked: 'Try again', failed: 'Try again', running: 'Installing…' }[work.state as string] ?? (answers.server === 'existing' && !answers.chatImports && !answers.chats ? 'Connect' : 'Install now')
   return { label, action: work.state === 'blocked' ? 'plan' : 'run', busy: work.state === 'loading' || work.state === 'running' }
 }
 
@@ -61,7 +61,7 @@ export const thisMachine = ({ os }: Pick<Setup, 'os'>) => (os === 'macos' ? 'thi
 
 /** What is about to happen, in one paragraph, before anything changes. */
 export function reviewSummary({ answers: a, installed, os, offers }: Setup): string {
-  if (a.server === 'existing') return `This machine will connect to ${a.existingUrl}. Nothing is installed on the server.${a.chats ? ' On this Mac, setup installs what the chat export needs.' : ''}`
+  if (a.server === 'existing') return `This machine will connect to ${a.existingUrl}. Nothing is installed on the server.${a.chatImports || a.chats ? ' On this Mac, setup installs what your chat choices need.' : ''}`
   const where = a.server === 'ssh' ? `on ${a.sshHost}, over SSH` : `on ${thisMachine({ os })}`
   const names = (word: string, which: (p: Part) => boolean) => { const some = (offers?.[a.server].parts ?? []).filter(which).map((p) => p.name); return some.length ? `, ${word} ${some.join(' and ')}` : '' }
   return `The server will be installed ${where}${names('with', (p) => !a.without.includes(p.id))}${names('without', (p) => a.without.includes(p.id))}. Its admin is ${a.adminEmail}; background grading is ${a.grading ? 'on' : 'off'}. ${installed ? 'It was installed already; starting again changes only what is missing.' : 'Nothing has changed yet.'}`

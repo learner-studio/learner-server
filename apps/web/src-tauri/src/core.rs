@@ -9,7 +9,7 @@ use crate::platform;
 use crate::rpc::{self, Kind, Rpc};
 use crate::store::Store;
 use crate::wizard::Wizard;
-use crate::{chats, helpers, native};
+use crate::{chats, helpers, imports, native};
 use chrono::Utc;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -498,7 +498,7 @@ impl Worker {
             });
             self.feed.done(r.map(|_| ()), base);
         }
-        if native::take_chats_ready() {
+        if native::take_chats_ready() | imports::take_ready() {
             self.chats.kick();
         }
         if self.chats.due() {

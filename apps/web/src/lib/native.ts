@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { open } from '@tauri-apps/plugin-dialog'
 import { useQuery } from '@tanstack/react-query'
 import { createLearnerClient, RpcError, type LearnerClient } from '@learner/contract'
 
@@ -59,6 +60,9 @@ export interface AppView {
   uploader: string
   hook: string
 }
+
+/** The system's file chooser, for one zip; null when it was closed. */
+export const pickZip = () => open({ multiple: false, directory: false, filters: [{ name: 'Data export', extensions: ['zip'] }] })
 
 export const appView = () => invoke<AppView>('view')
 export const useAppView = () => useQuery({ queryKey: ['app-view'], queryFn: appView, enabled: inApp, refetchInterval: 1000, retry: false })
